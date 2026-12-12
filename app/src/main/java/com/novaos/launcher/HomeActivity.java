@@ -130,83 +130,21 @@ public class HomeActivity extends Activity {
         root.setBackgroundColor(BG);
         root.setPadding(dp(20), dp(12), dp(20), 0);
 
-        // ---- header: clock/date on the left, battery and settings on the right ----
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
+        root.setGravity(Gravity.CENTER);
+        batteryView = new TextView(this); // retained for the battery receiver; intentionally not shown on the button-only home.
 
-        LinearLayout left = new LinearLayout(this);
-        left.setOrientation(LinearLayout.VERTICAL);
-        TextClock time = new TextClock(this);
-        time.setFormat12Hour("h:mm");
-        time.setFormat24Hour("HH:mm");
-        time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 52);
-        time.setTextColor(TEXT);
-        time.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-        TextClock date = new TextClock(this);
-        date.setFormat12Hour("EEEE, MMM d");
-        date.setFormat24Hour("EEEE, MMM d");
-        date.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        date.setTextColor(DIM);
-        TextView brand = new TextView(this);
-        brand.setText("✦  NOVA OS");
-        brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        brand.setLetterSpacing(0.12f);
-        brand.setTypeface(Typeface.DEFAULT_BOLD);
-        brand.setTextColor(ACCENT);
-        left.addView(brand);
-        left.addView(time);
-        left.addView(date);
-        header.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout menu = new LinearLayout(this);
+        menu.setOrientation(LinearLayout.VERTICAL);
+        menu.setGravity(Gravity.CENTER);
+        menu.setPadding(dp(8), dp(8), dp(8), dp(8));
+        root.addView(menu, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        LinearLayout right = new LinearLayout(this);
-        right.setOrientation(LinearLayout.VERTICAL);
-        right.setGravity(Gravity.END);
-        batteryView = new TextView(this);
-        batteryView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        batteryView.setTextColor(TEXT);
-        batteryView.setGravity(Gravity.END);
-        TextView settings = new TextView(this);
-        settings.setText("Home settings");
-        settings.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        settings.setTextColor(ACCENT);
-        settings.setPadding(0, dp(10), 0, dp(10));
-        settings.setOnClickListener(v -> openHomeSettings());
-        TextView controls = new TextView(this);
-        controls.setText("Controls");
-        controls.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        controls.setTextColor(ACCENT);
-        controls.setGravity(Gravity.END);
-        controls.setPadding(0, dp(6), 0, dp(6));
-        controls.setOnClickListener(v -> openPanel());
-        right.addView(batteryView);
-        navLink = new TextView(this);
-        navLink.setText("Set up navigation");
-        navLink.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        navLink.setTextColor(ACCENT);
-        navLink.setGravity(Gravity.END);
-        navLink.setPadding(0, dp(6), 0, dp(6));
-        navLink.setOnClickListener(v -> openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-        TextView miniApps = new TextView(this);
-        miniApps.setText("NOVA tools");
-        miniApps.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        miniApps.setTextColor(ACCENT);
-        miniApps.setGravity(Gravity.END);
-        miniApps.setPadding(0, dp(6), 0, dp(6));
-        miniApps.setOnClickListener(v -> novaWorkspace.showWorkspace());
-        right.addView(miniApps);
-        TextView appsLink = new TextView(this);
-        appsLink.setText("Apps");
-        appsLink.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        appsLink.setTextColor(ACCENT);
-        appsLink.setGravity(Gravity.END);
-        appsLink.setPadding(0, dp(6), 0, dp(6));
-        appsLink.setOnClickListener(v -> openAppDrawer());
-        right.addView(appsLink);
-        right.addView(controls);
-        right.addView(navLink);
-        right.addView(settings);
-        header.addView(right, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(header);
+        addHomeButton(menu, createHomeButton("Apps", this::openAppDrawer));
+        addHomeButton(menu, createHomeButton("NOVA tools", () -> novaWorkspace.showWorkspace()));
+        addHomeButton(menu, createHomeButton("Controls", this::openPanel));
+        navLink = createHomeButton("Set up navigation", () -> openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        addHomeButton(menu, navLink);
+        addHomeButton(menu, createHomeButton("Home settings", this::openHomeSettings));
 
         // ---- search ----
         search = new EditText(this);
@@ -228,7 +166,7 @@ public class HomeActivity extends Activity {
             @Override public void afterTextChanged(Editable s) { applyFilter(); }
         });
         search.setOnEditorActionListener((v, actionId, event) -> {
-            if (!shown.isEmpty()) launch(shown.get(0));   // Enter opens the first match
+            if (!shown.isEmpty()) launchFloating(shown.get(0));   // Enter tries the first match in freeform
             return true;
         });
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -417,6 +355,30 @@ public class HomeActivity extends Activity {
         }
     }
 
+    private TextView createHomeButton(String label, Runnable action) {
+        TextView button = new TextView(this);
+        button.setText(label);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        button.setTextColor(TEXT);
+        button.setGravity(Gravity.CENTER);
+        button.setTypeface(Typeface.DEFAULT_BOLD);
+        button.setPadding(dp(18), dp(8), dp(18), dp(8));
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(0xFF171E2B);
+        background.setCornerRadius(dp(16));
+        background.setStroke(dp(1), 0x667AA2FF);
+        button.setBackground(background);
+        button.setOnClickListener(v -> action.run());
+        return button;
+    }
+
+    private void addHomeButton(LinearLayout menu, TextView button) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
+        lp.bottomMargin = dp(10);
+        menu.addView(button, lp);
+    }
+
     private void buildAppDrawer(FrameLayout host, LinearLayout.LayoutParams searchParams) {
         appDrawer = new FrameLayout(this);
         appDrawer.setVisibility(View.GONE);
@@ -449,6 +411,12 @@ public class HomeActivity extends Activity {
         titlebar.addView(close, new LinearLayout.LayoutParams(dp(42), dp(44)));
         close.setOnClickListener(v -> closeAppDrawer());
         card.addView(titlebar);
+        TextView hint = new TextView(this);
+        hint.setText("Tap an app to try freeform mode");
+        hint.setTextColor(DIM);
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        hint.setPadding(dp(2), dp(2), dp(2), dp(4));
+        card.addView(hint);
 
         searchParams.topMargin = dp(6);
         searchParams.bottomMargin = dp(8);
