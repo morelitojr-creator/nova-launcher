@@ -280,6 +280,7 @@ public class HomeActivity extends Activity {
             showBootAnimation(frame);
         }
         hideSystemBars();
+        applyKeepAwake();
         scheduleImmersiveRetry();
         findTorch();
     }
@@ -352,6 +353,17 @@ public class HomeActivity extends Activity {
         main.postDelayed(finish, 1550L);
     }
 
+    /** Holds the screen on while NOVA home is open when the Keep awake setting is on. */
+    private void applyKeepAwake() {
+        boolean on = getSharedPreferences("nova_launcher", MODE_PRIVATE)
+                .getBoolean("keep_awake", false);
+        if (on) {
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+    }
+
     /** Hides Android's status and navigation bars while NOVA is the home screen. Edge swipes can reveal them temporarily. */
     private void hideSystemBars() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -409,6 +421,7 @@ public class HomeActivity extends Activity {
     protected void onResume() {
         super.onResume();
         hideSystemBars();
+        applyKeepAwake();
         scheduleImmersiveRetry();
         refreshTiles();   // e.g. coming back from a Settings screen
         if (glowWallpaper != null) glowWallpaper.setActive(true);
@@ -1488,6 +1501,21 @@ public class HomeActivity extends Activity {
                 false, () -> {
                     if (dialogRef[0] != null) dialogRef[0].dismiss();
                     openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+                });
+
+        boolean keepAwake = getSharedPreferences("nova_launcher", MODE_PRIVATE)
+                .getBoolean("keep_awake", false);
+        addSettingsOption(content, "Keep screen awake",
+                keepAwake ? "On · NOVA home stays awake while open. Tap to turn off."
+                        : "Off · screen follows the system timeout. Tap to stay awake.",
+                keepAwake, () -> {
+                    boolean next = !getSharedPreferences("nova_launcher", MODE_PRIVATE)
+                            .getBoolean("keep_awake", false);
+                    getSharedPreferences("nova_launcher", MODE_PRIVATE).edit()
+                            .putBoolean("keep_awake", next).apply();
+                    applyKeepAwake();
+                    if (dialogRef[0] != null) dialogRef[0].dismiss();
+                    openHomeSettings();
                 });
 
         content.addView(settingsSection("BACKGROUND"));
