@@ -522,14 +522,16 @@ public class HomeActivity extends Activity {
         if (novaWorkspace != null) novaWorkspace.hideWorkspace();
         if (panel != null) closePanel();
         if (appDrawer != null) {
+            appDrawer.setAlpha(0f);
             appDrawer.setVisibility(View.VISIBLE);
+            appDrawer.animate().alpha(1f).setDuration(140).start();
             appDrawer.bringToFront();
             applyFilter();
         }
     }
 
     private void closeAppDrawer() {
-        if (appDrawer != null) appDrawer.setVisibility(View.GONE);
+        if (appDrawer != null) { appDrawer.animate().cancel(); appDrawer.setVisibility(View.GONE); appDrawer.setAlpha(1f); }
         if (search != null) search.clearFocus();
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null && search != null) imm.hideSoftInputFromWindow(search.getWindowToken(), 0);
@@ -629,12 +631,12 @@ public class HomeActivity extends Activity {
         bg.setCornerRadii(new float[]{0, 0, 0, 0, dp(26), dp(26), dp(26), dp(26)});
         card.setBackground(bg);
 
-        tFlash = tile(this::toggleTorch);
-        tWifi = tile(this::openInternetPanel);
-        tBt = tile(() -> openSettings(Settings.ACTION_BLUETOOTH_SETTINGS));
-        tData = tile(this::openInternetPanel);
-        tRotate = tile(this::toggleRotation);
-        tAir = tile(() -> openSettings(Settings.ACTION_AIRPLANE_MODE_SETTINGS));
+        tFlash = tile(R.drawable.ic_flashlight, this::toggleTorch);
+        tWifi = tile(R.drawable.ic_wifi, this::openInternetPanel);
+        tBt = tile(R.drawable.ic_bluetooth, () -> openSettings(Settings.ACTION_BLUETOOTH_SETTINGS));
+        tData = tile(R.drawable.ic_data, this::openInternetPanel);
+        tRotate = tile(R.drawable.ic_rotate, this::toggleRotation);
+        tAir = tile(R.drawable.ic_airplane, () -> openSettings(Settings.ACTION_AIRPLANE_MODE_SETTINGS));
         card.addView(tileRow(tFlash, tWifi, tBt));
         card.addView(tileRow(tData, tRotate, tAir));
 
@@ -665,7 +667,7 @@ public class HomeActivity extends Activity {
 
         // handle: tap it, or swipe up on it, to close
         TextView handle = new TextView(this);
-        handle.setText("Swipe up or tap here to close");
+        handle.setText("Tap to close");
         handle.setTextColor(DIM);
         handle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         handle.setGravity(Gravity.CENTER);
@@ -682,8 +684,10 @@ public class HomeActivity extends Activity {
         frame.addView(panel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-    private TextView tile(Runnable onClick) {
+    private TextView tile(int iconRes, Runnable onClick) {
         TextView t = new TextView(this);
+        t.setTag(iconRes);
+        t.setCompoundDrawablePadding(dp(6));
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(6), dp(14), dp(6), dp(14));
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
@@ -705,6 +709,11 @@ public class HomeActivity extends Activity {
     private void styleTile(TextView t, String title, String sub, boolean active) {
         t.setText(title + "\n" + sub);
         t.setTextColor(active ? BG : TEXT);
+        if (t.getTag() instanceof Integer) {
+            Drawable icon = getResources().getDrawable((Integer) t.getTag(), getTheme()).mutate();
+            icon.setTint(active ? BG : TEXT);
+            t.setCompoundDrawablesWithIntrinsicBounds(null, icon, null, null);
+        }
         GradientDrawable g = new GradientDrawable();
         g.setColor(active ? 0xEE7AA2FF : 0x26FFFFFF);
         g.setCornerRadius(dp(18));
@@ -752,11 +761,21 @@ public class HomeActivity extends Activity {
 
     private void openPanel() {
         refreshTiles();
+        panel.setAlpha(0f);
         panel.setVisibility(View.VISIBLE);
+        panel.animate().alpha(1f).setDuration(160).start();
+        View card = panel.getChildAt(0);
+        if (card != null) {
+            card.setTranslationY(-dp(40));
+            card.animate().translationY(0f).setDuration(180).start();
+        }
     }
 
     private void closePanel() {
-        if (panel != null) panel.setVisibility(View.GONE);
+        if (panel == null || panel.getVisibility() != View.VISIBLE) return;
+        panel.animate().cancel();
+        panel.setVisibility(View.GONE);
+        panel.setAlpha(1f);
     }
 
     /** Swipe down on the header/search area, or on the list when it is already at the top, opens the panel. */

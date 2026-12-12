@@ -15,6 +15,7 @@ import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextClock;
@@ -25,12 +26,15 @@ import java.util.Map;
 
 /** A NOVA-styled in-launcher workspace for NOVA mini apps (not Android app surfaces). */
 final class NovaWorkspace extends FrameLayout {
-    private static final int BG = 0xFF0B0D12;
-    private static final int SURFACE = 0xFF141821;
-    private static final int SURFACE2 = 0xFF1A1F2B;
     private static final int TEXT = 0xFFE8EBF2;
     private static final int DIM = 0xFF98A2B6;
     private static final int ACCENT = 0xFF7AA2FF;
+    private static final int GLASS_TOP = 0xF2263246;
+    private static final int GLASS_BOTTOM = 0xF2111722;
+    private static final int GLASS_EDGE = 0x55D7F2FF;
+    private static final int CELL = 0x26FFFFFF;
+    private static final long ANIM_MS = 140L;
+
     private final Context context;
     private final Dp dp;
     private final FrameLayout desktop;
@@ -43,10 +47,11 @@ final class NovaWorkspace extends FrameLayout {
     private static final class Window {
         final String id;
         final FrameLayout frame;
-        int x, y, w, h, oldX, oldY, oldW, oldH;
+        int x, y, w, h, oldX, oldY, oldW, oldH;   // old* = size before maximize
+        int gx, gy, gw, gh;                        // gx.. = gesture start values
         boolean maximized;
         Window(String id, FrameLayout frame, int x, int y, int w, int h) {
-            this.id=id; this.frame=frame; this.x=x; this.y=y; this.w=w; this.h=h;
+            this.id = id; this.frame = frame; this.x = x; this.y = y; this.w = w; this.h = h;
         }
     }
 
@@ -55,64 +60,57 @@ final class NovaWorkspace extends FrameLayout {
         this.context = context;
         this.dp = dp;
         setVisibility(GONE);
-        setBackgroundColor(BG);
+        setBackgroundResource(R.drawable.nova_wallpaper);
         setFocusableInTouchMode(true);
 
         LinearLayout shell = new LinearLayout(context);
         shell.setOrientation(LinearLayout.VERTICAL);
-        shell.setBackgroundColor(BG);
         addView(shell, new FrameLayout.LayoutParams(-1, -1));
 
+        // ---- top bar ----
         LinearLayout top = new LinearLayout(context);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(px(16), px(6), px(12), px(6));
-        top.setBackgroundColor(SURFACE);
-        TextView brand = text("✦  NOVA OS", 13, ACCENT);
+        top.setPadding(px(16), px(4), px(8), px(4));
+        top.setBackgroundColor(0xCC141821);
+        TextView brand = text("NOVA tools", 14, ACCENT);
         brand.setTypeface(Typeface.DEFAULT_BOLD);
-        brand.setLetterSpacing(0.08f);
-        top.addView(brand, new LinearLayout.LayoutParams(0, px(42), 1f));
+        brand.setLetterSpacing(0.06f);
+        top.addView(brand, new LinearLayout.LayoutParams(0, px(44), 1f));
         TextClock clock = new TextClock(context);
         clock.setFormat12Hour("h:mm");
         clock.setFormat24Hour("HH:mm");
         clock.setTextColor(TEXT);
         clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         top.addView(clock);
-        TextView close = text("×", 28, TEXT);
-        close.setGravity(Gravity.CENTER);
-        close.setContentDescription("Return to home screen");
-        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(px(44), px(42));
-        closeLp.leftMargin = px(8);
+        ImageView close = iconButton(R.drawable.ic_win_close, "Return to home screen", 44, 12);
+        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(px(44), px(44));
+        closeLp.leftMargin = px(6);
         top.addView(close, closeLp);
         close.setOnClickListener(v -> hideWorkspace());
         shell.addView(top);
 
         desktop = new FrameLayout(context);
-        desktop.setBackgroundColor(BG);
         shell.addView(desktop, new LinearLayout.LayoutParams(-1, 0, 1f));
-
-        HorizontalScrollView scroller = new HorizontalScrollView(context);
-        scroller.setHorizontalScrollBarEnabled(false);
-        scroller.setFillViewport(false);
-        LinearLayout dock = new LinearLayout(context);
-        dock.setGravity(Gravity.CENTER);
-        dock.setPadding(px(8), px(5), px(8), px(5));
-        dock.setBackgroundColor(SURFACE);
-        addDock(dock, "Apps", "apps", this::togglePicker);
-        addDock(dock, "Notes", "notes", () -> openTool("notes"));
-        addDock(dock, "Calc", "calculator", () -> openTool("calculator"));
-        addDock(dock, "Files", "files", () -> openTool("files"));
-        addDock(dock, "Help", "help", () -> openTool("help"));
-        scroller.addView(dock);
-        shell.addView(scroller, new LinearLayout.LayoutParams(-1, px(56)));
-
-        TextView hint = text("Drag window titles to move · − hides · × closes", 11, DIM);
-        hint.setGravity(Gravity.CENTER);
-        hint.setPadding(px(4), 0, px(4), px(4));
-        shell.addView(hint);
 
         TextView welcome = text("Open a NOVA mini app from the dock", 15, DIM);
         welcome.setGravity(Gravity.CENTER);
         desktop.addView(welcome, new FrameLayout.LayoutParams(-1, -1));
+
+        // ---- dock ----
+        HorizontalScrollView scroller = new HorizontalScrollView(context);
+        scroller.setHorizontalScrollBarEnabled(false);
+        scroller.setFillViewport(true);
+        scroller.setBackgroundColor(0xCC141821);
+        LinearLayout dock = new LinearLayout(context);
+        dock.setGravity(Gravity.CENTER);
+        dock.setPadding(px(8), px(4), px(8), px(4));
+        addDock(dock, "Apps", R.drawable.ic_launcher_grid, "apps", this::togglePicker);
+        addDock(dock, "Notes", R.drawable.ic_app_notes, "notes", () -> openTool("notes"));
+        addDock(dock, "Calc", R.drawable.ic_app_calc, "calculator", () -> openTool("calculator"));
+        addDock(dock, "Files", R.drawable.ic_app_files, "files", () -> openTool("files"));
+        addDock(dock, "Help", R.drawable.ic_app_help, "help", () -> openTool("help"));
+        scroller.addView(dock, new FrameLayout.LayoutParams(-2, -1));
+        shell.addView(scroller, new LinearLayout.LayoutParams(-1, px(64)));
     }
 
     private int px(int n) { return dp.px(n); }
@@ -133,25 +131,68 @@ final class NovaWorkspace extends FrameLayout {
         return d;
     }
 
+    private GradientDrawable glass(int radius) {
+        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{GLASS_TOP, GLASS_BOTTOM});
+        d.setCornerRadius(px(radius));
+        d.setStroke(px(1), GLASS_EDGE);
+        return d;
+    }
+
+    /** A square icon button with a gentle press fade. */
+    private ImageView iconButton(int res, String description, int sizeDp, int padDp) {
+        ImageView b = new ImageView(context);
+        b.setImageResource(res);
+        b.setContentDescription(description);
+        b.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        b.setPadding(px(padDp), px(padDp), px(padDp), px(padDp));
+        b.setOnTouchListener((v, e) -> {
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) v.setAlpha(0.55f);
+            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) v.setAlpha(1f);
+            return false;
+        });
+        return b;
+    }
+
     void showWorkspace() {
+        setAlpha(0f);
         setVisibility(VISIBLE);
         bringToFront();
         requestFocus();
+        animate().alpha(1f).setDuration(ANIM_MS).start();
     }
 
     void hideWorkspace() {
         if (picker != null) { removeView(picker); picker = null; }
+        animate().cancel();
         setVisibility(GONE);
+        setAlpha(1f);
     }
 
-    private void addDock(LinearLayout dock, String label, String id, Runnable action) {
-        TextView button = text(label, 13, TEXT);
+    private void addDock(LinearLayout dock, String label, int iconRes, String id, Runnable action) {
+        LinearLayout button = new LinearLayout(context);
+        button.setOrientation(LinearLayout.VERTICAL);
         button.setGravity(Gravity.CENTER);
-        button.setPadding(px(12), 0, px(12), 0);
-        button.setBackground(shape(SURFACE2, 12, 0x33FFFFFF));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, px(42));
-        lp.leftMargin = px(3); lp.rightMargin = px(3);
+        button.setBackground(shape(CELL, 14, 0));
+        ImageView icon = new ImageView(context);
+        icon.setImageResource(iconRes);
+        icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        button.addView(icon, new LinearLayout.LayoutParams(px(24), px(24)));
+        TextView name = text(label, 11, DIM);
+        name.setGravity(Gravity.CENTER);
+        name.setSingleLine(true);
+        button.addView(name, new LinearLayout.LayoutParams(-2, -2));
+        button.setContentDescription(label);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px(62), px(52));
+        lp.leftMargin = px(4); lp.rightMargin = px(4);
         dock.addView(button, lp);
+        button.setOnTouchListener((v, e) -> {
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) v.setAlpha(0.6f);
+            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) v.setAlpha(1f);
+            return false;
+        });
         button.setOnClickListener(v -> {
             if (!"apps".equals(id)) restore(id);
             action.run();
@@ -162,47 +203,80 @@ final class NovaWorkspace extends FrameLayout {
         if (picker != null) { removeView(picker); picker = null; return; }
         picker = new LinearLayout(context);
         picker.setOrientation(LinearLayout.VERTICAL);
-        picker.setPadding(px(16), px(16), px(16), px(16));
-        picker.setBackground(shape(SURFACE, 18, 0x33FFFFFF));
-        TextView title = text("NOVA apps", 18, TEXT);
+        picker.setPadding(px(14), px(14), px(14), px(10));
+        picker.setBackground(glass(22));
+        picker.setElevation(px(16));
+        picker.setClickable(true);
+        TextView title = text("NOVA apps", 17, TEXT);
         title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setPadding(px(4), 0, 0, px(6));
         picker.addView(title);
-        String[][] items = {{"Notes","notes"},{"Calculator","calculator"},{"Files","files"},{"NOVA Help","help"}};
-        for (String[] item : items) {
-            TextView row = text("✦   " + item[0], 15, TEXT);
-            row.setPadding(px(12), px(12), px(12), px(12));
-            picker.addView(row, new LinearLayout.LayoutParams(-1, -2));
-            row.setOnClickListener(v -> { removeView(picker); picker=null; openTool(item[1]); });
+        Object[][] items = {
+                {"Notes", "notes", R.drawable.ic_app_notes},
+                {"Calculator", "calculator", R.drawable.ic_app_calc},
+                {"Files", "files", R.drawable.ic_app_files},
+                {"NOVA Help", "help", R.drawable.ic_app_help}};
+        for (Object[] item : items) {
+            LinearLayout row = new LinearLayout(context);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(px(10), px(8), px(10), px(8));
+            row.setBackground(shape(CELL, 14, 0));
+            ImageView icon = new ImageView(context);
+            icon.setImageResource((Integer) item[2]);
+            row.addView(icon, new LinearLayout.LayoutParams(px(26), px(26)));
+            TextView label = text((String) item[0], 15, TEXT);
+            label.setPadding(px(14), 0, 0, 0);
+            row.addView(label, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, px(48));
+            rowLp.bottomMargin = px(6);
+            picker.addView(row, rowLp);
+            final String toolId = (String) item[1];
+            row.setOnClickListener(v -> { removeView(picker); picker = null; openTool(toolId); });
         }
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-        lp.leftMargin=px(12); lp.rightMargin=px(12); lp.bottomMargin=px(12);
+        lp.leftMargin = px(12); lp.rightMargin = px(12); lp.bottomMargin = px(74);
         addView(picker, lp);
         picker.bringToFront();
+        picker.setAlpha(0f);
+        picker.setTranslationY(px(20));
+        picker.animate().alpha(1f).translationY(0f).setDuration(ANIM_MS).start();
     }
 
     private void restore(String id) {
         Window old = windows.get(id);
         if (old != null) {
-            old.frame.setVisibility(VISIBLE);
-            old.frame.bringToFront();
-            old.frame.setElevation(px(++z));
+            if (old.frame.getVisibility() != VISIBLE) {
+                old.frame.setAlpha(0f);
+                old.frame.setScaleX(0.94f);
+                old.frame.setScaleY(0.94f);
+                old.frame.setVisibility(VISIBLE);
+                old.frame.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(ANIM_MS).start();
+            }
+            focus(old);
         }
+    }
+
+    private void focus(Window r) {
+        r.frame.bringToFront();
+        r.frame.setElevation(px(++z));
     }
 
     private void openTool(String id) {
         restore(id);
         if (windows.containsKey(id)) return;
         String title;
-        if ("notes".equals(id)) title="Notes";
-        else if ("calculator".equals(id)) title="Calculator";
-        else if ("files".equals(id)) title="Files";
-        else title="NOVA Help";
+        int iconRes;
+        if ("notes".equals(id)) { title = "Notes"; iconRes = R.drawable.ic_app_notes; }
+        else if ("calculator".equals(id)) { title = "Calculator"; iconRes = R.drawable.ic_app_calc; }
+        else if ("files".equals(id)) { title = "Files"; iconRes = R.drawable.ic_app_files; }
+        else { title = "NOVA Help"; iconRes = R.drawable.ic_app_help; }
 
-        int width = Math.min(px(360), Math.max(px(280), getResources().getDisplayMetrics().widthPixels - px(28)));
-        int height = Math.min(px(420), Math.max(px(260), getResources().getDisplayMetrics().heightPixels - px(190)));
-        int offset = windows.size() * px(28);
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        int width = Math.min(px(360), Math.max(px(280), dm.widthPixels - px(28)));
+        int height = Math.min(px(420), Math.max(px(260), dm.heightPixels - px(190)));
+        int offset = (windows.size() % 4) * px(28);
         FrameLayout win = new FrameLayout(context);
-        win.setBackground(shape(SURFACE, 14, 0x33FFFFFF));
+        win.setBackground(glass(18));
         win.setElevation(px(++z));
 
         LinearLayout column = new LinearLayout(context);
@@ -211,164 +285,207 @@ final class NovaWorkspace extends FrameLayout {
 
         LinearLayout titlebar = new LinearLayout(context);
         titlebar.setGravity(Gravity.CENTER_VERTICAL);
-        titlebar.setPadding(px(12), 0, px(6), 0);
-        titlebar.setBackground(shape(SURFACE2, 14, 0));
-        TextView titleView = text("✦  " + title, 13, TEXT);
+        titlebar.setPadding(px(12), 0, px(4), 0);
+        GradientDrawable titleBg = new GradientDrawable();
+        titleBg.setColor(0x26FFFFFF);
+        titleBg.setCornerRadii(new float[]{px(18), px(18), px(18), px(18), 0, 0, 0, 0});
+        titlebar.setBackground(titleBg);
+        ImageView titleIcon = new ImageView(context);
+        titleIcon.setImageResource(iconRes);
+        titlebar.addView(titleIcon, new LinearLayout.LayoutParams(px(20), px(20)));
+        TextView titleView = text(title, 14, TEXT);
         titleView.setTypeface(Typeface.DEFAULT_BOLD);
+        titleView.setPadding(px(10), 0, 0, 0);
+        titleView.setGravity(Gravity.CENTER_VERTICAL);
         titlebar.addView(titleView, new LinearLayout.LayoutParams(0, px(46), 1f));
-        TextView minimize = text("−", 22, DIM);
-        minimize.setGravity(Gravity.CENTER);
-        titlebar.addView(minimize, new LinearLayout.LayoutParams(px(36), px(42)));
-        TextView maximize = text("□", 18, DIM);
-        maximize.setGravity(Gravity.CENTER);
-        titlebar.addView(maximize, new LinearLayout.LayoutParams(px(38), px(42)));
-        TextView close = text("×", 24, TEXT);
-        close.setGravity(Gravity.CENTER);
-        titlebar.addView(close, new LinearLayout.LayoutParams(px(38), px(42)));
+        ImageView minimize = iconButton(R.drawable.ic_win_min, "Minimize " + title, 40, 11);
+        ImageView maximize = iconButton(R.drawable.ic_win_max, "Maximize " + title, 40, 12);
+        ImageView close = iconButton(R.drawable.ic_win_close, "Close " + title, 40, 11);
+        titlebar.addView(minimize, new LinearLayout.LayoutParams(px(40), px(44)));
+        titlebar.addView(maximize, new LinearLayout.LayoutParams(px(40), px(44)));
+        titlebar.addView(close, new LinearLayout.LayoutParams(px(40), px(44)));
         column.addView(titlebar);
         FrameLayout body = new FrameLayout(context);
         column.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
-        TextView grip = text("◢", 15, DIM);
-        grip.setGravity(Gravity.CENTER);
-        FrameLayout.LayoutParams gripLp = new FrameLayout.LayoutParams(px(34), px(30), Gravity.RIGHT|Gravity.BOTTOM);
-        win.addView(grip, gripLp);
+        ImageView grip = iconButton(R.drawable.ic_win_grip, "Resize " + title, 34, 7);
+        win.addView(grip, new FrameLayout.LayoutParams(px(34), px(34), Gravity.RIGHT | Gravity.BOTTOM));
 
-        int maxWidth = Math.max(px(260), getResources().getDisplayMetrics().widthPixels - px(20));
-        width=Math.min(width,maxWidth);
-        int x=px(10)+(offset%Math.max(px(1), px(50)));
-        int y=px(12)+offset;
-        Window record = new Window(id, win, x,y,width,height);
-        windows.put(id,record);
+        int maxWidth = Math.max(px(260), dm.widthPixels - px(20));
+        width = Math.min(width, maxWidth);
+        int x = px(10) + offset;
+        int y = px(12) + offset;
+        final Window record = new Window(id, win, x, y, width, height);
+        windows.put(id, record);
         buildToolBody(id, body);
-        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(width,height,Gravity.TOP|Gravity.LEFT);
-        lp.leftMargin=x; lp.topMargin=y;
-        desktop.addView(win,lp);
-        titleView.setOnTouchListener((v,event)->drag(record,event));
-        maximize.setOnClickListener(v->maximize(record));
-        minimize.setOnClickListener(v->win.setVisibility(GONE));
-        close.setOnClickListener(v->{desktop.removeView(win);windows.remove(id);});
-        win.setOnClickListener(v->{win.bringToFront();win.setElevation(px(++z));});
-        grip.setOnTouchListener((v,event)->resize(record,event));
-        win.bringToFront();
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(width, height, Gravity.TOP | Gravity.LEFT);
+        lp.leftMargin = x; lp.topMargin = y;
+        desktop.addView(win, lp);
+        titleView.setOnTouchListener((v, event) -> drag(record, event));
+        titleIcon.setOnTouchListener((v, event) -> drag(record, event));
+        maximize.setOnClickListener(v -> maximize(record));
+        minimize.setOnClickListener(v -> win.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f)
+                .setDuration(ANIM_MS).withEndAction(() -> win.setVisibility(GONE)).start());
+        close.setOnClickListener(v -> win.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f)
+                .setDuration(ANIM_MS).withEndAction(() -> { desktop.removeView(win); windows.remove(id); }).start());
+        win.setOnClickListener(v -> focus(record));
+        grip.setOnTouchListener((v, event) -> resize(record, event));
+        focus(record);
+
+        // gentle open animation
+        win.setAlpha(0f);
+        win.setScaleX(0.94f);
+        win.setScaleY(0.94f);
+        win.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(ANIM_MS).start();
     }
 
     private boolean drag(Window record, MotionEvent e) {
-        if (record.maximized) return true;
-        switch(e.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN: record.oldX=(int)e.getRawX()-record.x; record.oldY=(int)e.getRawY()-record.y; return true;
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                focus(record);
+                record.gx = (int) e.getRawX() - record.x;
+                record.gy = (int) e.getRawY() - record.y;
+                return true;
             case MotionEvent.ACTION_MOVE:
-                record.x=(int)e.getRawX()-record.oldX; record.y=(int)e.getRawY()-record.oldY;
+                if (record.maximized) return true;
+                record.x = (int) e.getRawX() - record.gx;
+                record.y = (int) e.getRawY() - record.gy;
                 clamp(record); applyBounds(record); return true;
             default: return true;
         }
     }
 
     private boolean resize(Window record, MotionEvent e) {
-        switch(e.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN: record.oldX=(int)e.getRawX(); record.oldY=(int)e.getRawY(); record.oldW=record.w; record.oldH=record.h; return true;
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                focus(record);
+                record.gx = (int) e.getRawX(); record.gy = (int) e.getRawY();
+                record.gw = record.w; record.gh = record.h;
+                return true;
             case MotionEvent.ACTION_MOVE:
-                record.w=Math.max(px(260),record.oldW+(int)e.getRawX()-record.oldX);
-                record.h=Math.max(px(200),record.oldH+(int)e.getRawY()-record.oldY);
+                if (record.maximized) return true;
+                record.w = Math.max(px(260), record.gw + (int) e.getRawX() - record.gx);
+                record.h = Math.max(px(200), record.gh + (int) e.getRawY() - record.gy);
                 clamp(record); applyBounds(record); return true;
             default: return true;
         }
     }
 
     private void clamp(Window r) {
-        int maxW=Math.max(px(260),desktop.getWidth()-px(8));
-        int maxH=Math.max(px(200),desktop.getHeight()-px(8));
-        r.w=Math.min(r.w,maxW); r.h=Math.min(r.h,maxH);
-        r.x=Math.max(0,Math.min(r.x,desktop.getWidth()-r.w));
-        r.y=Math.max(0,Math.min(r.y,desktop.getHeight()-px(46)));
+        int maxW = Math.max(px(260), desktop.getWidth() - px(8));
+        int maxH = Math.max(px(200), desktop.getHeight() - px(8));
+        r.w = Math.min(r.w, maxW); r.h = Math.min(r.h, maxH);
+        r.x = Math.max(0, Math.min(r.x, desktop.getWidth() - r.w));
+        r.y = Math.max(0, Math.min(r.y, desktop.getHeight() - px(46)));
     }
 
     private void applyBounds(Window r) {
-        FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)r.frame.getLayoutParams();
-        lp.width=r.w; lp.height=r.h; lp.leftMargin=r.x; lp.topMargin=r.y;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) r.frame.getLayoutParams();
+        lp.width = r.w; lp.height = r.h; lp.leftMargin = r.x; lp.topMargin = r.y;
         r.frame.setLayoutParams(lp);
     }
 
     private void maximize(Window r) {
         if (r.maximized) {
-            r.x=r.oldX; r.y=r.oldY; r.w=r.oldW; r.h=r.oldH;
-            r.maximized=false; applyBounds(r);
+            r.x = r.oldX; r.y = r.oldY; r.w = r.oldW; r.h = r.oldH;
+            r.maximized = false; applyBounds(r);
             return;
         }
-        r.oldX=r.x; r.oldY=r.y; r.oldW=r.w; r.oldH=r.h;
-        r.x=0; r.y=0; r.w=desktop.getWidth(); r.h=desktop.getHeight();
-        r.maximized=true; applyBounds(r);
+        // remember the normal size in separate fields so dragging first never corrupts it
+        r.oldX = r.x; r.oldY = r.y; r.oldW = r.w; r.oldH = r.h;
+        r.x = 0; r.y = 0; r.w = desktop.getWidth(); r.h = desktop.getHeight();
+        r.maximized = true; applyBounds(r);
     }
 
     private void buildToolBody(String id, FrameLayout body) {
         if ("notes".equals(id)) {
-            EditText note=new EditText(context);
-            note.setGravity(Gravity.TOP|Gravity.LEFT);
+            EditText note = new EditText(context);
+            note.setGravity(Gravity.TOP | Gravity.LEFT);
             note.setTextColor(TEXT); note.setHintTextColor(DIM);
-            note.setHint("Write a note…"); note.setTextSize(TypedValue.COMPLEX_UNIT_SP,15);
-            note.setPadding(px(14),px(12),px(14),px(28));
+            note.setHint("Write a note…"); note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            note.setPadding(px(14), px(12), px(14), px(34));
             note.setBackgroundColor(Color.TRANSPARENT);
-            SharedPreferences prefs=context.getSharedPreferences("nova-mini-apps",Context.MODE_PRIVATE);
-            note.setText(prefs.getString("note",""));
+            SharedPreferences prefs = context.getSharedPreferences("nova-mini-apps", Context.MODE_PRIVATE);
+            note.setText(prefs.getString("note", ""));
             note.addTextChangedListener(new TextWatcher() {
-                public void beforeTextChanged(CharSequence s,int a,int c,int f) {}
-                public void onTextChanged(CharSequence s,int a,int b,int c) { prefs.edit().putString("note",s.toString()).apply(); }
+                public void beforeTextChanged(CharSequence s, int a, int c, int f) {}
+                public void onTextChanged(CharSequence s, int a, int b, int c) { prefs.edit().putString("note", s.toString()).apply(); }
                 public void afterTextChanged(Editable e) {}
             });
-            body.addView(note,new FrameLayout.LayoutParams(-1,-1));
+            body.addView(note, new FrameLayout.LayoutParams(-1, -1));
         } else if ("calculator".equals(id)) {
-            LinearLayout calc=new LinearLayout(context);
-            calc.setOrientation(LinearLayout.VERTICAL); calc.setPadding(px(10),px(10),px(10),px(30));
-            TextView display=text("0",26,TEXT); display.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
-            display.setPadding(px(8),0,px(8),px(8));
-            calc.addView(display,new LinearLayout.LayoutParams(-1,px(60)));
-            String[] keys={"7","8","9","÷","4","5","6","×","1","2","3","−","C","0","=","+"};
-            StringBuilder expression=new StringBuilder();
-            for(int r=0;r<4;r++) {
-                LinearLayout row=new LinearLayout(context); row.setGravity(Gravity.CENTER);
-                for(int c=0;c<4;c++) {
-                    String key=keys[r*4+c];
-                    TextView b=text(key,18,("÷×−+".contains(key)?ACCENT:TEXT)); b.setGravity(Gravity.CENTER);
-                    b.setBackground(shape(SURFACE2,10,0));
-                    LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,px(48),1f); bp.setMargins(px(3),px(3),px(3),px(3)); row.addView(b,bp);
-                    b.setOnClickListener(v->{
-                        if("C".equals(key)){expression.setLength(0);display.setText("0");}
-                        else if("=".equals(key)){String result=calculate(expression.toString());display.setText(result);expression.setLength(0);if(!"Error".equals(result))expression.append(result);}
-                        else {expression.append(key);display.setText(expression.toString());}
+            LinearLayout calc = new LinearLayout(context);
+            calc.setOrientation(LinearLayout.VERTICAL); calc.setPadding(px(8), px(6), px(8), px(34));
+            TextView display = text("0", 30, TEXT); display.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+            display.setSingleLine(true);
+            display.setPadding(px(10), 0, px(10), px(4));
+            calc.addView(display, new LinearLayout.LayoutParams(-1, px(56)));
+            String[][] rows = {
+                    {"7", "8", "9", "÷"}, {"4", "5", "6", "×"}, {"1", "2", "3", "−"},
+                    {"C", "0", "=", "+"}, {".", "⌫"}};
+            StringBuilder expression = new StringBuilder();
+            for (String[] keys : rows) {
+                LinearLayout row = new LinearLayout(context); row.setGravity(Gravity.CENTER);
+                for (String key : keys) {
+                    boolean op = "÷×−+=".contains(key);
+                    TextView b = text(key, 19, op ? ACCENT : TEXT); b.setGravity(Gravity.CENTER);
+                    b.setBackground(shape(op ? 0x337AA2FF : CELL, 14, 0));
+                    LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0, -1, 4f / keys.length);
+                    bp.setMargins(px(3), px(3), px(3), px(3)); row.addView(b, bp);
+                    b.setOnClickListener(v -> {
+                        if ("C".equals(key)) { expression.setLength(0); display.setText("0"); }
+                        else if ("⌫".equals(key)) {
+                            if (expression.length() > 0) expression.setLength(expression.length() - 1);
+                            display.setText(expression.length() == 0 ? "0" : expression.toString());
+                        }
+                        else if ("=".equals(key)) {
+                            String result = calculate(expression.toString());
+                            display.setText(result); expression.setLength(0);
+                            if (!"Error".equals(result)) expression.append(result);
+                        }
+                        else { expression.append(key); display.setText(expression.toString()); }
                     });
                 }
-                calc.addView(row,new LinearLayout.LayoutParams(-1,0,1f));
+                calc.addView(row, new LinearLayout.LayoutParams(-1, 0, 1f));
             }
-            body.addView(calc,new FrameLayout.LayoutParams(-1,-1));
+            body.addView(calc, new FrameLayout.LayoutParams(-1, -1));
         } else {
-            LinearLayout page=new LinearLayout(context);
-            page.setOrientation(LinearLayout.VERTICAL); page.setPadding(px(16),px(14),px(16),px(18));
-            if("files".equals(id)) {
-                TextView title=text("Sample files",18,TEXT); title.setTypeface(Typeface.DEFAULT_BOLD); page.addView(title);
-                for(String line:new String[]{"▸  Documents","▸  Pictures","▸  Downloads","   README.txt"}) {
-                    TextView item=text(line,15,DIM); item.setPadding(px(4),px(12),px(4),px(12)); page.addView(item);
+            LinearLayout page = new LinearLayout(context);
+            page.setOrientation(LinearLayout.VERTICAL); page.setPadding(px(16), px(14), px(16), px(40));
+            if ("files".equals(id)) {
+                TextView title = text("Sample files", 18, TEXT); title.setTypeface(Typeface.DEFAULT_BOLD); page.addView(title);
+                for (String line : new String[]{"Documents", "Pictures", "Downloads", "README.txt"}) {
+                    TextView item = text(line, 15, TEXT);
+                    item.setPadding(px(12), px(10), px(12), px(10));
+                    item.setBackground(shape(CELL, 12, 0));
+                    LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(-1, -2);
+                    ip.topMargin = px(8);
+                    page.addView(item, ip);
                 }
-                TextView note=text("Demo list only. It does not read phone storage.",12,DIM); page.addView(note);
+                TextView note = text("Demo list only. It does not read phone storage.", 12, DIM);
+                note.setPadding(0, px(12), 0, 0);
+                page.addView(note);
             } else {
-                TextView title=text("NOVA mini apps",18,TEXT); title.setTypeface(Typeface.DEFAULT_BOLD); page.addView(title);
-                TextView note=text("Move windows by dragging the title. Resize from the lower corner. These tools run inside NOVA. Installed Android apps open separately; floating launch depends on Vivo freeform support.",14,DIM);
-                note.setPadding(0,px(10),0,0); page.addView(note);
+                TextView title = text("NOVA mini apps", 18, TEXT); title.setTypeface(Typeface.DEFAULT_BOLD); page.addView(title);
+                TextView note = text("Move windows by dragging the title. Resize from the lower corner. These tools run inside NOVA. Installed Android apps open separately; floating launch depends on Vivo freeform support.", 14, DIM);
+                note.setPadding(0, px(10), 0, 0); page.addView(note);
             }
-            ScrollView scroll=new ScrollView(context); scroll.addView(page); body.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
+            ScrollView scroll = new ScrollView(context); scroll.addView(page); body.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
         }
     }
 
     private String calculate(String value) {
-        String expression=value.replace("−","-").replace("×","*").replace("÷","/");
-        int op=-1;
-        for(int i=1;i<expression.length();i++) if("+-*/".indexOf(expression.charAt(i))>=0){op=i;break;}
-        if(op<1||op>=expression.length()-1)return "Error";
+        String expression = value.replace("−", "-").replace("×", "*").replace("÷", "/");
+        int op = -1;
+        for (int i = 1; i < expression.length(); i++) if ("+-*/".indexOf(expression.charAt(i)) >= 0) { op = i; break; }
+        if (op < 1 || op >= expression.length() - 1) return "Error";
         try {
-            double a=Double.parseDouble(expression.substring(0,op));
-            double b=Double.parseDouble(expression.substring(op+1));
-            char c=expression.charAt(op);
-            double n=c=='+'?a+b:c=='-'?a-b:c=='*'?a*b:b==0?Double.NaN:a/b;
-            if(Double.isNaN(n)||Double.isInfinite(n))return "Error";
+            double a = Double.parseDouble(expression.substring(0, op));
+            double b = Double.parseDouble(expression.substring(op + 1));
+            char c = expression.charAt(op);
+            double n = c == '+' ? a + b : c == '-' ? a - b : c == '*' ? a * b : b == 0 ? Double.NaN : a / b;
+            if (Double.isNaN(n) || Double.isInfinite(n)) return "Error";
+            if (n == Math.rint(n) && Math.abs(n) < 1e15) return String.valueOf((long) n);   // "12" not "12.0"
             return String.valueOf(n);
-        } catch(NumberFormatException ex){return "Error";}
+        } catch (NumberFormatException ex) { return "Error"; }
     }
 }

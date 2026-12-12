@@ -52,7 +52,10 @@ public class NavService extends AccessibilityService {
     private int positionStartX, positionStartY;
     private boolean dragging;
     private final Runnable hideBar = () -> {
-        if (bar != null && recentsOverlay == null) bar.setVisibility(View.INVISIBLE);
+        if (bar != null && recentsOverlay == null) {
+            final View b = bar;
+            b.animate().alpha(0f).setDuration(220).withEndAction(() -> b.setVisibility(View.INVISIBLE)).start();
+        }
     };
 
     private int dp(int v) {
@@ -92,6 +95,8 @@ public class NavService extends AccessibilityService {
     private void resetAutoHideTimer() {
         if (bar == null) return;
         handler.removeCallbacks(hideBar);
+        bar.animate().cancel();
+        bar.setAlpha(1f);
         bar.setVisibility(View.VISIBLE);
         handler.postDelayed(hideBar, AUTO_HIDE_MS);
     }
@@ -217,7 +222,7 @@ public class NavService extends AccessibilityService {
         }
 
         FrameLayout overlay = new FrameLayout(this);
-        overlay.setBackgroundColor(0xF20B0D12);
+        overlay.setBackgroundResource(R.drawable.nova_wallpaper);
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -277,7 +282,6 @@ public class NavService extends AccessibilityService {
         panelNav.setOrientation(LinearLayout.HORIZONTAL);
         panelNav.setGravity(Gravity.CENTER);
         panelNav.setPadding(dp(6), dp(4), dp(6), dp(4));
-        GradientDrawable panelNavBg = new GradientDrawable();
         panelNav.setBackground(glassBackground());
         panelNav.setElevation(dp(14));
         add(panelNav, R.drawable.ic_nav_back, "Close Recents", this::removeRecents, false);
@@ -307,6 +311,8 @@ public class NavService extends AccessibilityService {
         lp.systemUiVisibility = immersiveFlags();
         try {
             wm.addView(overlay, lp);
+            overlay.setAlpha(0f);
+            overlay.animate().alpha(1f).setDuration(160).start();
             recentsOverlay = overlay;
             requestImmersive(overlay);
             refreshRecentList();
@@ -330,8 +336,9 @@ public class NavService extends AccessibilityService {
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setPadding(dp(12), dp(10), dp(8), dp(10));
                 GradientDrawable card = new GradientDrawable();
-                card.setColor(SURFACE);
-                card.setCornerRadius(dp(14));
+                card.setColor(0x26FFFFFF);
+                card.setCornerRadius(dp(18));
+                card.setStroke(dp(1), 0x33D7F2FF);
                 row.setBackground(card);
                 row.setContentDescription("Open " + appLabel);
 
