@@ -15,6 +15,7 @@ public final class IslandBootReceiver extends BroadcastReceiver {
         if (on && Settings.canDrawOverlays(context)) {
             IslandOverlayService.start(context);
             IslandKeepAliveJobService.schedule(context);
+            NavGuardService.start(context);
         }
     }
 }

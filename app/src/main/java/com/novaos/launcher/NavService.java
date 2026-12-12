@@ -111,6 +111,24 @@ public class NavService extends AccessibilityService {
         return NovaTheme.glassStrong(this, 28);
     }
 
+    /** Re-attaches navigation windows if the system drops them (common after screen off/unlock
+     *  or when Funtouch reclaims the accessibility overlay). */
+    private final Runnable navWatchdog = new Runnable() {
+        @Override public void run() {
+            if (wm != null && navigationPrefs != null) {
+                boolean missing = isGestureNavigation()
+                        ? !attached(gestureBottomZone) || !attached(gestureLeftEdge) || !attached(gestureRightEdge)
+                        : !attached(bar);
+                if (missing) rebuildNavigationUi();
+            }
+            handler.postDelayed(this, 5000L);
+        }
+    };
+
+    private boolean attached(View view) {
+        return view != null && view.isAttachedToWindow();
+    }
+
     private final Runnable reapplyImmersive = () -> {
         if (bar != null) {
             if (barParams != null && wm != null) {
@@ -203,6 +221,9 @@ public class NavService extends AccessibilityService {
         navigationPrefs = getSharedPreferences("nova-navigation", MODE_PRIVATE);
         navigationPrefs.registerOnSharedPreferenceChangeListener(navigationStyleListener);
         if (bar == null && gestureBottomZone == null) rebuildNavigationUi();
+        NavGuardService.start(this);
+        handler.removeCallbacks(navWatchdog);
+        handler.postDelayed(navWatchdog, 5000L);
     }
 
     @Override
@@ -671,6 +692,7 @@ public class NavService extends AccessibilityService {
         if (navigationPrefs != null) navigationPrefs.unregisterOnSharedPreferenceChangeListener(navigationStyleListener);
         navigationPrefs = null;
         removeBar();
+        handler.removeCallbacks(navWatchdog);
         handler.removeCallbacks(reapplyImmersive);
         return super.onUnbind(intent);
     }
@@ -680,6 +702,7 @@ public class NavService extends AccessibilityService {
         handler.removeCallbacks(hideBar);
         handler.removeCallbacks(hideGestureHint);
         removeBar();
+        handler.removeCallbacks(navWatchdog);
         handler.removeCallbacks(reapplyImmersive);
         super.onDestroy();
     }

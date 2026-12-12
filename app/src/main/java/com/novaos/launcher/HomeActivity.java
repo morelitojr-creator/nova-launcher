@@ -30,10 +30,15 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.text.Spannable;
+import android.text.SpannableString;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.text.style.AbsoluteSizeSpan;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -111,7 +116,8 @@ public class HomeActivity extends Activity {
     private String islandPackage;
     private GlowWallpaperView glowWallpaper;
     private LinearLayout dynamicIsland;
-    private TextView dynamicIslandIcon, dynamicIslandTitle, dynamicIslandDetail;
+    private ImageView dynamicIslandIcon;
+    private TextView dynamicIslandTitle, dynamicIslandDetail;
     private ImageView dynamicIslandArt;
     private Dialog movieDialog;
 
@@ -172,7 +178,7 @@ public class HomeActivity extends Activity {
         clock.setFormat12Hour("h:mm");
         clock.setFormat24Hour("HH:mm");
         clock.setTextColor(TEXT);
-        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 64);
+        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 54);
         clock.setTypeface(Typeface.create("sans-serif-thin", Typeface.NORMAL));
         clock.setGravity(Gravity.CENTER);
         clockBox.addView(clock);
@@ -180,7 +186,7 @@ public class HomeActivity extends Activity {
         date.setFormat12Hour("EEEE, MMMM d");
         date.setFormat24Hour("EEEE, MMMM d");
         date.setTextColor(DIM);
-        date.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        date.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         date.setGravity(Gravity.CENTER);
         clockBox.addView(date);
         root.addView(clockBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -189,9 +195,9 @@ public class HomeActivity extends Activity {
         LinearLayout dock = new LinearLayout(this);
         dock.setOrientation(LinearLayout.HORIZONTAL);
         dock.setGravity(Gravity.CENTER);
-        dock.setPadding(dp(10), dp(8), dp(10), dp(8));
-        dock.setBackground(NovaTheme.glassStrong(this, 30));
-        NovaTheme.elevate(dock, this, 16);
+        dock.setPadding(dp(8), dp(6), dp(8), dp(6));
+        dock.setBackground(NovaTheme.glassStrong(this, 26));
+        NovaTheme.elevate(dock, this, 12);
         addDockIcon(dock, R.drawable.ic_launcher_grid, "Apps", this::openAppDrawer);
         addDockIcon(dock, R.drawable.ic_tools, "NOVA tools", () -> novaWorkspace.showWorkspace());
         addDockIcon(dock, R.drawable.ic_nav_controls, "Controls", this::openPanel);
@@ -203,13 +209,13 @@ public class HomeActivity extends Activity {
         search.setHint("Search apps");
         search.setHintTextColor(DIM);
         search.setTextColor(TEXT);
-        search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         search.setSingleLine(true);
         search.setInputType(InputType.TYPE_CLASS_TEXT);
         search.setImeOptions(EditorInfo.IME_ACTION_GO);
-        search.setPadding(dp(16), dp(12), dp(16), dp(12));
+        search.setPadding(dp(14), dp(10), dp(14), dp(10));
         search.setBackground(NovaTheme.glass(this, 18));
-        NovaTheme.elevate(search, this, 6);
+        NovaTheme.elevate(search, this, 4);
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
@@ -227,9 +233,9 @@ public class HomeActivity extends Activity {
         adapter = new AppAdapter();
         listView = new GridView(this);
         float widthDp = getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density;
-        listView.setNumColumns(Math.max(3, (int) (widthDp / 88)));   // more columns in landscape
-        listView.setVerticalSpacing(dp(8));
-        listView.setHorizontalSpacing(dp(8));
+        listView.setNumColumns(Math.max(3, (int) (widthDp / 84)));   // more columns in landscape
+        listView.setVerticalSpacing(dp(6));
+        listView.setHorizontalSpacing(dp(6));
         listView.setSelector(android.R.color.transparent);
         listView.setVerticalScrollBarEnabled(false);
         listView.setAdapter(adapter);
@@ -327,6 +333,8 @@ public class HomeActivity extends Activity {
         if (isNotificationAccessEnabled() && !DynamicIslandService.isConnected()) {
             DynamicIslandService.ensureConnected(this);
         }
+        // Keep the whole process alive so Funtouch cannot silently kill navigation/the island.
+        NavGuardService.start(this);
     }
 
     @Override
@@ -451,10 +459,15 @@ public class HomeActivity extends Activity {
     private void showAnimatedDialog(AlertDialog dialog) {
         dialog.show();
         if (dialog.getWindow() != null) {
-            dialog.getWindow().setBackgroundDrawable(NovaTheme.glassStrong(this, 26));
+            dialog.getWindow().setBackgroundDrawable(NovaTheme.panel(this, 24));
             dialog.getWindow().setDimAmount(0.6f);
+            TextView dialogTitle = dialog.findViewById(
+                    getResources().getIdentifier("alertTitle", "id", "android"));
+            if (dialogTitle != null) {
+                dialogTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
+            }
             View content = dialog.getWindow().getDecorView().findViewById(android.R.id.content);
-            if (content != null) Motion.enter(content, dp(8), 0.99f, 0L, 200L);
+            if (content != null) Motion.pop(content, 0.88f, 0L, 280L);
         }
     }
 
@@ -706,14 +719,14 @@ public class HomeActivity extends Activity {
         icon.setImageResource(iconRes);
         icon.setContentDescription(description);
         icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        icon.setPadding(dp(13), dp(13), dp(13), dp(13));
-        icon.setBackground(NovaTheme.pill(this, 18, 0x2EFFFFFF, 0x33D7F2FF));
-        NovaTheme.elevate(icon, this, 5);
+        icon.setPadding(dp(11), dp(11), dp(11), dp(11));
+        icon.setBackground(NovaTheme.pill(this, 16, 0x24FFFFFF, 0x33D7F2FF));
+        NovaTheme.elevate(icon, this, 3);
         Motion.applyPress(icon);
         icon.setOnClickListener(v -> action.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(54), dp(54));
-        lp.leftMargin = dp(6);
-        lp.rightMargin = dp(6);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(46), dp(46));
+        lp.leftMargin = dp(4);
+        lp.rightMargin = dp(4);
         dock.addView(icon, lp);
     }
 
@@ -726,8 +739,8 @@ public class HomeActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(12), dp(10), dp(12), dp(12));
-        card.setBackground(makeCardBackground());
-        NovaTheme.elevate(card, this, 24);
+        card.setBackground(NovaTheme.panel(this, 28));
+        NovaTheme.elevate(card, this, 22);
         card.setClickable(true);
         card.setOnClickListener(v -> { });
 
@@ -737,12 +750,12 @@ public class HomeActivity extends Activity {
         TextView title = new TextView(this);
         title.setText("Apps");
         title.setTextColor(TEXT);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         titlebar.addView(title, new LinearLayout.LayoutParams(0, dp(44), 1f));
         TextView close = new TextView(this);
         close.setText("×");
-        close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 27);
+        close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
         close.setTextColor(TEXT);
         close.setGravity(Gravity.CENTER);
         close.setContentDescription("Close installed apps");
@@ -753,7 +766,7 @@ public class HomeActivity extends Activity {
         TextView hint = new TextView(this);
         hint.setText("Tap to open floating · hold for sizes");
         hint.setTextColor(DIM);
-        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         hint.setPadding(dp(2), dp(2), dp(2), dp(4));
         card.addView(hint);
 
@@ -902,22 +915,33 @@ public class HomeActivity extends Activity {
         }
     }
 
+    /** Height of the display cutout (the punch-hole camera) so top content never covers it. */
+    private int cutoutTop() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                WindowInsets insets = getWindowManager().getCurrentWindowMetrics().getWindowInsets();
+                return insets.getInsetsIgnoringVisibility(WindowInsets.Type.displayCutout()).top;
+            } catch (RuntimeException ignored) { }
+        }
+        return 0;
+    }
+
     private void buildDynamicIsland(FrameLayout host) {
         dynamicIsland = new LinearLayout(this);
         dynamicIsland.setOrientation(LinearLayout.HORIZONTAL);
         dynamicIsland.setGravity(Gravity.CENTER_VERTICAL);
-        dynamicIsland.setPadding(dp(16), dp(9), dp(18), dp(9));
-        dynamicIsland.setBackground(NovaTheme.glassStrong(this, 30));
-        NovaTheme.elevate(dynamicIsland, this, 22);
+        dynamicIsland.setPadding(dp(14), dp(8), dp(16), dp(8));
+        dynamicIsland.setBackground(NovaTheme.glassStrong(this, 26));
+        NovaTheme.elevate(dynamicIsland, this, 16);
         dynamicIsland.setClickable(true);
         dynamicIsland.setContentDescription("NOVA Dynamic Island. Tap to cycle live information; long press to open its app.");
 
-        dynamicIslandIcon = new TextView(this);
-        dynamicIslandIcon.setText("✦");
-        dynamicIslandIcon.setTextColor(0xFF9BC2FF);
-        dynamicIslandIcon.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
-        dynamicIslandIcon.setGravity(Gravity.CENTER);
-        dynamicIsland.addView(dynamicIslandIcon, new LinearLayout.LayoutParams(dp(30), dp(34)));
+        dynamicIslandIcon = new ImageView(this);
+        dynamicIslandIcon.setImageResource(R.drawable.ic_sparkle);
+        dynamicIslandIcon.setColorFilter(0xFF9BC2FF);
+        dynamicIslandIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        dynamicIslandIcon.setContentDescription("NOVA status");
+        dynamicIsland.addView(dynamicIslandIcon, new LinearLayout.LayoutParams(dp(26), dp(26)));
 
         dynamicIslandArt = new ImageView(this);
         dynamicIslandArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -927,20 +951,20 @@ public class HomeActivity extends Activity {
         artBg.setCornerRadius(dp(10));
         dynamicIslandArt.setBackground(artBg);
         dynamicIslandArt.setClipToOutline(true);
-        dynamicIsland.addView(dynamicIslandArt, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        dynamicIsland.addView(dynamicIslandArt, new LinearLayout.LayoutParams(dp(30), dp(30)));
 
         LinearLayout labels = new LinearLayout(this);
         labels.setOrientation(LinearLayout.VERTICAL);
         labels.setPadding(dp(8), 0, 0, 0);
         dynamicIslandTitle = new TextView(this);
         dynamicIslandTitle.setTextColor(TEXT);
-        dynamicIslandTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        dynamicIslandTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         dynamicIslandTitle.setTypeface(Typeface.DEFAULT_BOLD);
         dynamicIslandTitle.setSingleLine(true);
         dynamicIslandTitle.setEllipsize(TextUtils.TruncateAt.END);
         dynamicIslandDetail = new TextView(this);
         dynamicIslandDetail.setTextColor(DIM);
-        dynamicIslandDetail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        dynamicIslandDetail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         dynamicIslandDetail.setSingleLine(true);
         dynamicIslandDetail.setEllipsize(TextUtils.TruncateAt.END);
         labels.addView(dynamicIslandTitle, new LinearLayout.LayoutParams(dp(206), ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -959,7 +983,7 @@ public class HomeActivity extends Activity {
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        params.topMargin = dp(8);
+        params.topMargin = cutoutTop() + dp(6);   // clear the punch-hole camera
         host.addView(dynamicIsland, params);
         renderDynamicIsland();
     }
@@ -977,10 +1001,11 @@ public class HomeActivity extends Activity {
         showIslandArt(null); // art only replaces the glyph for a track with cover art
 
         String batteryStatus = batteryPercent < 0 ? ""
-                : (charging ? "⚡" + batteryPercent + "% · charging" : batteryPercent + "% battery");
+                : (charging ? batteryPercent + "% · charging" : batteryPercent + "% battery");
 
         if ("music".equals(islandKind)) {
-            dynamicIslandIcon.setText(state.musicPlaying ? "♫" : "Ⅱ");
+            dynamicIslandIcon.setImageResource(state.musicPlaying ? R.drawable.ic_note : R.drawable.ic_pause);
+            dynamicIslandIcon.setColorFilter(0xFF9BC2FF);
             dynamicIslandTitle.setText(state.musicTitle);
             String detail = state.musicDetail;
             String line = (state.musicPlaying ? "Now playing" : "Paused")
@@ -989,20 +1014,23 @@ public class HomeActivity extends Activity {
             islandPackage = state.musicPackage;
             showIslandArt(state.musicArt);
         } else if ("charging".equals(islandKind)) {
-            dynamicIslandIcon.setText("⚡");
+            dynamicIslandIcon.setImageResource(R.drawable.ic_bolt);
+            dynamicIslandIcon.setColorFilter(0xFFFFD166);
             dynamicIslandTitle.setText("Charging");
             dynamicIslandDetail.setText(batteryPercent >= 0 ? batteryPercent + "% · plugged in" : "Power connected");
         } else if ("notification".equals(islandKind)) {
-            dynamicIslandIcon.setText("●");
+            dynamicIslandIcon.setImageResource(R.drawable.ic_bell);
+            dynamicIslandIcon.setColorFilter(0xFFB98CFF);
             dynamicIslandTitle.setText(state.notificationTitle);
             String detail = TextUtils.isEmpty(state.notificationDetail) ? "New notification" : state.notificationDetail;
             if (state.notificationCount > 1) detail += " · " + state.notificationCount + " notifications";
             dynamicIslandDetail.setText(appendStatus(detail, batteryStatus));
             islandPackage = state.notificationPackage;
         } else {
-            dynamicIslandIcon.setText("✦");
-            dynamicIslandTitle.setText("NOVA");
-            dynamicIslandDetail.setText(batteryPercent >= 0 ? "Battery " + batteryPercent + "%" + (charging ? " · charging" : "") : "Tap for live updates");
+            dynamicIslandIcon.setImageResource(batteryPercent >= 0 ? R.drawable.ic_battery : R.drawable.ic_sparkle);
+            dynamicIslandIcon.setColorFilter(0xFF9BC2FF);
+            dynamicIslandTitle.setText(batteryPercent >= 0 ? "Battery" : "NOVA");
+            dynamicIslandDetail.setText(batteryPercent >= 0 ? batteryPercent + "%" + (charging ? " · charging" : " remaining") : "Tap for live updates");
         }
     }
 
@@ -1106,8 +1134,8 @@ public class HomeActivity extends Activity {
         TextView intro = new TextView(this);
         intro.setText("Make NOVA’s navigation and display behave the way you want.");
         intro.setTextColor(DIM);
-        intro.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        intro.setPadding(dp(8), 0, dp(8), dp(12));
+        intro.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        intro.setPadding(dp(8), 0, dp(8), dp(10));
         content.addView(intro);
 
         content.addView(settingsSection("NAVIGATION"));
@@ -1132,6 +1160,23 @@ public class HomeActivity extends Activity {
                 false, () -> {
                     if (dialogRef[0] != null) dialogRef[0].dismiss();
                     openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+                });
+
+        content.addView(settingsSection("BACKGROUND"));
+        boolean keepAlive = getSharedPreferences(NavGuardService.PREFS, MODE_PRIVATE)
+                .getBoolean(NavGuardService.KEY_KEEP_ALIVE, true);
+        addSettingsOption(content, "Keep NOVA alive",
+                keepAlive
+                        ? "On · a silent notification stops Funtouch closing navigation and the island."
+                        : "Off · Funtouch may close navigation and the island in the background.",
+                keepAlive, () -> {
+                    boolean next = !getSharedPreferences(NavGuardService.PREFS, MODE_PRIVATE)
+                            .getBoolean(NavGuardService.KEY_KEEP_ALIVE, true);
+                    getSharedPreferences(NavGuardService.PREFS, MODE_PRIVATE).edit()
+                            .putBoolean(NavGuardService.KEY_KEEP_ALIVE, next).apply();
+                    if (next) NavGuardService.start(this); else NavGuardService.stop(this);
+                    if (dialogRef[0] != null) dialogRef[0].dismiss();
+                    openHomeSettings();
                 });
 
         content.addView(settingsSection("STARTUP MODES"));
@@ -1276,34 +1321,34 @@ public class HomeActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(14), dp(12), dp(14), dp(12));
+        row.setPadding(dp(12), dp(10), dp(12), dp(10));
         row.setBackground(makeCardBackground());
         LinearLayout text = new LinearLayout(this);
         text.setOrientation(LinearLayout.VERTICAL);
         TextView name = new TextView(this);
         name.setText(title);
         name.setTextColor(TEXT);
-        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         name.setTypeface(Typeface.DEFAULT_BOLD);
         TextView description = new TextView(this);
         description.setText(detail);
         description.setTextColor(DIM);
-        description.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        description.setPadding(0, dp(3), 0, 0);
+        description.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        description.setPadding(0, dp(2), 0, 0);
         text.addView(name);
         text.addView(description);
         row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView mark = new TextView(this);
         mark.setText(selected ? "✓" : "›");
         mark.setTextColor(selected ? ACCENT : DIM);
-        mark.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        mark.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         mark.setGravity(Gravity.CENTER);
         row.addView(mark, new LinearLayout.LayoutParams(dp(30), dp(36)));
         Motion.applyPress(row);
         row.setOnClickListener(v -> action.run());
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.bottomMargin = dp(8);
+        params.bottomMargin = dp(6);
         parent.addView(row, params);
     }
 
@@ -1316,17 +1361,17 @@ public class HomeActivity extends Activity {
 
     private void buildPanel(FrameLayout frame) {
         panel = new FrameLayout(this);
-        panel.setBackgroundColor(0x73040911);
+        panel.setBackgroundColor(0x99040911);
         panel.setVisibility(View.GONE);
         panel.setFitsSystemWindows(true);
         panel.setOnClickListener(v -> closePanel());   // tap outside the card closes it
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(12), dp(14), dp(12), dp(6));
+        card.setPadding(dp(14), dp(12), dp(14), dp(8));
         card.setClickable(true);                        // taps inside the card must not close the panel
-        card.setBackground(NovaTheme.glassStrong(this, 30));
-        NovaTheme.elevate(card, this, 28);
+        card.setBackground(NovaTheme.panel(this, 28));
+        NovaTheme.elevate(card, this, 24);
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
@@ -1337,25 +1382,25 @@ public class HomeActivity extends Activity {
         TextView panelTitle = new TextView(this);
         panelTitle.setText("Quick Controls");
         panelTitle.setTextColor(TEXT);
-        panelTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        panelTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
         panelTitle.setTypeface(Typeface.DEFAULT_BOLD);
         TextView panelSubtitle = new TextView(this);
         panelSubtitle.setText("Device shortcuts and brightness");
         panelSubtitle.setTextColor(DIM);
-        panelSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        panelSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         headerText.addView(panelTitle);
         headerText.addView(panelSubtitle);
         header.addView(headerText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView closeButton = new TextView(this);
         closeButton.setText("×");
         closeButton.setTextColor(TEXT);
-        closeButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        closeButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
         closeButton.setGravity(Gravity.CENTER);
         closeButton.setContentDescription("Close Quick Controls");
-        closeButton.setBackground(makeCardBackground());
+        closeButton.setBackground(NovaTheme.pill(this, 19, 0x1FFFFFFF, 0x1FFFFFFF));
         Motion.applyPress(closeButton);
         closeButton.setOnClickListener(v -> closePanel());
-        header.addView(closeButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        header.addView(closeButton, new LinearLayout.LayoutParams(dp(38), dp(38)));
         card.addView(header);
 
         tFlash = tile(R.drawable.ic_flashlight, this::toggleTorch);
@@ -1369,7 +1414,7 @@ public class HomeActivity extends Activity {
 
         brightnessNote = new TextView(this);
         brightnessNote.setTextColor(DIM);
-        brightnessNote.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        brightnessNote.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         brightnessNote.setPadding(dp(6), dp(12), dp(6), 0);
         card.addView(brightnessNote);
 
@@ -1396,7 +1441,7 @@ public class HomeActivity extends Activity {
         TextView handle = new TextView(this);
         handle.setText("Swipe up or tap outside to close");
         handle.setTextColor(DIM);
-        handle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        handle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         handle.setGravity(Gravity.CENTER);
         handle.setPadding(0, dp(10), 0, dp(12));
         final float[] startY = new float[1];
@@ -1415,7 +1460,7 @@ public class HomeActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
         cardParams.leftMargin = dp(12);
         cardParams.rightMargin = dp(12);
-        cardParams.topMargin = dp(20);
+        cardParams.topMargin = cutoutTop() + dp(62);
         panel.addView(card, cardParams);
         frame.addView(panel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
@@ -1425,12 +1470,12 @@ public class HomeActivity extends Activity {
         t.setTag(iconRes);
         t.setCompoundDrawablePadding(dp(8));
         t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(6), dp(14), dp(6), dp(14));
-        t.setMinHeight(dp(92));
+        t.setPadding(dp(4), dp(12), dp(4), dp(12));
+        t.setMinHeight(dp(78));
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setLineSpacing(dp(2), 1f);
         Motion.applyPress(t);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         t.setOnClickListener(v -> onClick.run());
         return t;
     }
@@ -1447,42 +1492,52 @@ public class HomeActivity extends Activity {
     }
 
     private void styleTile(TextView t, String title, String sub, boolean active) {
-        t.setText(title + "\n" + sub);
-        t.setTextColor(active ? BG : TEXT);
+        // Two weights of type in one view keeps tiles compact without extra nested layouts.
+        String text = title + "\n" + sub;
+        SpannableString span = new SpannableString(text);
+        int split = title.length();
+        span.setSpan(new AbsoluteSizeSpan(Math.round(12f * getResources().getDisplayMetrics().scaledDensity)),
+                0, split, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        span.setSpan(new StyleSpan(Typeface.BOLD), 0, split, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        span.setSpan(new ForegroundColorSpan(active ? BG : TEXT), 0, split, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        span.setSpan(new AbsoluteSizeSpan(Math.round(9.5f * getResources().getDisplayMetrics().scaledDensity)),
+                split + 1, text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        span.setSpan(new ForegroundColorSpan(active ? 0xC0000812 : 0xFF9BA7BE),
+                split + 1, text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        t.setText(span);
         if (t.getTag() instanceof Integer) {
             Drawable icon = getResources().getDrawable((Integer) t.getTag(), getTheme()).mutate();
             icon.setTint(active ? BG : TEXT);
-            t.setCompoundDrawablesWithIntrinsicBounds(null, icon, null, null);
+            icon.setBounds(0, 0, dp(21), dp(21));
+            t.setCompoundDrawables(null, icon, null, null);
         }
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(active ? 0xEE7AA2FF : 0x26FFFFFF);
-        g.setCornerRadius(dp(18));
-        g.setStroke(dp(1), active ? 0xAAD7F2FF : 0x33D7F2FF);
-        t.setBackground(g);
+        t.setBackground(active
+                ? NovaTheme.pill(this, 18, 0xC47AA2FF, 0x33D7F2FF)
+                : NovaTheme.pill(this, 18, 0x1AFFFFFF, 0x1FFFFFFF));
     }
 
     private void refreshTiles() {
         if (panel == null) return;
-        styleTile(tFlash, "Flashlight", torchId == null ? "Not available" : (torchOn ? "On" : "Off"), torchOn);
+        styleTile(tFlash, "Flashlight", torchId == null ? "Unavailable" : (torchOn ? "On" : "Off"), torchOn);
 
         boolean wifi = false;
         try {
             WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
             wifi = wm != null && wm.isWifiEnabled();
         } catch (RuntimeException ignored) { }
-        styleTile(tWifi, "Wi-Fi", wifi ? "On · tap to change" : "Off · tap to change", wifi);
+        styleTile(tWifi, "Wi-Fi", wifi ? "On" : "Off", wifi);
 
         boolean bt = false;
         try {
             BluetoothAdapter ad = BluetoothAdapter.getDefaultAdapter();
             bt = ad != null && ad.isEnabled();
         } catch (RuntimeException ignored) { }
-        styleTile(tBt, "Bluetooth", bt ? "On · tap to change" : "Off · tap to change", bt);
+        styleTile(tBt, "Bluetooth", bt ? "On" : "Off", bt);
 
-        styleTile(tData, "Mobile data", "Tap to change", false);
+        styleTile(tData, "Mobile data", "Settings", false);
 
         boolean rot = Settings.System.getInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, 0) == 1;
-        styleTile(tRotate, "Auto-rotate", rot ? "On" : "Off (portrait)", rot);
+        styleTile(tRotate, "Auto-rotate", rot ? "On" : "Portrait", rot);
 
         boolean air = Settings.Global.getInt(getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, 0) == 1;
         styleTile(tAir, "Airplane mode", air ? "On" : "Off", air);
@@ -1505,9 +1560,9 @@ public class HomeActivity extends Activity {
         Motion.enter(panel, -dp(18), 0.99f, 0L, 220L);
         View card = panel.getChildAt(0);
         if (card != null) {
-            Motion.enter(card, -dp(30), 0.985f, 25L, 240L);
+            Motion.pop(card, 0.84f, 25L, 320L);
             for (int i = 1; i < ((ViewGroup) card).getChildCount() - 2; i++) {
-                Motion.enter(((ViewGroup) card).getChildAt(i), dp(8), 0.99f, 55L + (i - 1) * 35L, 210L);
+                Motion.pop(((ViewGroup) card).getChildAt(i), 0.92f, 70L + (i - 1) * 40L, 260L);
             }
         }
     }
@@ -1645,20 +1700,20 @@ public class HomeActivity extends Activity {
                 LinearLayout row = new LinearLayout(HomeActivity.this);
                 row.setOrientation(LinearLayout.VERTICAL);
                 row.setGravity(Gravity.CENTER_HORIZONTAL);
-                row.setPadding(dp(2), dp(10), dp(2), dp(10));
-                row.setBackground(NovaTheme.pill(HomeActivity.this, 18, 0x16FFFFFF, 0x22D7F2FF));
+                row.setPadding(dp(2), dp(8), dp(2), dp(8));
+                row.setBackground(NovaTheme.pill(HomeActivity.this, 16, 0x14FFFFFF, 0x14FFFFFF));
                 NovaTheme.elevate(row, HomeActivity.this, 3);
                 h = new Holder();
                 h.icon = new ImageView(HomeActivity.this);
-                row.addView(h.icon, new LinearLayout.LayoutParams(dp(48), dp(48)));
+                row.addView(h.icon, new LinearLayout.LayoutParams(dp(44), dp(44)));
                 h.label = new TextView(HomeActivity.this);
-                h.label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                h.label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
                 h.label.setTextColor(TEXT);
                 h.label.setGravity(Gravity.CENTER);
                 h.label.setSingleLine(true);
                 h.label.setEllipsize(TextUtils.TruncateAt.END);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                lp.topMargin = dp(6);
+                lp.topMargin = dp(4);
                 row.addView(h.label, lp);
                 Motion.applyPress(row);
                 Motion.enter(row, dp(5), 0.97f, (position % 8) * 18L, 210L);

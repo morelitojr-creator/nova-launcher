@@ -8,10 +8,9 @@ import android.util.TypedValue;
 import android.view.View;
 
 /**
- * Liquid Glass: translucent dark panes with a specular sheen sweeping from the top-left,
- * a bright rim light and a faint bounce glow along the bottom edge. Alpha is low enough
- * that the wallpaper and app content show through, which is what makes it read as glass
- * rather than a flat card. All surfaces share one light direction and one radius scale.
+ * Liquid Glass. Panes are genuinely translucent so the wallpaper and app content show
+ * through, with a corner specular spot, a bright rim, a beveled inner edge and a faint
+ * bounce glow along the bottom. One light direction, one radius scale, one shadow scale.
  */
 final class NovaTheme {
     static final int BG = 0xFF05070C;          // deepest background
@@ -21,22 +20,21 @@ final class NovaTheme {
     static final int ACCENT = 0xFF7AA2FF;
     static final int ACCENT_2 = 0xFFB98CFF;
 
-    // Transparent glass panes: cool blue-black, wallpaper visible through them.
-    private static final int GLASS_TOP = 0x9E34435E;
-    private static final int GLASS_MID = 0x8C1D2738;
-    private static final int GLASS_BOTTOM = 0x80101624;
-    private static final int GLASS_TOP_STRONG = 0xB03A4B69;
-    private static final int GLASS_MID_STRONG = 0x9E202B3E;
-    private static final int GLASS_BOTTOM_STRONG = 0x8C131B29;
+    // Cool blue glass, low alpha: the wallpaper should read through the pane.
+    private static final int GLASS_TOP = 0x7A2E4A7A;
+    private static final int GLASS_MID = 0x5C16233A;
+    private static final int GLASS_BOTTOM = 0x52101929;
+    private static final int GLASS_TOP_STRONG = 0x8C35558A;
+    private static final int GLASS_MID_STRONG = 0x7020334F;
+    private static final int GLASS_BOTTOM_STRONG = 0x5C121B2C;
 
-    // Rim light: bright at the top edge where the light hits, softer all round.
-    private static final int RIM = 0x8CFFFFFF;
-    private static final int RIM_INNER = 0x24FFFFFF;
+    // Readability-first pane for panels whose text sits over the bright home clock.
+    private static final int PANEL_TOP = 0xE62B3B55;
+    private static final int PANEL_MID = 0xD91A2436;
+    private static final int PANEL_BOTTOM = 0xCC101724;
 
-    // Specular sweep, top-left to bottom-right.
-    private static final int SHEEN_A = 0x4DFFFFFF;
-    private static final int SHEEN_B = 0x12FFFFFF;
-    private static final int SHEEN_C = 0x00FFFFFF;
+    private static final int RIM = 0x30FFFFFF;
+    private static final int RIM_INNER = 0x12FFFFFF;
 
     private NovaTheme() { }
 
@@ -46,15 +44,20 @@ final class NovaTheme {
     }
 
     static Drawable glass(Context context, float radiusDp) {
-        return pane(context, radiusDp, GLASS_TOP, GLASS_MID, GLASS_BOTTOM, 0.55f);
+        return pane(context, radiusDp, GLASS_TOP, GLASS_MID, GLASS_BOTTOM, 0x4D);
     }
 
     static Drawable glassStrong(Context context, float radiusDp) {
-        return pane(context, radiusDp, GLASS_TOP_STRONG, GLASS_MID_STRONG, GLASS_BOTTOM_STRONG, 0.75f);
+        return pane(context, radiusDp, GLASS_TOP_STRONG, GLASS_MID_STRONG, GLASS_BOTTOM_STRONG, 0x5A);
+    }
+
+    /** Stronger pane for sheets that carry dense text over the bright home screen. */
+    static Drawable panel(Context context, float radiusDp) {
+        return pane(context, radiusDp, PANEL_TOP, PANEL_MID, PANEL_BOTTOM, 0x3D);
     }
 
     private static Drawable pane(Context context, float radiusDp, int top, int mid, int bottom,
-                                 float sheenStrength) {
+                                 int spotAlpha) {
         int radius = dp(context, radiusDp);
 
         GradientDrawable base = new GradientDrawable(
@@ -62,14 +65,18 @@ final class NovaTheme {
         base.setCornerRadius(radius);
         base.setStroke(dp(context, 1), RIM);
 
-        GradientDrawable sheen = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{scale(SHEEN_A, sheenStrength), scale(SHEEN_B, sheenStrength), SHEEN_C});
-        sheen.setCornerRadius(radius);
+        // Specular spot hugging the top-left corner, like light catching curved glass.
+        GradientDrawable spot = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{spotAlpha, 0x14FFFFFF, 0x00FFFFFF});
+        spot.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        spot.setGradientRadius(Math.max(dp(context, 40), radius * 3));
+        spot.setGradientCenter(0.18f, -0.12f);
+        spot.setCornerRadius(radius);
 
-        LayerDrawable layers = new LayerDrawable(new Drawable[]{base, sheen});
+        LayerDrawable layers = new LayerDrawable(new Drawable[]{base, spot});
 
-        // Inner rim: a second hairline inset by 1dp gives the pane a beveled glass edge.
+        // Inner bevel: a hairline inset by 1dp reads as a polished glass edge.
         GradientDrawable bevel = new GradientDrawable();
         bevel.setColor(0x00000000);
         bevel.setCornerRadius(Math.max(0, radius - dp(context, 1)));
@@ -78,9 +85,9 @@ final class NovaTheme {
         layers.setLayerInset(layers.getNumberOfLayers() - 1,
                 dp(context, 1), dp(context, 1), dp(context, 1), dp(context, 1));
 
-        // Bounce light: light refracted through the bottom of the pane.
+        // Bounce light refracted through the bottom edge.
         GradientDrawable bounce = new GradientDrawable(
-                GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0x1FFFFFFF, 0x00FFFFFF});
+                GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0x0FFFFFFF, 0x00FFFFFF});
         bounce.setCornerRadius(radius);
         layers.addLayer(bounce);
         layers.setLayerInset(layers.getNumberOfLayers() - 1,
@@ -90,7 +97,7 @@ final class NovaTheme {
         return layers;
     }
 
-    /** Small chip/cell surface: tint + rim + sheen, used for grid tiles and icon wells. */
+    /** Small chip/cell surface: tint + rim + a touch of gloss, for tiles and icon wells. */
     static Drawable pill(Context context, float radiusDp, int color, int strokeColor) {
         int radius = dp(context, radiusDp);
         GradientDrawable base = new GradientDrawable();
@@ -98,12 +105,14 @@ final class NovaTheme {
         base.setCornerRadius(radius);
         base.setStroke(dp(context, 1), strokeColor);
 
-        GradientDrawable sheen = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{0x33FFFFFF, 0x0AFFFFFF, 0x00FFFFFF});
-        sheen.setCornerRadius(radius);
+        GradientDrawable spot = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x2EFFFFFF, 0x00FFFFFF});
+        spot.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        spot.setGradientRadius(Math.max(dp(context, 24), radius * 2));
+        spot.setGradientCenter(0.2f, -0.15f);
+        spot.setCornerRadius(radius);
 
-        LayerDrawable layers = new LayerDrawable(new Drawable[]{base, sheen});
+        LayerDrawable layers = new LayerDrawable(new Drawable[]{base, spot});
         layers.setPadding(0, 0, 0, 0);
         return layers;
     }
@@ -122,11 +131,5 @@ final class NovaTheme {
     static void elevate(View view, Context context, float elevationDp) {
         view.setElevation(dp(context, elevationDp));
         view.setClipToOutline(false);
-    }
-
-    private static int scale(int color, float factor) {
-        int alpha = Math.round(((color >>> 24) & 0xFF) * factor);
-        alpha = Math.max(0, Math.min(255, alpha));
-        return (alpha << 24) | (color & 0x00FFFFFF);
     }
 }

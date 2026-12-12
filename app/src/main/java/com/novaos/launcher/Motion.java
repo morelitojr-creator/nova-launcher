@@ -6,6 +6,7 @@ import android.animation.StateListAnimator;
 import android.animation.ValueAnimator;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
 
 /** Small shared motion helpers. ViewPropertyAnimator follows Android's animator-duration scale. */
 final class Motion {
@@ -44,6 +45,26 @@ final class Motion {
         }
         view.animate().alpha(0f).translationY(offsetY).scaleX(endScale).scaleY(endScale)
                 .setDuration(durationMs).setInterpolator(EASE_OUT).withEndAction(endAction).start();
+    }
+
+    /** Springy "pop up" entrance: small, transparent, then overshoots into place. */
+    static void pop(View view, float startScale, long delayMs, long durationMs) {
+        if (view == null) return;
+        view.animate().cancel();
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            view.setAlpha(1f);
+            view.setScaleX(1f);
+            view.setScaleY(1f);
+            return;
+        }
+        view.setAlpha(0f);
+        view.setScaleX(startScale);
+        view.setScaleY(startScale);
+        view.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setStartDelay(delayMs)
+                .setDuration(durationMs)
+                .setInterpolator(new OvershootInterpolator(1.4f))
+                .start();
     }
 
     /** Soft scale feedback for ordinary clickable views. */

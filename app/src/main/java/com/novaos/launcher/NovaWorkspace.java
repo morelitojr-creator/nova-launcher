@@ -77,9 +77,9 @@ final class NovaWorkspace extends FrameLayout {
         // ---- top bar ----
         LinearLayout top = new LinearLayout(context);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(px(16), px(4), px(8), px(4));
+        top.setPadding(px(14), px(3), px(6), px(3));
         top.setBackground(NovaTheme.pill(context, 0, 0xCC10151F, 0x33D7F2FF));
-        TextView brand = text("NOVA tools", 14, ACCENT);
+        TextView brand = text("NOVA tools", 13, ACCENT);
         brand.setTypeface(Typeface.DEFAULT_BOLD);
         brand.setLetterSpacing(0.06f);
         top.addView(brand, new LinearLayout.LayoutParams(0, px(44), 1f));
@@ -87,7 +87,7 @@ final class NovaWorkspace extends FrameLayout {
         clock.setFormat12Hour("h:mm");
         clock.setFormat24Hour("HH:mm");
         clock.setTextColor(TEXT);
-        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         top.addView(clock);
         ImageView close = iconButton(R.drawable.ic_win_close, "Return to home screen", 44, 12);
         LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(px(44), px(44));

@@ -19,6 +19,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -42,7 +43,8 @@ public final class IslandOverlayService extends Service {
 
     private WindowManager wm;
     private LinearLayout island;
-    private TextView islandIcon, islandTitle, islandDetail;
+    private ImageView islandIcon;
+    private TextView islandTitle, islandDetail;
     private ImageView islandArt;
     private int batteryPercent = -1;
     private boolean charging;
@@ -123,6 +125,7 @@ public final class IslandOverlayService extends Service {
         } catch (RuntimeException ignored) { }
         render();
         IslandKeepAliveJobService.schedule(this);
+        NavGuardService.start(this);
         // START_STICKY: Android restarts us after the process is killed (while it is allowed to).
         return START_STICKY;
     }
@@ -152,26 +155,40 @@ public final class IslandOverlayService extends Service {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        lp.y = dp(8);
+        lp.y = cutoutTop() + dp(6);   // clear the punch-hole camera
         return lp;
+    }
+
+    /** Height of the display cutout so the floating island never covers the camera. */
+    private int cutoutTop() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                WindowManager windows = (WindowManager) getSystemService(WINDOW_SERVICE);
+                if (windows != null) {
+                    WindowInsets insets = windows.getMaximumWindowMetrics().getWindowInsets();
+                    return insets.getInsetsIgnoringVisibility(WindowInsets.Type.displayCutout()).top;
+                }
+            } catch (RuntimeException ignored) { }
+        }
+        return 0;
     }
 
     private void buildIsland() {
         island = new LinearLayout(this);
         island.setOrientation(LinearLayout.HORIZONTAL);
         island.setGravity(Gravity.CENTER_VERTICAL);
-        island.setPadding(dp(16), dp(9), dp(18), dp(9));
-        island.setBackground(NovaTheme.glassStrong(this, 30));
-        NovaTheme.elevate(island, this, 22);
+        island.setPadding(dp(14), dp(8), dp(16), dp(8));
+        island.setBackground(NovaTheme.glassStrong(this, 26));
+        NovaTheme.elevate(island, this, 16);
         island.setClickable(true);
         island.setContentDescription("NOVA Dynamic Island. Tap to cycle live information; long press to open its app.");
 
-        islandIcon = new TextView(this);
-        islandIcon.setText("✦");
-        islandIcon.setTextColor(0xFF9BC2FF);
-        islandIcon.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
-        islandIcon.setGravity(Gravity.CENTER);
-        island.addView(islandIcon, new LinearLayout.LayoutParams(dp(30), dp(34)));
+        islandIcon = new ImageView(this);
+        islandIcon.setImageResource(R.drawable.ic_sparkle);
+        islandIcon.setColorFilter(0xFF9BC2FF);
+        islandIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        islandIcon.setContentDescription("NOVA status");
+        island.addView(islandIcon, new LinearLayout.LayoutParams(dp(26), dp(26)));
 
         islandArt = new ImageView(this);
         islandArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -181,20 +198,20 @@ public final class IslandOverlayService extends Service {
         artBg.setCornerRadius(dp(10));
         islandArt.setBackground(artBg);
         islandArt.setClipToOutline(true);
-        island.addView(islandArt, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        island.addView(islandArt, new LinearLayout.LayoutParams(dp(30), dp(30)));
 
         LinearLayout labels = new LinearLayout(this);
         labels.setOrientation(LinearLayout.VERTICAL);
         labels.setPadding(dp(8), 0, 0, 0);
         islandTitle = new TextView(this);
         islandTitle.setTextColor(0xFFFFFFFF);
-        islandTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        islandTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         islandTitle.setTypeface(Typeface.DEFAULT_BOLD);
         islandTitle.setSingleLine(true);
         islandTitle.setEllipsize(TextUtils.TruncateAt.END);
         islandDetail = new TextView(this);
         islandDetail.setTextColor(0xFF9AA3B2);
-        islandDetail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        islandDetail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         islandDetail.setSingleLine(true);
         islandDetail.setEllipsize(TextUtils.TruncateAt.END);
         labels.addView(islandTitle, new LinearLayout.LayoutParams(dp(206), ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -220,10 +237,11 @@ public final class IslandOverlayService extends Service {
         showArt(null);
 
         String batteryStatus = batteryPercent < 0 ? ""
-                : (charging ? "⚡" + batteryPercent + "% · charging" : batteryPercent + "% battery");
+                : (charging ? batteryPercent + "% · charging" : batteryPercent + "% battery");
 
         if ("music".equals(islandKind)) {
-            islandIcon.setText(state.musicPlaying ? "♫" : "Ⅱ");
+            islandIcon.setImageResource(state.musicPlaying ? R.drawable.ic_note : R.drawable.ic_pause);
+            islandIcon.setColorFilter(0xFF9BC2FF);
             islandTitle.setText(state.musicTitle);
             String line = (state.musicPlaying ? "Now playing" : "Paused")
                     + (TextUtils.isEmpty(state.musicDetail) ? "" : " · " + state.musicDetail);
@@ -231,21 +249,24 @@ public final class IslandOverlayService extends Service {
             islandPackage = state.musicPackage;
             showArt(state.musicArt);
         } else if ("charging".equals(islandKind)) {
-            islandIcon.setText("⚡");
+            islandIcon.setImageResource(R.drawable.ic_bolt);
+            islandIcon.setColorFilter(0xFFFFD166);
             islandTitle.setText("Charging");
             islandDetail.setText(batteryPercent >= 0 ? batteryPercent + "% · plugged in" : "Power connected");
         } else if ("notification".equals(islandKind)) {
-            islandIcon.setText("●");
+            islandIcon.setImageResource(R.drawable.ic_bell);
+            islandIcon.setColorFilter(0xFFB98CFF);
             islandTitle.setText(state.notificationTitle);
             String detail = TextUtils.isEmpty(state.notificationDetail) ? "New notification" : state.notificationDetail;
             if (state.notificationCount > 1) detail += " · " + state.notificationCount + " notifications";
             islandDetail.setText(appendStatus(detail, batteryStatus));
             islandPackage = state.notificationPackage;
         } else {
-            islandIcon.setText("✦");
-            islandTitle.setText("NOVA");
+            islandIcon.setImageResource(batteryPercent >= 0 ? R.drawable.ic_battery : R.drawable.ic_sparkle);
+            islandIcon.setColorFilter(0xFF9BC2FF);
+            islandTitle.setText(batteryPercent >= 0 ? "Battery" : "NOVA");
             islandDetail.setText(batteryPercent >= 0
-                    ? "Battery " + batteryPercent + "%" + (charging ? " · charging" : "")
+                    ? batteryPercent + "%" + (charging ? " · charging" : " remaining")
                     : "Tap for live updates");
         }
     }
