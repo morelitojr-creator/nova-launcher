@@ -34,7 +34,7 @@ Untested on a real phone so far. The look follows the web preview (colors, line 
 ## Updating
 Every build is signed with the same key (kept in this repo; it is a personal debug key), so a newer APK installs **over** the old one with no uninstall and keeps your settings. The one exception is a copy installed from a build made before this key was added (version 0.2.x or older): uninstall that one once.
 
-The home screen hides Android's status bar (other apps still show it). Swipe from the top edge to see it briefly.
+The home screen hides Android's status and navigation bars; the NOVA home screen shows its own clock, date and battery. Android may reveal the system bars temporarily after an edge swipe.
 
 ## Go back
 Press Home, pick your old launcher, or go to Settings → Apps → Default apps → Home app. To remove NOVA Launcher: Settings → Apps → NOVA Launcher → Uninstall.
