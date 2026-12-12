@@ -230,14 +230,6 @@ public final class DynamicIslandService extends NotificationListenerService {
         Bitmap art = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
         if (art == null) art = metadata.getBitmap(MediaMetadata.METADATA_KEY_ART);
         if (art == null) {
-            byte[] bytes = metadata.getData(MediaMetadata.METADATA_KEY_ALBUM_ART);
-            if (bytes == null) bytes = metadata.getData(MediaMetadata.METADATA_KEY_ART);
-            if (bytes != null && bytes.length > 0) {
-                try { art = BitmapFactory.decodeByteArray(bytes, 0, bytes.length); }
-                catch (RuntimeException ignored) { }
-            }
-        }
-        if (art == null) {
             String uri = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI);
             if (TextUtils.isEmpty(uri)) uri = metadata.getString(MediaMetadata.METADATA_KEY_ART_URI);
             if (!TextUtils.isEmpty(uri)) {
