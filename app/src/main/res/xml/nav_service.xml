@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Minimal accessibility service: it only draws the navigation bar and presses Back/Home/Recents/Notifications.
+     It does not listen to any events and cannot read the screen. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:canRetrieveWindowContent="false"
+    android:description="@string/nav_service_desc"
+    android:notificationTimeout="100" />

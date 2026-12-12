@@ -41,7 +41,7 @@ import android.widget.FrameLayout;
 import android.widget.SeekBar;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ListView;
+import android.widget.GridView;
 import android.widget.TextClock;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -80,7 +80,8 @@ public class HomeActivity extends Activity {
 
     private TextView batteryView;
     private EditText search;
-    private ListView listView;
+    private GridView listView;
+    private TextView navLink;
     private AppAdapter adapter;
     private boolean receiversRegistered;
 
@@ -139,6 +140,13 @@ public class HomeActivity extends Activity {
         date.setFormat24Hour("EEEE, MMM d");
         date.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         date.setTextColor(DIM);
+        TextView brand = new TextView(this);
+        brand.setText("✦  NOVA OS");
+        brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        brand.setLetterSpacing(0.12f);
+        brand.setTypeface(Typeface.DEFAULT_BOLD);
+        brand.setTextColor(ACCENT);
+        left.addView(brand);
         left.addView(time);
         left.addView(date);
         header.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -164,7 +172,15 @@ public class HomeActivity extends Activity {
         controls.setPadding(0, dp(6), 0, dp(6));
         controls.setOnClickListener(v -> openPanel());
         right.addView(batteryView);
+        navLink = new TextView(this);
+        navLink.setText("Set up navigation");
+        navLink.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        navLink.setTextColor(ACCENT);
+        navLink.setGravity(Gravity.END);
+        navLink.setPadding(0, dp(6), 0, dp(6));
+        navLink.setOnClickListener(v -> openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS));
         right.addView(controls);
+        right.addView(navLink);
         right.addView(settings);
         header.addView(right, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(header);
@@ -199,8 +215,11 @@ public class HomeActivity extends Activity {
 
         // ---- app list ----
         adapter = new AppAdapter();
-        listView = new ListView(this);
-        listView.setDivider(null);
+        listView = new GridView(this);
+        float widthDp = getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density;
+        listView.setNumColumns(Math.max(3, (int) (widthDp / 88)));   // more columns in landscape
+        listView.setVerticalSpacing(dp(6));
+        listView.setSelector(android.R.color.transparent);
         listView.setVerticalScrollBarEnabled(false);
         listView.setAdapter(adapter);
         listView.setOnItemClickListener((p, v, pos, id) -> launch(shown.get(pos)));
@@ -235,6 +254,7 @@ public class HomeActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refreshTiles();   // e.g. coming back from a Settings screen
+        navLink.setVisibility(isNavEnabled() ? View.GONE : View.VISIBLE);
     }
 
     @Override
@@ -542,6 +562,11 @@ public class HomeActivity extends Activity {
         return super.dispatchTouchEvent(ev);
     }
 
+    private boolean isNavEnabled() {
+        String enabled = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        return enabled != null && enabled.contains(getPackageName() + "/") && enabled.contains("NavService");
+    }
+
     // ---- panel actions ----
 
     private void findTorch() {
@@ -621,19 +646,20 @@ public class HomeActivity extends Activity {
             Holder h;
             if (v == null) {
                 LinearLayout row = new LinearLayout(HomeActivity.this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(4), dp(8), dp(4), dp(8));
+                row.setOrientation(LinearLayout.VERTICAL);
+                row.setGravity(Gravity.CENTER_HORIZONTAL);
+                row.setPadding(dp(2), dp(10), dp(2), dp(10));
                 h = new Holder();
                 h.icon = new ImageView(HomeActivity.this);
-                row.addView(h.icon, new LinearLayout.LayoutParams(dp(44), dp(44)));
+                row.addView(h.icon, new LinearLayout.LayoutParams(dp(48), dp(48)));
                 h.label = new TextView(HomeActivity.this);
-                h.label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+                h.label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
                 h.label.setTextColor(TEXT);
+                h.label.setGravity(Gravity.CENTER);
                 h.label.setSingleLine(true);
                 h.label.setEllipsize(TextUtils.TruncateAt.END);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                lp.leftMargin = dp(16);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.topMargin = dp(6);
                 row.addView(h.label, lp);
                 row.setTag(h);
                 v = row;

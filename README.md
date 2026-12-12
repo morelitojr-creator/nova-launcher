@@ -17,6 +17,13 @@ No internet permission, no accounts, no background services, no libraries.
 ### Control panel: what is real and what is not
 Android 10+ does not let apps switch Wi-Fi, Bluetooth or mobile data on and off. Those tiles show the current state (Wi-Fi and Bluetooth) and open Android's own switch in one tap. Flashlight is a real toggle. Brightness and auto-rotate need a one-time "Modify system settings" permission that you grant yourself (the first time you use them, Android opens the page). The panel only appears on the NOVA home screen, not over other apps. Phones with unusual brightness ranges may respond differently to the slider; this is untested.
 
+## NOVA navigation bar (optional)
+A floating pill with **Back, Home, Recent apps, Notifications/quick settings**, drawn with the same line icons as the web preview. It is an Android *accessibility service*, so you turn it on yourself: tap **Set up navigation** on the home screen (or Settings → Accessibility → NOVA Navigation). It only draws the bar and presses those four system actions. It does not listen to events, read the screen or typing, and the app has no internet permission. Turn it off in the same Accessibility screen at any time.
+
+Tip: it sits above the system's own navigation. For a clean look, set Android's navigation to the style that hides its bar (gestures with the hint hidden, if your phone offers it). If your phone's gestures stop working, switch back to 3-button navigation.
+
+Untested on a real phone so far. The look follows the web preview (colors, line icons, app grid); the grid adds columns in landscape.
+
 ## Get the APK (no computer tools needed)
 1. On GitHub open this repo, then the **Actions** tab, then **Build APK**.
 2. Open the newest run (green tick = success). If it is red, copy the error text to Claude.

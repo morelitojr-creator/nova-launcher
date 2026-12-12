@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">NOVA Launcher</string>
+    <string name="nav_service_label">NOVA Navigation</string>
+    <string name="nav_service_desc">Shows the NOVA navigation bar (Back, Home, Recents, Notifications) over other apps and presses those buttons for you. It does not read your screen, your typing or your data, and it has no internet access. Turn it off here at any time.</string>
 </resources>
