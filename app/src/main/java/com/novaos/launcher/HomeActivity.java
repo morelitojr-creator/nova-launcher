@@ -132,7 +132,7 @@ public class HomeActivity extends Activity {
     private ImageView dynamicIslandReply, dynamicIslandDismiss;
     private LinearLayout dynamicIslandReplyRow;
     private EditText dynamicIslandReplyText;
-    private View dynamicIslandSeekRow;
+    private LinearLayout dynamicIslandSeekRow;
     private SeekBar dynamicIslandSeek;
     private LinearLayout dynamicIslandCustomRow;
     private boolean islandSeeking;
@@ -1096,7 +1096,7 @@ public class HomeActivity extends Activity {
                         android.content.pm.ShortcutInfo shortcut =
                                 shortcuts.get(which - shortcutHeader - 1);
                         try {
-                            if (launcherApps != null) launcherApps.startShortcut(shortcut);
+                            if (launcherApps != null) launcherApps.startShortcut(shortcut, null, null);
                         } catch (RuntimeException ex) {
                             Toast.makeText(this, "That shortcut couldn't open",
                                     Toast.LENGTH_SHORT).show();

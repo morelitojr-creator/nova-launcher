@@ -59,7 +59,7 @@ public final class IslandOverlayService extends Service {
     private ImageView islandReply, islandDismiss;
     private LinearLayout islandReplyRow;
     private EditText islandReplyText;
-    private View islandSeekRow;
+    private LinearLayout islandSeekRow;
     private SeekBar islandSeek;
     private LinearLayout islandCustomRow;
     private boolean islandSeeking;
