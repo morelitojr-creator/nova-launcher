@@ -119,7 +119,7 @@ public class HomeActivity extends Activity {
     private ImageView dynamicIslandIcon;
     private TextView dynamicIslandTitle, dynamicIslandDetail;
     private ImageView dynamicIslandArt;
-    private View dynamicIslandControls;
+    private LinearLayout dynamicIslandControls;
     private ImageView dynamicIslandPlayPause, dynamicIslandPrev, dynamicIslandNext;
     private boolean islandExpanded;
     private final Runnable collapseIsland = () -> setIslandExpanded(false);

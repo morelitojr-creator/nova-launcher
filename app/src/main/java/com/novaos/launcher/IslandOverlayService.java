@@ -46,7 +46,7 @@ public final class IslandOverlayService extends Service {
     private ImageView islandIcon;
     private TextView islandTitle, islandDetail;
     private ImageView islandArt;
-    private View islandControls;
+    private LinearLayout islandControls;
     private ImageView islandPlayPause, islandPrev, islandNext;
     private boolean islandExpanded;
     private final Runnable collapseIsland = () -> setIslandExpanded(false);
