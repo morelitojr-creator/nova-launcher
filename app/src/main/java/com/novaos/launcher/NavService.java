@@ -1,28 +1,69 @@
 package com.novaos.launcher;
 
 import android.accessibilityservice.AccessibilityService;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
 
 /**
- * The NOVA navigation bar: a small floating pill with Back, Home, Recents and Notifications.
- * It is drawn as an accessibility overlay and uses Android's own global actions. It never reads the screen.
+ * NOVA's optional navigation overlay. Back, Home and Notifications use Android's supported
+ * accessibility global actions. Recents is NOVA's own recent-launch list; it does not inspect
+ * Android tasks or read the screen.
  */
 public class NavService extends AccessibilityService {
 
+    private static final int BG = 0xFF0B0D12;
+    private static final int SURFACE = 0xFF1A1F2B;
+    private static final int TEXT = 0xFFE8EBF2;
+    private static final int DIM = 0xFF98A2B6;
+    private static final int ACCENT = 0xFF7AA2FF;
+
     private WindowManager wm;
     private View bar;
+    private View recentsOverlay;
+    private LinearLayout recentList;
 
     private int dp(int v) {
         return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()));
+    }
+
+    private int immersiveFlags() {
+        return View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+    }
+
+    private void requestImmersive(View view) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            WindowInsetsController controller = view.getWindowInsetsController();
+            if (controller != null) {
+                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                return;
+            }
+        }
+        view.setSystemUiVisibility(immersiveFlags());
     }
 
     @Override
@@ -41,33 +82,38 @@ public class NavService extends AccessibilityService {
         bg.setStroke(dp(1), 0x33FFFFFF);
         pill.setBackground(bg);
 
-        add(pill, R.drawable.ic_nav_back, "Back", GLOBAL_ACTION_BACK);
-        add(pill, R.drawable.ic_nav_home, "Home", GLOBAL_ACTION_HOME);
-        add(pill, R.drawable.ic_nav_recents, "Recent apps", GLOBAL_ACTION_RECENTS);
-        add(pill, R.drawable.ic_nav_controls, "Notifications and quick settings", GLOBAL_ACTION_NOTIFICATIONS);
+        add(pill, R.drawable.ic_nav_back, "Back", () -> performGlobalAction(GLOBAL_ACTION_BACK));
+        add(pill, R.drawable.ic_nav_home, "Home", () -> performGlobalAction(GLOBAL_ACTION_HOME));
+        add(pill, R.drawable.ic_nav_recents, "Recent apps", this::toggleRecents);
+        add(pill, R.drawable.ic_nav_controls, "Notifications and quick settings", () -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS));
 
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
         lp.y = dp(14);
+        lp.systemUiVisibility = immersiveFlags();
         try {
             wm.addView(pill, lp);
             bar = pill;
+            requestImmersive(pill);
         } catch (RuntimeException ignored) {
             bar = null;
         }
     }
 
-    private void add(LinearLayout pill, int iconRes, String description, final int action) {
+    private void add(LinearLayout pill, int iconRes, String description, Runnable action) {
         ImageView b = new ImageView(this);
         b.setImageResource(iconRes);
         b.setContentDescription(description);
         b.setPadding(dp(12), dp(12), dp(12), dp(12));
-        b.setOnClickListener(v -> performGlobalAction(action));
-        b.setOnTouchListener((v, ev) -> {            // simple press feedback
+        b.setOnClickListener(v -> action.run());
+        b.setOnTouchListener((v, ev) -> {
             int a = ev.getActionMasked();
             if (a == MotionEvent.ACTION_DOWN) v.setAlpha(0.5f);
             else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) v.setAlpha(1f);
@@ -76,14 +122,212 @@ public class NavService extends AccessibilityService {
         pill.addView(b, new LinearLayout.LayoutParams(dp(52), dp(48)));
     }
 
+    private void toggleRecents() {
+        if (recentsOverlay != null) {
+            removeRecents();
+            return;
+        }
+
+        FrameLayout overlay = new FrameLayout(this);
+        overlay.setBackgroundColor(0xF20B0D12);
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(20), dp(32), dp(20), dp(92));
+        content.setOnClickListener(v -> { }); // keep taps inside the panel from dismissing it
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        TextView title = new TextView(this);
+        title.setText("Recent apps");
+        title.setTextColor(TEXT);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+        TextView subtitle = new TextView(this);
+        subtitle.setText("Apps opened from NOVA");
+        subtitle.setTextColor(DIM);
+        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        titles.addView(title);
+        titles.addView(subtitle);
+        header.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView clear = new TextView(this);
+        clear.setText("Clear all");
+        clear.setTextColor(ACCENT);
+        clear.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        clear.setPadding(dp(8), dp(12), dp(8), dp(12));
+        clear.setContentDescription("Clear NOVA recent apps");
+        clear.setOnClickListener(v -> {
+            RecentApps.clear(this);
+            refreshRecentList();
+        });
+        header.addView(clear);
+
+        TextView close = new TextView(this);
+        close.setText("×");
+        close.setTextColor(TEXT);
+        close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
+        close.setGravity(Gravity.CENTER);
+        close.setContentDescription("Close recent apps");
+        header.addView(close, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        close.setOnClickListener(v -> removeRecents());
+        content.addView(header);
+
+        ScrollView scroll = new ScrollView(this);
+        recentList = new LinearLayout(this);
+        recentList.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(recentList);
+        content.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        overlay.addView(content, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout panelNav = new LinearLayout(this);
+        panelNav.setOrientation(LinearLayout.HORIZONTAL);
+        panelNav.setGravity(Gravity.CENTER);
+        panelNav.setPadding(dp(6), dp(4), dp(6), dp(4));
+        GradientDrawable panelNavBg = new GradientDrawable();
+        panelNavBg.setColor(0xEE141821);
+        panelNavBg.setCornerRadius(dp(24));
+        panelNavBg.setStroke(dp(1), 0x33FFFFFF);
+        panelNav.setBackground(panelNavBg);
+        add(panelNav, R.drawable.ic_nav_back, "Close Recents", this::removeRecents);
+        add(panelNav, R.drawable.ic_nav_home, "Home", () -> {
+            removeRecents();
+            performGlobalAction(GLOBAL_ACTION_HOME);
+        });
+        add(panelNav, R.drawable.ic_nav_recents, "Close Recents", this::removeRecents);
+        add(panelNav, R.drawable.ic_nav_controls, "Notifications and quick settings", () -> {
+            removeRecents();
+            performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
+        });
+        FrameLayout.LayoutParams panelNavParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        panelNavParams.bottomMargin = dp(14);
+        overlay.addView(panelNav, panelNavParams);
+
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        lp.systemUiVisibility = immersiveFlags();
+        try {
+            wm.addView(overlay, lp);
+            recentsOverlay = overlay;
+            requestImmersive(overlay);
+            refreshRecentList();
+        } catch (RuntimeException ex) {
+            recentsOverlay = null;
+            Toast.makeText(this, "NOVA Recents could not open", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void refreshRecentList() {
+        if (recentList == null) return;
+        recentList.removeAllViews();
+        PackageManager pm = getPackageManager();
+        int count = 0;
+        for (String packageName : RecentApps.get(this)) {
+            try {
+                ApplicationInfo info = pm.getApplicationInfo(packageName, 0);
+                CharSequence appLabel = pm.getApplicationLabel(info);
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(12), dp(10), dp(8), dp(10));
+                GradientDrawable card = new GradientDrawable();
+                card.setColor(SURFACE);
+                card.setCornerRadius(dp(14));
+                row.setBackground(card);
+                row.setContentDescription("Open " + appLabel);
+
+                ImageView icon = new ImageView(this);
+                icon.setImageDrawable(pm.getApplicationIcon(info));
+                LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(44), dp(44));
+                iconParams.rightMargin = dp(12);
+                row.addView(icon, iconParams);
+
+                TextView label = new TextView(this);
+                label.setText(appLabel);
+                label.setTextColor(TEXT);
+                label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+                label.setSingleLine(true);
+                label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                row.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                TextView dismiss = new TextView(this);
+                dismiss.setText("×");
+                dismiss.setTextColor(DIM);
+                dismiss.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+                dismiss.setGravity(Gravity.CENTER);
+                dismiss.setContentDescription("Remove " + appLabel + " from NOVA Recents");
+                row.addView(dismiss, new LinearLayout.LayoutParams(dp(44), dp(44)));
+                dismiss.setOnClickListener(v -> {
+                    RecentApps.remove(this, packageName);
+                    refreshRecentList();
+                });
+                row.setOnClickListener(v -> launchRecent(packageName, String.valueOf(appLabel)));
+
+                LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rowParams.bottomMargin = dp(10);
+                recentList.addView(row, rowParams);
+                count++;
+            } catch (PackageManager.NameNotFoundException ignored) {
+                RecentApps.remove(this, packageName);
+            }
+        }
+        if (count == 0) {
+            TextView empty = new TextView(this);
+            empty.setText("No apps opened from NOVA yet.");
+            empty.setTextColor(DIM);
+            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            empty.setPadding(dp(4), dp(16), dp(4), dp(16));
+            recentList.addView(empty);
+        }
+    }
+
+    private void launchRecent(String packageName, String label) {
+        Intent intent = getPackageManager().getLaunchIntentForPackage(packageName);
+        if (intent == null) {
+            Toast.makeText(this, "Can't open " + label, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        removeRecents();
+        try {
+            startActivity(intent);
+            RecentApps.record(this, packageName);
+        } catch (ActivityNotFoundException | SecurityException ex) {
+            Toast.makeText(this, "Can't open " + label, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void removeRecents() {
+        if (wm != null && recentsOverlay != null) {
+            try { wm.removeView(recentsOverlay); } catch (RuntimeException ignored) { }
+        }
+        recentsOverlay = null;
+        recentList = null;
+    }
+
     private void removeBar() {
+        removeRecents();
         if (wm != null && bar != null) {
             try { wm.removeView(bar); } catch (RuntimeException ignored) { }
         }
         bar = null;
     }
 
-    @Override public boolean onUnbind(android.content.Intent intent) { removeBar(); return super.onUnbind(intent); }
+    @Override public boolean onUnbind(Intent intent) { removeBar(); return super.onUnbind(intent); }
     @Override public void onDestroy() { removeBar(); super.onDestroy(); }
     @Override public void onAccessibilityEvent(AccessibilityEvent event) { }
     @Override public void onInterrupt() { }

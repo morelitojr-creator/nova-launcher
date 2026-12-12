@@ -32,6 +32,8 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
@@ -233,15 +235,26 @@ public class HomeActivity extends Activity {
         findTorch();
     }
 
-    /** Hides Android's status bar on this screen only. Swiping down from the very top edge shows it briefly. */
-    private void hideStatusBar() {
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+    /** Hides Android's status and navigation bars while NOVA is the home screen. Edge swipes can reveal them temporarily. */
+    private void hideSystemBars() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                return;
+            }
+        }
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
     }
 
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) hideStatusBar();
+        if (hasFocus) hideSystemBars();
     }
 
     @Override
@@ -264,6 +277,7 @@ public class HomeActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        hideSystemBars();
         refreshTiles();   // e.g. coming back from a Settings screen
         navLink.setVisibility(isNavEnabled() ? View.GONE : View.VISIBLE);
     }
@@ -367,6 +381,7 @@ public class HomeActivity extends Activity {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
         try {
             startActivity(i);
+            RecentApps.record(this, e.pkg);
         } catch (ActivityNotFoundException | SecurityException ex) {
             Toast.makeText(this, "Can't open " + e.label, Toast.LENGTH_SHORT).show();
         }
