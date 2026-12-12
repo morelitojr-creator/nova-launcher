@@ -54,7 +54,12 @@ public class NavService extends AccessibilityService {
     private final Runnable hideBar = () -> {
         if (bar != null && recentsOverlay == null) {
             final View b = bar;
-            b.animate().alpha(0f).setDuration(220).withEndAction(() -> b.setVisibility(View.INVISIBLE)).start();
+            Motion.exit(b, 0f, 0.98f, 240L, () -> {
+                if (bar == b && recentsOverlay == null) {
+                    b.setVisibility(View.INVISIBLE);
+                    b.setAlpha(1f); b.setScaleX(1f); b.setScaleY(1f);
+                }
+            });
         }
     };
 
@@ -114,9 +119,13 @@ public class NavService extends AccessibilityService {
     private void resetAutoHideTimer() {
         if (bar == null) return;
         handler.removeCallbacks(hideBar);
-        bar.animate().cancel();
-        bar.setAlpha(1f);
-        bar.setVisibility(View.VISIBLE);
+        if (bar.getVisibility() != View.VISIBLE) {
+            bar.setVisibility(View.VISIBLE);
+            Motion.enter(bar, 0f, 0.97f, 0L, 180L);
+        } else {
+            bar.animate().cancel();
+            bar.setAlpha(1f); bar.setScaleX(1f); bar.setScaleY(1f);
+        }
         handler.postDelayed(hideBar, AUTO_HIDE_MS);
     }
 
@@ -124,7 +133,7 @@ public class NavService extends AccessibilityService {
         if (barParams == null || bar == null) return false;
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                target.setAlpha(0.58f);
+                Motion.pressDown(target);
                 touchStartX = event.getRawX();
                 touchStartY = event.getRawY();
                 positionStartX = barParams.x;
@@ -143,13 +152,13 @@ public class NavService extends AccessibilityService {
                 }
                 return true;
             case MotionEvent.ACTION_UP:
-                target.setAlpha(1f);
+                Motion.pressUp(target);
                 if (dragging) saveBarPosition();
                 else target.performClick();
                 resetAutoHideTimer();
                 return true;
             case MotionEvent.ACTION_CANCEL:
-                target.setAlpha(1f);
+                Motion.pressUp(target);
                 resetAutoHideTimer();
                 return true;
             default:
@@ -230,9 +239,9 @@ public class NavService extends AccessibilityService {
         });
         b.setOnTouchListener((v, ev) -> {
             int a = ev.getActionMasked();
-            if (a == MotionEvent.ACTION_DOWN) v.setAlpha(0.58f);
-            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) v.setAlpha(1f);
             if (draggableBar) return handleBarTouch(v, ev);
+            if (a == MotionEvent.ACTION_DOWN) Motion.pressDown(v);
+            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) Motion.pressUp(v);
             if (a == MotionEvent.ACTION_UP) resetAutoHideTimer();
             return false;
         });
@@ -276,9 +285,9 @@ public class NavService extends AccessibilityService {
         clear.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         clear.setPadding(dp(8), dp(12), dp(8), dp(12));
         clear.setContentDescription("Clear NOVA recent apps");
+        Motion.applyPress(clear);
         clear.setOnClickListener(v -> {
-            RecentApps.clear(this);
-            refreshRecentList();
+            clearRecentListAnimated();
         });
         header.addView(clear);
 
@@ -288,6 +297,7 @@ public class NavService extends AccessibilityService {
         close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
         close.setGravity(Gravity.CENTER);
         close.setContentDescription("Close recent apps");
+        Motion.applyPress(close);
         header.addView(close, new LinearLayout.LayoutParams(dp(48), dp(48)));
         close.setOnClickListener(v -> removeRecents());
         content.addView(header);
@@ -339,9 +349,8 @@ public class NavService extends AccessibilityService {
         lp.systemUiVisibility = immersiveFlags();
         try {
             wm.addView(overlay, lp);
-            overlay.setAlpha(0f);
-            overlay.animate().alpha(1f).setDuration(160).start();
             recentsOverlay = overlay;
+            Motion.enter(overlay, dp(14), 0.99f, 0L, 230L);
             requestImmersive(overlay);
             scheduleImmersiveReapply();
             refreshRecentList();
@@ -391,17 +400,22 @@ public class NavService extends AccessibilityService {
                 dismiss.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
                 dismiss.setGravity(Gravity.CENTER);
                 dismiss.setContentDescription("Remove " + appLabel + " from NOVA Recents");
+                Motion.applyPress(dismiss);
                 row.addView(dismiss, new LinearLayout.LayoutParams(dp(44), dp(44)));
                 dismiss.setOnClickListener(v -> {
-                    RecentApps.remove(this, packageName);
-                    refreshRecentList();
+                    Motion.exit(row, dp(6), 0.97f, 150L, () -> {
+                        RecentApps.remove(this, packageName);
+                        refreshRecentList();
+                    });
                 });
                 row.setOnClickListener(v -> launchRecent(packageName, String.valueOf(appLabel)));
+                Motion.applyPress(row);
 
                 LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 rowParams.bottomMargin = dp(10);
                 recentList.addView(row, rowParams);
+                Motion.enter(row, dp(8), 0.985f, count * 28L, 220L);
                 count++;
             } catch (PackageManager.NameNotFoundException ignored) {
                 RecentApps.remove(this, packageName);
@@ -415,6 +429,16 @@ public class NavService extends AccessibilityService {
             empty.setPadding(dp(4), dp(16), dp(4), dp(16));
             recentList.addView(empty);
         }
+    }
+
+    private void clearRecentListAnimated() {
+        if (recentList == null) { RecentApps.clear(this); return; }
+        LinearLayout list = recentList;
+        Motion.exit(list, dp(6), 0.99f, 150L, () -> {
+            RecentApps.clear(this);
+            list.setAlpha(1f); list.setTranslationY(0f); list.setScaleX(1f); list.setScaleY(1f);
+            if (recentList == list) refreshRecentList();
+        });
     }
 
     private void launchRecent(String packageName, String label) {
@@ -434,11 +458,14 @@ public class NavService extends AccessibilityService {
     }
 
     private void removeRecents() {
-        if (wm != null && recentsOverlay != null) {
-            try { wm.removeView(recentsOverlay); } catch (RuntimeException ignored) { }
-        }
+        final View oldOverlay = recentsOverlay;
         recentsOverlay = null;
         recentList = null;
+        if (wm != null && oldOverlay != null) {
+            Motion.exit(oldOverlay, dp(10), 0.99f, 170L, () -> {
+                try { wm.removeView(oldOverlay); } catch (RuntimeException ignored) { }
+            });
+        }
         scheduleImmersiveReapply();
     }
 
@@ -472,3 +499,4 @@ public class NavService extends AccessibilityService {
         handler.removeCallbacks(reapplyImmersive);
     }
 }
+
