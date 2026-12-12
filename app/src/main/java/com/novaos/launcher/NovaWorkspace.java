@@ -760,7 +760,7 @@ final class NovaWorkspace extends FrameLayout {
                 context.startActivity(new Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS));
             } catch (RuntimeException ex) {
                 try {
-                    context.startActivity(new Intent(Settings.ACTION_POWER_USAGE_SUMMARY));
+                    context.startActivity(new Intent(Settings.ACTION_SETTINGS));
                 } catch (RuntimeException ignored) { }
             }
         });
