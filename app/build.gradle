@@ -1,0 +1,22 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.novaos.launcher'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.novaos.launcher'
+        minSdk 26
+        targetSdk 30      // matches the target phone (Android 11); package-visibility rules are handled by <queries>
+        versionCode 1
+        versionName '0.1.0'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+// No dependencies on purpose: the launcher uses only the Android framework.
