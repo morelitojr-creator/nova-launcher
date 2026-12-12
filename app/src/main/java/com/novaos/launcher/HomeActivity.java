@@ -132,6 +132,11 @@ public class HomeActivity extends Activity {
     private ImageView dynamicIslandReply, dynamicIslandDismiss;
     private LinearLayout dynamicIslandReplyRow;
     private EditText dynamicIslandReplyText;
+    private View dynamicIslandSeekRow;
+    private SeekBar dynamicIslandSeek;
+    private LinearLayout dynamicIslandCustomRow;
+    private boolean islandSeeking;
+    private String lastCustomKey = "";
     private boolean islandExpanded;
     private ValueAnimator islandHeightAnimator;
     private int islandAnimGeneration;
@@ -1050,9 +1055,30 @@ public class HomeActivity extends Activity {
     }
 
     private void showAppActions(AppEntry e) {
+        final android.content.pm.LauncherApps launcherApps = (android.content.pm.LauncherApps)
+                getSystemService(LAUNCHER_APPS_SERVICE);
+        final java.util.List<android.content.pm.ShortcutInfo> shortcuts =
+                loadAppShortcuts(launcherApps, e.pkg);
+        java.util.List<CharSequence> items = new java.util.ArrayList<>();
+        items.add("Open normally");
+        items.add("Convert to NOVA window");
+        items.add("Try floating · small");
+        items.add("Try floating · medium");
+        items.add("Try floating · large");
+        items.add("App info");
+        final int shortcutHeader = shortcuts.isEmpty() ? -1 : items.size();
+        if (!shortcuts.isEmpty()) {
+            items.add("Shortcuts");
+            for (android.content.pm.ShortcutInfo shortcut : shortcuts) {
+                CharSequence label = shortcut.getShortLabel();
+                if (TextUtils.isEmpty(label)) label = shortcut.getLongLabel();
+                if (TextUtils.isEmpty(label)) label = shortcut.getId();
+                items.add(label);
+            }
+        }
         AlertDialog actionDialog = new AlertDialog.Builder(this)
                 .setTitle(e.label)
-                .setItems(new CharSequence[]{"Open normally", "Convert to NOVA window", "Try floating · small", "Try floating · medium", "Try floating · large", "App info"}, (dialog, which) -> {
+                .setItems(items.toArray(new CharSequence[0]), (dialog, which) -> {
                     if (which == 0) launch(e);
                     else if (which == 1) {
                         closeAppDrawer();
@@ -1063,10 +1089,47 @@ public class HomeActivity extends Activity {
                     else if (which == 2) launchFloating(e, 0.68f, 0.50f, "small");
                     else if (which == 3) launchFloating(e, 0.82f, 0.62f, "medium");
                     else if (which == 4) launchFloating(e, 0.94f, 0.76f, "large");
-                    else openAppInfo(e);
+                    else if (which == 5) openAppInfo(e);
+                    else if (which == shortcutHeader) {
+                        // Section header; not tappable action.
+                    } else if (which > shortcutHeader) {
+                        android.content.pm.ShortcutInfo shortcut =
+                                shortcuts.get(which - shortcutHeader - 1);
+                        try {
+                            if (launcherApps != null) launcherApps.startShortcut(shortcut);
+                        } catch (RuntimeException ex) {
+                            Toast.makeText(this, "That shortcut couldn't open",
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                    }
                 })
                 .create();
         showAnimatedDialog(actionDialog);
+    }
+
+    /** The app's own dynamic/manifest shortcuts, when NOVA holds shortcut-host permission. */
+    private java.util.List<android.content.pm.ShortcutInfo> loadAppShortcuts(
+            android.content.pm.LauncherApps launcherApps, String pkg) {
+        java.util.List<android.content.pm.ShortcutInfo> result = new ArrayList<>();
+        if (launcherApps == null) return result;
+        try {
+            if (!launcherApps.hasShortcutHostPermission()) return result;
+            android.content.pm.LauncherApps.ShortcutQuery query =
+                    new android.content.pm.LauncherApps.ShortcutQuery();
+            query.setQueryFlags(android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC
+                    | android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST
+                    | android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED);
+            query.setPackage(pkg);
+            java.util.List<android.content.pm.ShortcutInfo> found =
+                    launcherApps.getShortcuts(query, android.os.Process.myUserHandle());
+            if (found != null) {
+                for (android.content.pm.ShortcutInfo info : found) {
+                    if (info != null && info.isEnabled()) result.add(info);
+                    if (result.size() >= 4) break;
+                }
+            }
+        } catch (RuntimeException ignored) { }
+        return result;
     }
 
     /**
@@ -1248,6 +1311,41 @@ public class HomeActivity extends Activity {
         dynamicIslandReplyRow.addView(islandControlButton(R.drawable.ic_send, "Send reply", this::sendIslandReply));
         dynamicIsland.addView(dynamicIslandReplyRow);
 
+        dynamicIslandSeekRow = new LinearLayout(this);
+        dynamicIslandSeekRow.setOrientation(LinearLayout.HORIZONTAL);
+        dynamicIslandSeekRow.setGravity(Gravity.CENTER_VERTICAL);
+        dynamicIslandSeekRow.setPadding(0, dp(4), 0, 0);
+        dynamicIslandSeekRow.setVisibility(View.GONE);
+        dynamicIslandSeek = new SeekBar(this);
+        dynamicIslandSeek.setMax(1000);
+        try {
+            dynamicIslandSeek.setProgressTintList(
+                    android.content.res.ColorStateList.valueOf(ACCENT));
+            dynamicIslandSeek.setProgressBackgroundTintList(
+                    android.content.res.ColorStateList.valueOf(0x33FFFFFF));
+        } catch (RuntimeException ignored) { }
+        dynamicIslandSeek.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        dynamicIslandSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) { }
+            @Override public void onStartTrackingTouch(SeekBar bar) { islandSeeking = true; }
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                islandSeeking = false;
+                DynamicIslandService.seekToFraction(bar.getProgress() / 1000f);
+                restartIslandCollapse();
+                renderDynamicIsland();
+            }
+        });
+        ((LinearLayout) dynamicIslandSeekRow).addView(dynamicIslandSeek);
+        dynamicIsland.addView(dynamicIslandSeekRow);
+
+        dynamicIslandCustomRow = new LinearLayout(this);
+        dynamicIslandCustomRow.setOrientation(LinearLayout.HORIZONTAL);
+        dynamicIslandCustomRow.setGravity(Gravity.CENTER);
+        dynamicIslandCustomRow.setPadding(0, dp(8), 0, 0);
+        dynamicIslandCustomRow.setVisibility(View.GONE);
+        dynamicIsland.addView(dynamicIslandCustomRow);
+
         dynamicIsland.setOnClickListener(v -> {
             setIslandExpanded(!islandExpanded);
             renderDynamicIsland();
@@ -1383,6 +1481,36 @@ public class HomeActivity extends Activity {
         main.postDelayed(collapseIsland, 10000L);
     }
 
+    private void refreshCustomActions(java.util.List<String> labels) {
+        String key = TextUtils.join("|", labels);
+        if (key.equals(lastCustomKey)) return;
+        lastCustomKey = key;
+        dynamicIslandCustomRow.removeAllViews();
+        for (int i = 0; i < labels.size(); i++) {
+            final int index = i;
+            TextView pill = new TextView(this);
+            pill.setText(labels.get(i));
+            pill.setTextColor(TEXT);
+            pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            pill.setGravity(Gravity.CENTER);
+            pill.setPadding(dp(12), dp(6), dp(12), dp(6));
+            pill.setBackground(NovaTheme.pill(this, 14, 0x24FFFFFF, 0x1FFFFFFF));
+            pill.setClickable(true);
+            Motion.applyPress(pill);
+            pill.setOnClickListener(v -> {
+                DynamicIslandService.invokeCustomAction(index);
+                restartIslandCollapse();
+                renderDynamicIsland();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.leftMargin = dp(3);
+            lp.rightMargin = dp(3);
+            pill.setLayoutParams(lp);
+            dynamicIslandCustomRow.addView(pill);
+        }
+    }
+
     private void renderDynamicIsland() {
         if (dynamicIsland == null) return;
         DynamicIslandService.Snapshot state = DynamicIslandService.snapshot();
@@ -1405,8 +1533,10 @@ public class HomeActivity extends Activity {
             dynamicIslandIcon.setImageResource(R.drawable.ic_timer);
             dynamicIslandIcon.setColorFilter(0xFF7AA2FF);
             dynamicIslandTitle.setText(state.timerLabel);
-            dynamicIslandDetail.setText(appendStatus(
-                    state.timerRunning ? "Timer running" : "Timer paused", batteryStatus));
+            String timerDetail = !TextUtils.isEmpty(state.pomodoroLabel)
+                    ? state.pomodoroLabel + (state.timerRunning ? "" : " · paused")
+                    : (state.timerRunning ? "Timer running" : "Timer paused");
+            dynamicIslandDetail.setText(appendStatus(timerDetail, batteryStatus));
         } else if ("music".equals(islandKind)) {
             dynamicIslandIcon.setImageResource(state.musicPlaying ? R.drawable.ic_note : R.drawable.ic_pause);
             dynamicIslandIcon.setColorFilter(0xFF9BC2FF);
@@ -1463,6 +1593,20 @@ public class HomeActivity extends Activity {
             if (!notif && dynamicIslandReplyRow != null
                     && dynamicIslandReplyRow.getVisibility() == View.VISIBLE) {
                 dynamicIslandReplyRow.setVisibility(View.GONE);
+            }
+            boolean musicSeek = music && state.seekFraction >= 0;
+            if (dynamicIslandSeekRow != null) {
+                dynamicIslandSeekRow.setVisibility(
+                        islandExpanded && musicSeek ? View.VISIBLE : View.GONE);
+            }
+            if (dynamicIslandSeek != null && musicSeek && !islandSeeking) {
+                dynamicIslandSeek.setProgress(Math.round(state.seekFraction * 1000));
+            }
+            if (dynamicIslandCustomRow != null) {
+                boolean showCustom = islandExpanded && music
+                        && state.customActionLabels != null && !state.customActionLabels.isEmpty();
+                dynamicIslandCustomRow.setVisibility(showCustom ? View.VISIBLE : View.GONE);
+                if (showCustom) refreshCustomActions(state.customActionLabels);
             }
         }
     }

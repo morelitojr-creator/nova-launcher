@@ -764,6 +764,10 @@ final class NovaWorkspace extends FrameLayout {
         remaining.setGravity(Gravity.CENTER);
         remaining.setPadding(0, px(16), 0, 0);
         page.addView(remaining);
+        TextView pomoState = text("", 12, DIM);
+        pomoState.setGravity(Gravity.CENTER);
+        pomoState.setPadding(0, px(4), 0, 0);
+        page.addView(pomoState);
 
         final Runnable[] tickHolder = new Runnable[1];
         LinearLayout presets = new LinearLayout(context);
@@ -812,7 +816,19 @@ final class NovaWorkspace extends FrameLayout {
         cancelLp.topMargin = px(10);
         page.addView(cancel, cancelLp);
         cancel.setOnClickListener(v -> {
-            DynamicIslandService.cancelTimer(context);
+            DynamicIslandService.cancelPomodoro(context);
+            if (tickHolder[0] != null) tickHolder[0].run();
+        });
+
+        TextView pomodoro = text("Start Pomodoro 25/5", 13, ACCENT);
+        pomodoro.setGravity(Gravity.CENTER);
+        pomodoro.setBackground(shape(0x337AA2FF, 12, 0));
+        Motion.applyPress(pomodoro);
+        LinearLayout.LayoutParams pomoLp = new LinearLayout.LayoutParams(-1, px(44));
+        pomoLp.topMargin = px(10);
+        page.addView(pomodoro, pomoLp);
+        pomodoro.setOnClickListener(v -> {
+            DynamicIslandService.startPomodoro(context);
             if (tickHolder[0] != null) tickHolder[0].run();
         });
 
@@ -824,6 +840,7 @@ final class NovaWorkspace extends FrameLayout {
             if (!remaining.isAttachedToWindow()) return;
             String label = DynamicIslandService.timerLabel(context);
             remaining.setText(label.isEmpty() ? "Not set" : label);
+            pomoState.setText(DynamicIslandService.pomodoroLabel(context));
             startPause.setText(DynamicIslandService.timerRunning(context) ? "Pause"
                     : DynamicIslandService.timerRemainingMs(context) > 0 ? "Resume" : "Start 5:00");
             remaining.postDelayed(tickHolder[0], 250L);

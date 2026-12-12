@@ -43,6 +43,8 @@ public final class DynamicIslandService extends NotificationListenerService {
     private boolean connected;
     private static volatile boolean serviceConnected;
     private static volatile MediaController activeController;
+    private static volatile java.util.List<PlaybackState.CustomAction> activeCustomActions = new ArrayList<>();
+    private static volatile long activeDurationMs;
     private static volatile DynamicIslandService instance;
     private static volatile Notification.Action replyAction;
     private static volatile String latestNoticeKey;
@@ -137,6 +139,62 @@ public final class DynamicIslandService extends NotificationListenerService {
         }
     }
 
+    /** Seeks the active session to a 0..1 fraction of its duration. */
+    public static boolean seekToFraction(float fraction) {
+        MediaController controller = activeController;
+        if (controller == null || activeDurationMs <= 0) return false;
+        float clamped = Math.max(0f, Math.min(1f, fraction));
+        try {
+            controller.getTransportControls().seekTo((long) (clamped * activeDurationMs));
+            return true;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    /** Invokes one of the active session's custom actions (Like, Shuffle, ...) by index. */
+    public static boolean invokeCustomAction(int index) {
+        MediaController controller = activeController;
+        java.util.List<PlaybackState.CustomAction> actions = activeCustomActions;
+        if (controller == null || actions == null || index < 0 || index >= actions.size()) return false;
+        try {
+            controller.getTransportControls().sendCustomAction(actions.get(index), Bundle.EMPTY);
+            return true;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    // ---- Pomodoro cycles on top of the plain timer ----
+
+    public static void startPomodoro(Context context) {
+        timerPrefs(context).edit()
+                .putBoolean("pomodoro_active", true)
+                .putString("pomodoro_phase", "focus")
+                .putInt("pomodoro_cycle", 1)
+                .apply();
+        setTimer(context, 25 * 60000L);
+    }
+
+    public static void cancelPomodoro(Context context) {
+        timerPrefs(context).edit()
+                .putBoolean("pomodoro_active", false)
+                .putString("pomodoro_phase", "")
+                .putInt("pomodoro_cycle", 0)
+                .apply();
+        cancelTimer(context);
+    }
+
+    public static String pomodoroLabel(Context context) {
+        SharedPreferences prefs = timerPrefs(context);
+        if (!prefs.getBoolean("pomodoro_active", false)) return "";
+        String phase = prefs.getString("pomodoro_phase", "");
+        int cycle = prefs.getInt("pomodoro_cycle", 1);
+        if ("break".equals(phase)) return "Break · cycle " + cycle;
+        if ("focus".equals(phase)) return "Focus · cycle " + cycle;
+        return "";
+    }
+
     public static boolean skipPrevious() {
         MediaController controller = activeController;
         if (controller == null) return false;
@@ -226,12 +284,37 @@ public final class DynamicIslandService extends NotificationListenerService {
                 : String.format("%d:%02d", minutes, seconds);
     }
 
-    /** Returns a label once when a running timer crosses zero, then clears the timer. */
+    /** Handles a running timer crossing zero: advances Pomodoro phases or clears a plain timer. */
     private String finishTimerIfDue() {
         SharedPreferences prefs = timerPrefs(this);
         if (!prefs.getBoolean("timer_running", false)) return null;
         long end = prefs.getLong("timer_end", 0);
         if (end <= 0 || SystemClock.elapsedRealtime() < end) return null;
+        if (prefs.getBoolean("pomodoro_active", false)) {
+            boolean wasBreak = "break".equals(prefs.getString("pomodoro_phase", ""));
+            int cycle = prefs.getInt("pomodoro_cycle", 1);
+            String nextPhase = wasBreak ? "focus" : "break";
+            if (wasBreak) cycle++;
+            long nextMs = wasBreak ? 25 * 60000L : 5 * 60000L;
+            long now = SystemClock.elapsedRealtime();
+            prefs.edit()
+                    .putString("pomodoro_phase", nextPhase)
+                    .putInt("pomodoro_cycle", cycle)
+                    .putLong("timer_end", now + nextMs)
+                    .putLong("timer_remaining", nextMs)
+                    .putBoolean("timer_running", true)
+                    .apply();
+            try {
+                Vibrator vibrator = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+                if (vibrator != null) {
+                    vibrator.vibrate(VibrationEffect.createWaveform(new long[]{0, 180, 100, 180}, -1));
+                }
+            } catch (RuntimeException ignored) { }
+            android.widget.Toast.makeText(this,
+                    wasBreak ? "Break over — back to focus" : "Focus done — take a break",
+                    android.widget.Toast.LENGTH_LONG).show();
+            return timerLabel(this);
+        }
         prefs.edit().putLong("timer_end", 0).putLong("timer_remaining", 0)
                 .putBoolean("timer_running", false).apply();
         try {
@@ -376,6 +459,15 @@ public final class DynamicIslandService extends NotificationListenerService {
         replyAction = notice == null ? null : notice.replyAction;
         finishTimerIfDue();
         String timerText = timerLabel(this);
+        String pomoText = pomodoroLabel(this);
+        java.util.List<String> customLabels = new ArrayList<>();
+        if (media.customActions != null) {
+            for (PlaybackState.CustomAction action : media.customActions) {
+                if (action != null && action.getName() != null) {
+                    customLabels.add(action.getName().toString());
+                }
+            }
+        }
         Snapshot next = new Snapshot(
                 media.title, media.detail, media.packageName, media.playing, media.albumArt,
                 notice == null ? "" : notice.title,
@@ -384,7 +476,10 @@ public final class DynamicIslandService extends NotificationListenerService {
                 notices.size(),
                 notice != null && notice.replyAction != null,
                 timerText,
-                timerRunning(this));
+                timerRunning(this),
+                pomoText,
+                media.seekFraction,
+                customLabels);
         if (next.sameAs(latest)) return; // polling must not spam broadcasts
         latest = next;
         sendUpdate();
@@ -418,10 +513,20 @@ public final class DynamicIslandService extends NotificationListenerService {
                 if (TextUtils.isEmpty(artist)) artist = clean(metadata.getText(MediaMetadata.METADATA_KEY_ALBUM));
                 Bitmap art = albumArt(metadata, title + "|" + artist + "|" + controller.getPackageName());
                 activeController = controller;
-                return new MediaInfo(title, artist, controller.getPackageName(), playing, art);
+                long duration = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION);
+                activeDurationMs = duration;
+                java.util.List<PlaybackState.CustomAction> customs = playback.getCustomActions();
+                activeCustomActions = customs == null ? new ArrayList<>() : customs;
+                float fraction = duration > 0 && playback.getPosition() >= 0
+                        ? Math.max(0f, Math.min(1f, playback.getPosition() / (float) duration))
+                        : -1f;
+                return new MediaInfo(title, artist, controller.getPackageName(), playing, art,
+                        fraction, customs);
             }
         } catch (RuntimeException ignored) { }
         activeController = null;
+        activeDurationMs = 0;
+        activeCustomActions = new ArrayList<>();
         return MediaInfo.empty();
     }
 
@@ -465,10 +570,14 @@ public final class DynamicIslandService extends NotificationListenerService {
         public final boolean notificationCanReply;
         public final String timerLabel;
         public final boolean timerRunning;
+        public final String pomodoroLabel;
+        public final float seekFraction;
+        public final java.util.List<String> customActionLabels;
 
         Snapshot(String musicTitle, String musicDetail, String musicPackage, boolean musicPlaying, Bitmap musicArt,
                  String notificationTitle, String notificationDetail, String notificationPackage, int notificationCount,
-                 boolean notificationCanReply, String timerLabel, boolean timerRunning) {
+                 boolean notificationCanReply, String timerLabel, boolean timerRunning,
+                 String pomodoroLabel, float seekFraction, java.util.List<String> customActionLabels) {
             this.musicTitle = musicTitle;
             this.musicDetail = musicDetail;
             this.musicPackage = musicPackage;
@@ -481,10 +590,13 @@ public final class DynamicIslandService extends NotificationListenerService {
             this.notificationCanReply = notificationCanReply;
             this.timerLabel = timerLabel;
             this.timerRunning = timerRunning;
+            this.pomodoroLabel = pomodoroLabel;
+            this.seekFraction = seekFraction;
+            this.customActionLabels = customActionLabels;
         }
 
         static Snapshot empty() {
-            return new Snapshot("", "", null, false, null, "", "", null, 0, false, "", false);
+            return new Snapshot("", "", null, false, null, "", "", null, 0, false, "", false, "", -1f, new ArrayList<>());
         }
 
         boolean sameAs(Snapshot other) {
@@ -500,7 +612,10 @@ public final class DynamicIslandService extends NotificationListenerService {
                     && notificationCount == other.notificationCount
                     && notificationCanReply == other.notificationCanReply
                     && TextUtils.equals(timerLabel, other.timerLabel)
-                    && timerRunning == other.timerRunning;
+                    && timerRunning == other.timerRunning
+                    && TextUtils.equals(pomodoroLabel, other.pomodoroLabel)
+                    && seekFraction == other.seekFraction
+                    && customActionLabels.equals(other.customActionLabels);
         }
     }
 
@@ -527,15 +642,22 @@ public final class DynamicIslandService extends NotificationListenerService {
         final String packageName;
         final boolean playing;
         final Bitmap albumArt;
+        final float seekFraction;
+        final java.util.List<PlaybackState.CustomAction> customActions;
 
-        MediaInfo(String title, String detail, String packageName, boolean playing, Bitmap albumArt) {
+        MediaInfo(String title, String detail, String packageName, boolean playing, Bitmap albumArt,
+                  float seekFraction, java.util.List<PlaybackState.CustomAction> customActions) {
             this.title = title;
             this.detail = detail;
             this.packageName = packageName;
             this.playing = playing;
             this.albumArt = albumArt;
+            this.seekFraction = seekFraction;
+            this.customActions = customActions;
         }
 
-        static MediaInfo empty() { return new MediaInfo("", "", null, false, null); }
+        static MediaInfo empty() {
+            return new MediaInfo("", "", null, false, null, -1f, new ArrayList<>());
+        }
     }
 }

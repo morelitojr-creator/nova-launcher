@@ -29,6 +29,7 @@ import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -58,6 +59,11 @@ public final class IslandOverlayService extends Service {
     private ImageView islandReply, islandDismiss;
     private LinearLayout islandReplyRow;
     private EditText islandReplyText;
+    private View islandSeekRow;
+    private SeekBar islandSeek;
+    private LinearLayout islandCustomRow;
+    private boolean islandSeeking;
+    private String lastCustomKey = "";
     private boolean islandExpanded;
     private ValueAnimator islandHeightAnimator;
     private int islandAnimGeneration;
@@ -308,6 +314,41 @@ public final class IslandOverlayService extends Service {
         islandReplyRow.addView(islandControlButton(R.drawable.ic_send, "Send reply", this::sendIslandReply));
         island.addView(islandReplyRow);
 
+        islandSeekRow = new LinearLayout(this);
+        islandSeekRow.setOrientation(LinearLayout.HORIZONTAL);
+        islandSeekRow.setGravity(Gravity.CENTER_VERTICAL);
+        islandSeekRow.setPadding(0, dp(4), 0, 0);
+        islandSeekRow.setVisibility(View.GONE);
+        islandSeek = new SeekBar(this);
+        islandSeek.setMax(1000);
+        try {
+            islandSeek.setProgressTintList(
+                    android.content.res.ColorStateList.valueOf(0xFF7AA2FF));
+            islandSeek.setProgressBackgroundTintList(
+                    android.content.res.ColorStateList.valueOf(0x33FFFFFF));
+        } catch (RuntimeException ignored) { }
+        islandSeek.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        islandSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) { }
+            @Override public void onStartTrackingTouch(SeekBar bar) { islandSeeking = true; }
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                islandSeeking = false;
+                DynamicIslandService.seekToFraction(bar.getProgress() / 1000f);
+                restartIslandCollapse();
+                render();
+            }
+        });
+        ((LinearLayout) islandSeekRow).addView(islandSeek);
+        island.addView(islandSeekRow);
+
+        islandCustomRow = new LinearLayout(this);
+        islandCustomRow.setOrientation(LinearLayout.HORIZONTAL);
+        islandCustomRow.setGravity(Gravity.CENTER);
+        islandCustomRow.setPadding(0, dp(8), 0, 0);
+        islandCustomRow.setVisibility(View.GONE);
+        island.addView(islandCustomRow);
+
         island.setOnClickListener(v -> {
             setIslandExpanded(!islandExpanded);
             render();
@@ -443,6 +484,36 @@ public final class IslandOverlayService extends Service {
         handler.postDelayed(collapseIsland, 10000L);
     }
 
+    private void refreshCustomActions(java.util.List<String> labels) {
+        String key = TextUtils.join("|", labels);
+        if (key.equals(lastCustomKey)) return;
+        lastCustomKey = key;
+        islandCustomRow.removeAllViews();
+        for (int i = 0; i < labels.size(); i++) {
+            final int index = i;
+            TextView pill = new TextView(this);
+            pill.setText(labels.get(i));
+            pill.setTextColor(0xFFFFFFFF);
+            pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            pill.setGravity(Gravity.CENTER);
+            pill.setPadding(dp(12), dp(6), dp(12), dp(6));
+            pill.setBackground(NovaTheme.pill(this, 14, 0x24FFFFFF, 0x1FFFFFFF));
+            pill.setClickable(true);
+            Motion.applyPress(pill);
+            pill.setOnClickListener(v -> {
+                DynamicIslandService.invokeCustomAction(index);
+                restartIslandCollapse();
+                render();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.leftMargin = dp(3);
+            lp.rightMargin = dp(3);
+            pill.setLayoutParams(lp);
+            islandCustomRow.addView(pill);
+        }
+    }
+
     private void render() {
         if (island == null) return;
         island.setVisibility(homeVisible ? View.GONE : View.VISIBLE);
@@ -466,8 +537,10 @@ public final class IslandOverlayService extends Service {
             islandIcon.setImageResource(R.drawable.ic_timer);
             islandIcon.setColorFilter(0xFF7AA2FF);
             islandTitle.setText(state.timerLabel);
-            islandDetail.setText(appendStatus(
-                    state.timerRunning ? "Timer running" : "Timer paused", batteryStatus));
+            String timerDetail = !TextUtils.isEmpty(state.pomodoroLabel)
+                    ? state.pomodoroLabel + (state.timerRunning ? "" : " · paused")
+                    : (state.timerRunning ? "Timer running" : "Timer paused");
+            islandDetail.setText(appendStatus(timerDetail, batteryStatus));
         } else if ("music".equals(islandKind)) {
             islandIcon.setImageResource(state.musicPlaying ? R.drawable.ic_note : R.drawable.ic_pause);
             islandIcon.setColorFilter(0xFF9BC2FF);
@@ -526,6 +599,20 @@ public final class IslandOverlayService extends Service {
                     && islandReplyRow.getVisibility() == View.VISIBLE) {
                 islandReplyRow.setVisibility(View.GONE);
                 setIslandFocusable(false);
+            }
+            boolean musicSeek = music && state.seekFraction >= 0;
+            if (islandSeekRow != null) {
+                islandSeekRow.setVisibility(
+                        islandExpanded && musicSeek ? View.VISIBLE : View.GONE);
+            }
+            if (islandSeek != null && musicSeek && !islandSeeking) {
+                islandSeek.setProgress(Math.round(state.seekFraction * 1000));
+            }
+            if (islandCustomRow != null) {
+                boolean showCustom = islandExpanded && music
+                        && state.customActionLabels != null && !state.customActionLabels.isEmpty();
+                islandCustomRow.setVisibility(showCustom ? View.VISIBLE : View.GONE);
+                if (showCustom) refreshCustomActions(state.customActionLabels);
             }
         }
     }
