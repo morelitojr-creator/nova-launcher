@@ -2,11 +2,12 @@
 
 A minimal Android home screen for the NOVA OS project. It is a normal app: it does **not** replace or modify Android, and you can switch back or uninstall it at any time.
 
-**Status:** APKs have built in GitHub Actions. The owner's Vivo 1904 runs Android 11 / Funtouch OS 9. Installed apps can open in floating tasks, but the owner reports that their content/background can appear black. Immersive behavior still needs on-device checking after this change.
+**Status:** APKs have built in GitHub Actions. The owner's Vivo 1904 runs Android 11 / Funtouch OS 9. Installed apps can open in floating tasks, but the owner reports that their content/background can appear black. Startup modes still need on-device checking after this change.
 
 ## What it does
 - A button-only home screen for **Apps**, **NOVA tools**, **Controls**, **Set up navigation**, and **Home settings**.
 - **Apps** opens a draggable app window at the bottom-left with the phone's launchable apps and search. Tap an app to request a medium freeform window; on Android 11 NOVA also requests freeform windowing mode. Long-press for small, medium, or large launch bounds, normal launch, and App info. If Android opens a true freeform task, use the system's window edges/controls to resize it. NOVA cannot force apps that opt out of resizing to become resizable, and Vivo may ignore freeform requests, and the Android 11 mode request uses an undocumented system option.
+- **Startup modes** opens a chooser for Split screen, Full screen, and Movie mode. Split screen asks Android to launch two selected apps into its primary and adjacent panes; Android or Vivo can reject that request, in which case use Android's Recents screen to choose Split screen. Full screen launches one selected app in Android's normal full-screen task mode; the app still controls whether its own status/navigation bars are hidden. Movie mode opens a local video through Android's built-in `VideoView`, keeps the display awake, and hides system bars while playing. Video quality depends on the selected file, decoder, and device; NOVA cannot reserve CPU/GPU time or increase the source resolution.
 - **NOVA tools** opens NOVA's own Notes, Calculator, Files demo, and Help in movable/resizable windows. Notes save locally; Files is a sample list and does not read phone storage.
 - **Controls** opens the control panel: flashlight (real toggle), Wi-Fi, Bluetooth, mobile data, auto-rotate, airplane mode, and a brightness slider.
 - **Home settings** opens Android's own screen for choosing the default home app.
@@ -21,7 +22,7 @@ A floating pill with **Back, Home, Recent apps, Notifications/quick settings**, 
 
 While enabled, NOVA requests immersive mode for its accessibility overlays and retries shortly after accessibility activity and app/window transitions. The home screen also reapplies immersive mode after it resumes or regains focus, and NOVA-owned windows can extend into the display cutout on supported Android versions. The draggable glass-style navigation pill hides after 10 seconds without accessibility activity and reappears when activity is detected. Android and Vivo may still reveal or override system bars. A normal launcher cannot set immersive flags directly on every third-party app window or replace Android's privileged System UI; this is best effort. Back, Home and Notifications use Android accessibility actions. Turn NOVA Navigation off in Settings → Accessibility at any time. The service does not inspect event text or window content, and the app has no internet permission.
 
-The Android UI is a functional first pass and still needs visual polish, especially button hierarchy, spacing, and the bottom-left app window. The current freeform bug is that some installed apps open in floating tasks with black content/background. Check immersive mode on the actual Vivo because OEM behavior can differ from the emulator.
+The Android UI is a functional first pass and still needs visual polish, especially button hierarchy, spacing, and the bottom-left app window. The current freeform bug is that some installed apps open in floating tasks with black content/background. Check split-screen and Movie mode on the actual Vivo because OEM behavior and supported video formats can differ from the emulator.
 
 ## Get the APK (no computer tools needed)
 1. On GitHub open this repo, then the **Actions** tab, then **Build APK**.
@@ -40,3 +41,4 @@ Press Home, pick your old launcher, or go to Settings → Apps → Default apps 
 
 ## Build details
 Java, Android Gradle Plugin 8.5.2, Gradle 8.7, JDK 17, compileSdk 34, minSdk 26, targetSdk 30 (Android 11, the target phone).
+
