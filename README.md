@@ -6,7 +6,7 @@ A minimal Android home screen for the NOVA OS project. It is a normal app: it do
 
 ## What it does
 - A button-only home screen for **Apps**, **NOVA tools**, **Controls**, **Set up navigation**, and **Home settings**.
-- **Apps** opens a draggable app window at the bottom-left with the phone's launchable apps and search. Tap an app to request Android freeform bounds; long-press to choose normal launch, try floating, or open App info. Android/Vivo may ignore freeform bounds, in which case the app opens normally.
+- **Apps** opens a draggable app window at the bottom-left with the phone's launchable apps and search. Tap an app to request a medium freeform window; long-press for small, medium, or large launch bounds, normal launch, and App info. If Android opens a true freeform task, use the system's window edges/controls to resize it. NOVA cannot force apps that opt out of resizing to become resizable, and Android/Vivo may ignore launch bounds.
 - **NOVA tools** opens NOVA's own Notes, Calculator, Files demo, and Help in movable/resizable windows. Notes save locally; Files is a sample list and does not read phone storage.
 - **Controls** opens the control panel: flashlight (real toggle), Wi-Fi, Bluetooth, mobile data, auto-rotate, airplane mode, and a brightness slider.
 - **Home settings** opens Android's own screen for choosing the default home app.

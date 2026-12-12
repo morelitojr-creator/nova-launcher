@@ -412,7 +412,7 @@ public class HomeActivity extends Activity {
         close.setOnClickListener(v -> closeAppDrawer());
         card.addView(titlebar);
         TextView hint = new TextView(this);
-        hint.setText("Tap an app to try freeform mode");
+        hint.setText("Tap for medium · long-press for size options");
         hint.setTextColor(DIM);
         hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         hint.setPadding(dp(2), dp(2), dp(2), dp(4));
@@ -494,9 +494,11 @@ public class HomeActivity extends Activity {
     private void showAppActions(AppEntry e) {
         new AlertDialog.Builder(this)
                 .setTitle(e.label)
-                .setItems(new CharSequence[]{"Open normally", "Try floating window", "App info"}, (dialog, which) -> {
+                .setItems(new CharSequence[]{"Open normally", "Try floating · small", "Try floating · medium", "Try floating · large", "App info"}, (dialog, which) -> {
                     if (which == 0) launch(e);
-                    else if (which == 1) launchFloating(e);
+                    else if (which == 1) launchFloating(e, 0.68f, 0.50f, "small");
+                    else if (which == 2) launchFloating(e, 0.82f, 0.62f, "medium");
+                    else if (which == 3) launchFloating(e, 0.94f, 0.76f, "large");
                     else openAppInfo(e);
                 })
                 .show();
@@ -507,24 +509,35 @@ public class HomeActivity extends Activity {
      * windowing is enabled by the device, so ordinary full-screen launch remains the fallback.
      */
     private void launchFloating(AppEntry e) {
+        launchFloating(e, 0.82f, 0.62f, "medium");
+    }
+
+    /**
+     * Requests a starting size from Android. If Android opens a true freeform task, its
+     * own window controls handle resizing. The launcher cannot force another app to resize.
+     */
+    private void launchFloating(AppEntry e, float widthFraction, float heightFraction, String sizeName) {
         Intent i = new Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
                 .setClassName(e.pkg, e.cls)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
         try {
             android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-            int width = Math.min(dp(360), dm.widthPixels - dp(32));
-            int height = Math.min(dp(520), dm.heightPixels - dp(96));
-            int left = Math.max(dp(12), (dm.widthPixels - width) / 2);
-            int top = Math.max(dp(36), (dm.heightPixels - height) / 3);
+            int availableWidth = Math.max(dp(240), dm.widthPixels - dp(24));
+            int availableHeight = Math.max(dp(280), dm.heightPixels - dp(96));
+            int width = Math.min(availableWidth, Math.max(dp(220), Math.round(availableWidth * widthFraction)));
+            int height = Math.min(availableHeight, Math.max(dp(260), Math.round(availableHeight * heightFraction)));
+            int left = dp(12);
+            int top = Math.max(dp(24), dm.heightPixels - height - dp(88));
             ActivityOptions options = ActivityOptions.makeBasic();
             options.setLaunchBounds(new Rect(left, top, left + width, top + height));
+            Toast.makeText(this, "Requesting " + sizeName + " freeform window. Android may ignore the size.", Toast.LENGTH_SHORT).show();
             startActivity(i, options.toBundle());
             RecentApps.record(this, e.pkg);
         } catch (ActivityNotFoundException | SecurityException ex) {
             Toast.makeText(this, "This app could not be opened as a floating window", Toast.LENGTH_LONG).show();
         } catch (RuntimeException ex) {
-            Toast.makeText(this, "Your phone may not support floating app windows; opening normally", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Freeform was unavailable; opening normally", Toast.LENGTH_LONG).show();
             launch(e);
         }
     }
