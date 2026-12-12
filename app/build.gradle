@@ -10,8 +10,20 @@ android {
         applicationId 'com.novaos.launcher'
         minSdk 26
         targetSdk 30      // matches the target phone (Android 11); package-visibility rules are handled by <queries>
-        versionCode 1
-        versionName '0.1.0'
+        // Each cloud build gets a higher number, so a new APK always counts as an update.
+        versionCode (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+        versionName '0.3.0'
+    }
+
+    // One fixed signing key, kept in the repo, so every build can update the one before it without uninstalling.
+    // This is a debug key for personal sideloading, not a release or Play Store key.
+    signingConfigs {
+        debug {
+            storeFile file('debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
     }
 
     compileOptions {

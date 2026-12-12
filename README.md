@@ -31,6 +31,11 @@ Untested on a real phone so far. The look follows the web preview (colors, line 
 4. Copy it to the phone and open it. Android will ask to allow installing from that source (your browser or Files app). Allow it for this one install.
 5. Open **NOVA Launcher** once. Press Home and choose NOVA Launcher, then "Just once" first to try it.
 
+## Updating
+Every build is signed with the same key (kept in this repo; it is a personal debug key), so a newer APK installs **over** the old one with no uninstall and keeps your settings. The one exception is a copy installed from a build made before this key was added (version 0.2.x or older): uninstall that one once.
+
+The home screen hides Android's status bar (other apps still show it). Swipe from the top edge to see it briefly.
+
 ## Go back
 Press Home, pick your old launcher, or go to Settings → Apps → Default apps → Home app. To remove NOVA Launcher: Settings → Apps → NOVA Launcher → Uninstall.
 

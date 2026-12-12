@@ -121,7 +121,7 @@ public class HomeActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
         root.setFitsSystemWindows(true);
-        root.setPadding(dp(20), dp(12), dp(20), 0);
+        root.setPadding(dp(20), dp(24), dp(20), 0);
 
         // ---- header: clock/date on the left, battery and settings on the right ----
         LinearLayout header = new LinearLayout(this);
@@ -231,6 +231,17 @@ public class HomeActivity extends Activity {
         buildPanel(frame);
         setContentView(frame);
         findTorch();
+    }
+
+    /** Hides Android's status bar on this screen only. Swiping down from the very top edge shows it briefly. */
+    private void hideStatusBar() {
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) hideStatusBar();
     }
 
     @Override
