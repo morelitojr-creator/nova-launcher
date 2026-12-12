@@ -1,4 +1,9 @@
 package com.novaos.launcher;
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
 
 import android.app.Service;
 import android.content.BroadcastReceiver;
@@ -49,6 +54,9 @@ public final class IslandOverlayService extends Service {
     private LinearLayout islandControls;
     private ImageView islandPlayPause, islandPrev, islandNext;
     private boolean islandExpanded;
+    private ValueAnimator islandHeightAnimator;
+    private int islandAnimGeneration;
+    private WindowManager.LayoutParams islandLp;
     private final Runnable collapseIsland = () -> setIslandExpanded(false);
     private int batteryPercent = -1;
     private boolean charging;
@@ -161,6 +169,7 @@ public final class IslandOverlayService extends Service {
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         lp.y = cutoutTop() + dp(6);   // clear the punch-hole camera
+        islandLp = lp;
         return lp;
     }
 
@@ -290,12 +299,58 @@ public final class IslandOverlayService extends Service {
     /** Expands the floating island in place; it stays open while used, collapsing after 10s idle. */
     private void setIslandExpanded(boolean expanded) {
         islandExpanded = expanded;
-        if (islandControls != null) {
-            islandControls.setVisibility(expanded ? View.VISIBLE : View.GONE);
-            if (expanded) Motion.pop(islandControls, 0.92f, 0L, 220L);
-        }
         handler.removeCallbacks(collapseIsland);
         if (expanded) handler.postDelayed(collapseIsland, 10000L);
+        if (island == null || islandControls == null) return;
+        if (expanded) {
+            islandControls.setVisibility(View.VISIBLE);
+            animateIslandHeight(true);
+            ViewGroup row = (ViewGroup) islandControls;
+            for (int i = 0; i < row.getChildCount(); i++) {
+                Motion.pop(row.getChildAt(i), 0.55f, i * 45L, 300L);
+            }
+            if (islandArt != null && islandArt.getVisibility() == View.VISIBLE) {
+                Motion.pop(islandArt, 0.9f, 0L, 260L);
+            } else if (islandIcon != null) {
+                Motion.pop(islandIcon, 0.85f, 0L, 260L);
+            }
+        } else {
+            animateIslandHeight(false);
+        }
+    }
+
+    /** Smoothly grows/shrinks the floating window to fit the controls row instead of jumping. */
+    private void animateIslandHeight(boolean expand) {
+        int widthSpec = View.MeasureSpec.makeMeasureSpec(
+                Math.max(0, island.getWidth()), View.MeasureSpec.AT_MOST);
+        islandControls.measure(widthSpec,
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int controlsHeight = islandControls.getMeasuredHeight();
+        int start = island.getHeight();
+        if (start <= 0 || controlsHeight <= 0 || islandLp == null || wm == null) {
+            if (!expand) islandControls.setVisibility(View.GONE);
+            return;
+        }
+        final int generation = ++islandAnimGeneration;
+        int end = expand ? start + controlsHeight : Math.max(dp(36), start - controlsHeight);
+        if (islandHeightAnimator != null) islandHeightAnimator.cancel();
+        islandHeightAnimator = ValueAnimator.ofInt(start, end);
+        islandHeightAnimator.setDuration(expand ? 320L : 230L);
+        islandHeightAnimator.setInterpolator(expand
+                ? new OvershootInterpolator(0.85f) : new DecelerateInterpolator(1.6f));
+        islandHeightAnimator.addUpdateListener(a -> {
+            islandLp.height = (Integer) a.getAnimatedValue();
+            try { wm.updateViewLayout(island, islandLp); } catch (RuntimeException ignored) { }
+        });
+        islandHeightAnimator.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                if (generation != islandAnimGeneration) return;
+                islandLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                try { wm.updateViewLayout(island, islandLp); } catch (RuntimeException ignored) { }
+                if (!expand) islandControls.setVisibility(View.GONE);
+            }
+        });
+        islandHeightAnimator.start();
     }
 
     private void restartIslandCollapse() {

@@ -1,4 +1,9 @@
 package com.novaos.launcher;
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
 
 import android.app.Activity;
 import android.app.ActivityOptions;
@@ -108,6 +113,8 @@ public class HomeActivity extends Activity {
     private NovaWorkspace novaWorkspace;
     private FrameLayout appDrawer;
     private FrameLayout appDrawerCard;
+    private boolean drawerRecentTab;
+    private TextView drawerCount, drawerAllTab, drawerRecentTabView, drawerEmpty;
     private boolean receiversRegistered;
     private static boolean bootAnimationShown;
     private int batteryPercent = -1;
@@ -123,6 +130,8 @@ public class HomeActivity extends Activity {
     private LinearLayout dynamicIslandControls;
     private ImageView dynamicIslandPlayPause, dynamicIslandPrev, dynamicIslandNext;
     private boolean islandExpanded;
+    private ValueAnimator islandHeightAnimator;
+    private int islandAnimGeneration;
     private final Runnable collapseIsland = () -> setIslandExpanded(false);
     private Dialog movieDialog;
 
@@ -219,6 +228,12 @@ public class HomeActivity extends Activity {
         search.setInputType(InputType.TYPE_CLASS_TEXT);
         search.setImeOptions(EditorInfo.IME_ACTION_GO);
         search.setPadding(dp(14), dp(10), dp(14), dp(10));
+        android.graphics.drawable.Drawable searchIcon = getResources()
+                .getDrawable(R.drawable.ic_search, getTheme()).mutate();
+        searchIcon.setTint(DIM);
+        searchIcon.setBounds(0, 0, dp(18), dp(18));
+        search.setCompoundDrawablesRelative(searchIcon, null, null, null);
+        search.setCompoundDrawablePadding(dp(8));
         search.setBackground(NovaTheme.glass(this, 18));
         NovaTheme.elevate(search, this, 4);
         search.addTextChangedListener(new TextWatcher() {
@@ -757,10 +772,67 @@ public class HomeActivity extends Activity {
     private void applyFilter() {
         String q = search.getText().toString().trim().toLowerCase(Locale.ROOT);
         shown.clear();
-        for (AppEntry e : all) {
-            if (q.isEmpty() || e.label.toLowerCase(Locale.ROOT).contains(q)) shown.add(e);
+        if (drawerRecentTab) {
+            for (String pkg : RecentApps.get(this)) {
+                for (AppEntry e : all) {
+                    if (e.pkg.equals(pkg)
+                            && (q.isEmpty() || e.label.toLowerCase(Locale.ROOT).contains(q))) {
+                        shown.add(e);
+                        break;
+                    }
+                }
+            }
+        } else {
+            for (AppEntry e : all) {
+                if (q.isEmpty() || e.label.toLowerCase(Locale.ROOT).contains(q)) shown.add(e);
+            }
         }
         adapter.notifyDataSetChanged();
+        if (drawerCount != null) {
+            drawerCount.setText(shown.size() + (drawerRecentTab ? " recent" : " apps"));
+        }
+        if (drawerEmpty != null) {
+            boolean empty = shown.isEmpty();
+            drawerEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
+            if (listView != null) listView.setVisibility(empty ? View.GONE : View.VISIBLE);
+            if (empty) {
+                drawerEmpty.setText(drawerRecentTab
+                        ? (q.isEmpty() ? "Apps you open from NOVA will appear here."
+                                : "No recent apps match \u201c" + q + "\u201d.")
+                        : "No apps match \u201c" + q + "\u201d.");
+            }
+        }
+    }
+
+    private TextView drawerTab(String label, Runnable action) {
+        TextView tab = new TextView(this);
+        tab.setText(label);
+        tab.setGravity(Gravity.CENTER);
+        tab.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tab.setPadding(0, dp(7), 0, dp(7));
+        tab.setClickable(true);
+        Motion.applyPress(tab);
+        tab.setOnClickListener(v -> action.run());
+        tab.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return tab;
+    }
+
+    private void styleDrawerTabs() {
+        if (drawerAllTab != null) styleDrawerTab(drawerAllTab, !drawerRecentTab);
+        if (drawerRecentTabView != null) styleDrawerTab(drawerRecentTabView, drawerRecentTab);
+    }
+
+    private void styleDrawerTab(TextView tab, boolean selected) {
+        tab.setBackground(selected ? NovaTheme.accentWash(this, 13) : null);
+        tab.setTextColor(selected ? TEXT : DIM);
+        tab.setTypeface(selected ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+    }
+
+    private void selectDrawerTab(boolean recent) {
+        drawerRecentTab = recent;
+        styleDrawerTabs();
+        applyFilter();
+        if (listView != null) Motion.enter(listView, dp(6), 0.985f, 0L, 200L);
     }
 
     // --------------------------------------------------------------- actions
@@ -835,6 +907,12 @@ public class HomeActivity extends Activity {
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         titlebar.addView(title, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        drawerCount = new TextView(this);
+        drawerCount.setTextColor(DIM);
+        drawerCount.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        drawerCount.setPadding(0, 0, dp(8), 0);
+        titlebar.addView(drawerCount, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
         ImageView close = new ImageView(this);
         close.setImageResource(R.drawable.ic_win_close);
         close.setColorFilter(TEXT);
@@ -852,10 +930,32 @@ public class HomeActivity extends Activity {
         hint.setPadding(dp(2), dp(2), dp(2), dp(4));
         card.addView(hint);
 
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setPadding(dp(3), dp(3), dp(3), dp(3));
+        tabs.setBackground(NovaTheme.pill(this, 16, 0x1AFFFFFF, 0x14FFFFFF));
+        drawerAllTab = drawerTab("All apps", () -> selectDrawerTab(false));
+        drawerRecentTabView = drawerTab("Recent", () -> selectDrawerTab(true));
+        tabs.addView(drawerAllTab);
+        tabs.addView(drawerRecentTabView);
+        LinearLayout.LayoutParams tabsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tabsLp.topMargin = dp(4);
+        tabsLp.bottomMargin = dp(2);
+        card.addView(tabs, tabsLp);
+        styleDrawerTabs();
+
         searchParams.topMargin = dp(6);
         searchParams.bottomMargin = dp(8);
         card.addView(search, searchParams);
         card.addView(listView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        drawerEmpty = new TextView(this);
+        drawerEmpty.setGravity(Gravity.CENTER);
+        drawerEmpty.setTextColor(DIM);
+        drawerEmpty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        drawerEmpty.setPadding(dp(16), dp(16), dp(16), dp(16));
+        drawerEmpty.setVisibility(View.GONE);
+        card.addView(drawerEmpty, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
         int width = Math.max(dp(280), Math.min(dp(360), metrics.widthPixels - dp(28)));
@@ -907,6 +1007,8 @@ public class HomeActivity extends Activity {
         if (novaWorkspace != null) novaWorkspace.hideWorkspace();
         if (panel != null) closePanel();
         if (appDrawer != null) {
+            drawerRecentTab = false;
+            styleDrawerTabs();
             appDrawer.setVisibility(View.VISIBLE);
             appDrawer.setClickable(true);
             Motion.enter(appDrawer, dp(12), 0.985f, 0L, 230L);
@@ -1135,12 +1237,63 @@ public class HomeActivity extends Activity {
     /** Expands the island in place; it stays open while used and collapses after 10s idle. */
     private void setIslandExpanded(boolean expanded) {
         islandExpanded = expanded;
-        if (dynamicIslandControls != null) {
-            dynamicIslandControls.setVisibility(expanded ? View.VISIBLE : View.GONE);
-            if (expanded) Motion.pop(dynamicIslandControls, 0.92f, 0L, 220L);
-        }
         main.removeCallbacks(collapseIsland);
         if (expanded) main.postDelayed(collapseIsland, 10000L);
+        if (dynamicIsland == null || dynamicIslandControls == null) return;
+        if (expanded) {
+            dynamicIslandControls.setVisibility(View.VISIBLE);
+            animateIslandHeight(true);
+            ViewGroup row = (ViewGroup) dynamicIslandControls;
+            for (int i = 0; i < row.getChildCount(); i++) {
+                Motion.pop(row.getChildAt(i), 0.55f, i * 45L, 300L);
+            }
+            if (dynamicIslandArt != null && dynamicIslandArt.getVisibility() == View.VISIBLE) {
+                Motion.pop(dynamicIslandArt, 0.9f, 0L, 260L);
+            } else if (dynamicIslandIcon != null) {
+                Motion.pop(dynamicIslandIcon, 0.85f, 0L, 260L);
+            }
+        } else {
+            animateIslandHeight(false);
+        }
+    }
+
+    /** Smoothly grows/shrinks the island to fit the controls row instead of jumping height. */
+    private void animateIslandHeight(boolean expand) {
+        int widthSpec = View.MeasureSpec.makeMeasureSpec(
+                Math.max(0, dynamicIsland.getWidth()), View.MeasureSpec.AT_MOST);
+        dynamicIslandControls.measure(widthSpec,
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int controlsHeight = dynamicIslandControls.getMeasuredHeight();
+        int start = dynamicIsland.getHeight();
+        if (start <= 0 || controlsHeight <= 0) {
+            if (!expand) dynamicIslandControls.setVisibility(View.GONE);
+            return;
+        }
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) dynamicIsland.getLayoutParams();
+        if (lp == null) {
+            if (!expand) dynamicIslandControls.setVisibility(View.GONE);
+            return;
+        }
+        final int generation = ++islandAnimGeneration;
+        int end = expand ? start + controlsHeight : Math.max(dp(36), start - controlsHeight);
+        if (islandHeightAnimator != null) islandHeightAnimator.cancel();
+        islandHeightAnimator = ValueAnimator.ofInt(start, end);
+        islandHeightAnimator.setDuration(expand ? 320L : 230L);
+        islandHeightAnimator.setInterpolator(expand
+                ? new OvershootInterpolator(0.85f) : new DecelerateInterpolator(1.6f));
+        islandHeightAnimator.addUpdateListener(a -> {
+            lp.height = (Integer) a.getAnimatedValue();
+            dynamicIsland.setLayoutParams(lp);
+        });
+        islandHeightAnimator.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                if (generation != islandAnimGeneration) return;
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                dynamicIsland.setLayoutParams(lp);
+                if (!expand) dynamicIslandControls.setVisibility(View.GONE);
+            }
+        });
+        islandHeightAnimator.start();
     }
 
     private void restartIslandCollapse() {
@@ -1880,7 +2033,9 @@ public class HomeActivity extends Activity {
                 NovaTheme.elevate(row, HomeActivity.this, 3);
                 h = new Holder();
                 h.icon = new ImageView(HomeActivity.this);
-                row.addView(h.icon, new LinearLayout.LayoutParams(dp(44), dp(44)));
+                h.icon.setPadding(dp(6), dp(6), dp(6), dp(6));
+                h.icon.setBackground(NovaTheme.pill(HomeActivity.this, 14, 0x14FFFFFF, 0x12FFFFFF));
+                row.addView(h.icon, new LinearLayout.LayoutParams(dp(50), dp(50)));
                 h.label = new TextView(HomeActivity.this);
                 h.label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
                 h.label.setTextColor(TEXT);
