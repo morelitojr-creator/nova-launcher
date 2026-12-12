@@ -451,6 +451,8 @@ public class HomeActivity extends Activity {
     private void showAnimatedDialog(AlertDialog dialog) {
         dialog.show();
         if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(NovaTheme.glassStrong(this, 26));
+            dialog.getWindow().setDimAmount(0.6f);
             View content = dialog.getWindow().getDecorView().findViewById(android.R.id.content);
             if (content != null) Motion.enter(content, dp(8), 0.99f, 0L, 200L);
         }
