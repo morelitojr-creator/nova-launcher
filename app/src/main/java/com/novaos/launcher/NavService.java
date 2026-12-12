@@ -443,11 +443,15 @@ public class NavService extends AccessibilityService {
         bar = null;
     }
 
-    @Override public boolean onUnbind(Intent intent) { removeBar(); return super.onUnbind(intent); }
+    @Override public boolean onUnbind(Intent intent) {
+        removeBar();
+        handler.removeCallbacks(reapplyImmersive);
+        return super.onUnbind(intent);
+    }
     @Override public void onDestroy() {
         handler.removeCallbacks(hideBar);
-        handler.removeCallbacks(reapplyImmersive);
         removeBar();
+        handler.removeCallbacks(reapplyImmersive);
         super.onDestroy();
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
@@ -456,5 +460,8 @@ public class NavService extends AccessibilityService {
         scheduleImmersiveReapply();
         resetAutoHideTimer();
     }
-    @Override public void onInterrupt() { handler.removeCallbacks(hideBar); }
+    @Override public void onInterrupt() {
+        handler.removeCallbacks(hideBar);
+        handler.removeCallbacks(reapplyImmersive);
+    }
 }
