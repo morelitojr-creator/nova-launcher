@@ -6,6 +6,7 @@ import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.bluetooth.BluetoothAdapter;
 import android.content.Context;
 import android.content.Intent;
@@ -96,7 +97,6 @@ public class HomeActivity extends Activity {
         if (hasWindowFocus()) hideSystemBars();
     };
 
-    private TextView batteryView;
     private EditText search;
     private GridView listView;
     private AppAdapter adapter;
@@ -104,6 +104,14 @@ public class HomeActivity extends Activity {
     private FrameLayout appDrawer;
     private FrameLayout appDrawerCard;
     private boolean receiversRegistered;
+    private int batteryPercent = -1;
+    private boolean charging;
+    private int islandCycle;
+    private String islandKind = "battery";
+    private String islandPackage;
+    private GlowWallpaperView glowWallpaper;
+    private LinearLayout dynamicIsland;
+    private TextView dynamicIslandIcon, dynamicIslandTitle, dynamicIslandDetail;
     private Dialog movieDialog;
 
     // control panel
@@ -129,6 +137,9 @@ public class HomeActivity extends Activity {
     private final BroadcastReceiver packageReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { loadApps(); }
     };
+    private final BroadcastReceiver islandReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) { renderDynamicIsland(); }
+    };
 
     private int dp(int v) {
         return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()));
@@ -148,15 +159,9 @@ public class HomeActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundResource(R.drawable.nova_wallpaper);
+        root.setBackgroundColor(0x00000000);
         root.setPadding(dp(20), dp(12), dp(20), dp(14));
         root.setGravity(Gravity.CENTER_HORIZONTAL);
-        batteryView = new TextView(this);
-        batteryView.setTextColor(DIM);
-        batteryView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        batteryView.setGravity(Gravity.CENTER);
-        batteryView.setPadding(0, dp(18), 0, 0);
-        root.addView(batteryView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // clock + date, centred like the web preview
         LinearLayout clockBox = new LinearLayout(this);
@@ -237,13 +242,16 @@ public class HomeActivity extends Activity {
         listView.setOnItemLongClickListener((p, v, pos, id) -> { showAppActions(shown.get(pos)); return true; });
 
         FrameLayout frame = new FrameLayout(this);
+        glowWallpaper = new GlowWallpaperView(this);
+        frame.addView(glowWallpaper, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         frame.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        buildDynamicIsland(frame);
         buildAppDrawer(frame, sp);
         novaWorkspace = new NovaWorkspace(this, this::dp);
         frame.addView(novaWorkspace, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         buildPanel(frame);
         setContentView(frame);
-        Motion.enter(batteryView, dp(8), 0.99f, 20L, 280L);
+        Motion.enter(dynamicIsland, dp(-6), 0.97f, 20L, 320L);
         Motion.enter(clockBox, dp(18), 0.985f, 75L, 340L);
         Motion.enter(dock, dp(12), 0.985f, 150L, 320L);
         hideSystemBars();
@@ -295,6 +303,7 @@ public class HomeActivity extends Activity {
         pf.addAction(Intent.ACTION_PACKAGE_REPLACED);
         pf.addDataScheme("package");
         registerReceiver(packageReceiver, pf);
+        registerReceiver(islandReceiver, new IntentFilter(DynamicIslandService.ACTION_UPDATED));
         receiversRegistered = true;
         if (cam != null && torchId != null) {
             try { cam.registerTorchCallback(torchCb, main); } catch (RuntimeException ignored) { }
@@ -308,14 +317,18 @@ public class HomeActivity extends Activity {
         hideSystemBars();
         scheduleImmersiveRetry();
         refreshTiles();   // e.g. coming back from a Settings screen
+        if (glowWallpaper != null) glowWallpaper.setActive(true);
+        renderDynamicIsland();
     }
 
     @Override
     protected void onStop() {
         main.removeCallbacks(immersiveRetry);
+        if (glowWallpaper != null) glowWallpaper.setActive(false);
         if (receiversRegistered) {
             unregisterReceiver(batteryReceiver);
             unregisterReceiver(packageReceiver);
+            unregisterReceiver(islandReceiver);
             receiversRegistered = false;
         }
         if (cam != null && torchId != null) {
@@ -598,10 +611,11 @@ public class HomeActivity extends Activity {
         int level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
         int scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
         int status = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
-        if (level < 0 || scale <= 0) { batteryView.setText("Battery unknown"); return; }
-        int pct = Math.round(level * 100f / scale);
-        boolean charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL;
-        batteryView.setText(pct + "%" + (charging ? " · charging" : ""));
+        int plugged = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
+        if (level >= 0 && scale > 0) batteryPercent = Math.round(level * 100f / scale);
+        charging = plugged != 0 && (status == BatteryManager.BATTERY_STATUS_CHARGING
+                || status == BatteryManager.BATTERY_STATUS_FULL);
+        renderDynamicIsland();
     }
 
     /** Reads the launchable apps off the main thread, then updates the list. */
@@ -884,6 +898,123 @@ public class HomeActivity extends Activity {
         }
     }
 
+    private void buildDynamicIsland(FrameLayout host) {
+        dynamicIsland = new LinearLayout(this);
+        dynamicIsland.setOrientation(LinearLayout.HORIZONTAL);
+        dynamicIsland.setGravity(Gravity.CENTER_VERTICAL);
+        dynamicIsland.setPadding(dp(16), dp(9), dp(18), dp(9));
+        GradientDrawable pill = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xF22D3543, 0xF20C1018});
+        pill.setCornerRadius(dp(28));
+        pill.setStroke(dp(1), 0x887AA2FF);
+        dynamicIsland.setBackground(pill);
+        dynamicIsland.setElevation(dp(16));
+        dynamicIsland.setClickable(true);
+        dynamicIsland.setContentDescription("NOVA Dynamic Island. Tap to cycle live information; long press to open its app.");
+
+        dynamicIslandIcon = new TextView(this);
+        dynamicIslandIcon.setText("✦");
+        dynamicIslandIcon.setTextColor(0xFF9BC2FF);
+        dynamicIslandIcon.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        dynamicIslandIcon.setGravity(Gravity.CENTER);
+        dynamicIsland.addView(dynamicIslandIcon, new LinearLayout.LayoutParams(dp(30), dp(34)));
+
+        LinearLayout labels = new LinearLayout(this);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        labels.setPadding(dp(8), 0, 0, 0);
+        dynamicIslandTitle = new TextView(this);
+        dynamicIslandTitle.setTextColor(TEXT);
+        dynamicIslandTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        dynamicIslandTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        dynamicIslandTitle.setSingleLine(true);
+        dynamicIslandTitle.setEllipsize(TextUtils.TruncateAt.END);
+        dynamicIslandDetail = new TextView(this);
+        dynamicIslandDetail.setTextColor(DIM);
+        dynamicIslandDetail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        dynamicIslandDetail.setSingleLine(true);
+        dynamicIslandDetail.setEllipsize(TextUtils.TruncateAt.END);
+        labels.addView(dynamicIslandTitle, new LinearLayout.LayoutParams(dp(238), ViewGroup.LayoutParams.WRAP_CONTENT));
+        labels.addView(dynamicIslandDetail, new LinearLayout.LayoutParams(dp(238), ViewGroup.LayoutParams.WRAP_CONTENT));
+        dynamicIsland.addView(labels);
+
+        dynamicIsland.setOnClickListener(v -> {
+            islandCycle++;
+            renderDynamicIsland();
+        });
+        dynamicIsland.setOnLongClickListener(v -> {
+            openDynamicIslandTarget();
+            return true;
+        });
+        Motion.applyPress(dynamicIsland);
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        params.topMargin = dp(8);
+        host.addView(dynamicIsland, params);
+        renderDynamicIsland();
+    }
+
+    private void renderDynamicIsland() {
+        if (dynamicIsland == null) return;
+        DynamicIslandService.Snapshot state = DynamicIslandService.snapshot();
+        ArrayList<String> options = new ArrayList<>();
+        if (!TextUtils.isEmpty(state.musicTitle)) options.add("music");
+        if (charging) options.add("charging");
+        if (!TextUtils.isEmpty(state.notificationTitle)) options.add("notification");
+        if (options.isEmpty()) options.add("battery");
+        islandKind = options.get(islandCycle % options.size());
+        islandPackage = null;
+
+        if ("music".equals(islandKind)) {
+            dynamicIslandIcon.setText(state.musicPlaying ? "♫" : "Ⅱ");
+            dynamicIslandTitle.setText(state.musicTitle);
+            String detail = state.musicDetail;
+            dynamicIslandDetail.setText((state.musicPlaying ? "Now playing" : "Paused")
+                    + (TextUtils.isEmpty(detail) ? "" : " · " + detail));
+            islandPackage = state.musicPackage;
+        } else if ("charging".equals(islandKind)) {
+            dynamicIslandIcon.setText("⚡");
+            dynamicIslandTitle.setText("Charging");
+            dynamicIslandDetail.setText(batteryPercent >= 0 ? batteryPercent + "% · plugged in" : "Power connected");
+        } else if ("notification".equals(islandKind)) {
+            dynamicIslandIcon.setText("●");
+            dynamicIslandTitle.setText(state.notificationTitle);
+            String detail = TextUtils.isEmpty(state.notificationDetail) ? "New notification" : state.notificationDetail;
+            if (state.notificationCount > 1) detail += " · " + state.notificationCount + " notifications";
+            dynamicIslandDetail.setText(detail);
+            islandPackage = state.notificationPackage;
+        } else {
+            dynamicIslandIcon.setText("✦");
+            dynamicIslandTitle.setText("NOVA");
+            dynamicIslandDetail.setText(batteryPercent >= 0 ? "Battery " + batteryPercent + "%" : "Tap for live updates");
+        }
+    }
+
+    private void openDynamicIslandTarget() {
+        if (!TextUtils.isEmpty(islandPackage)) {
+            Intent launchIntent = getPackageManager().getLaunchIntentForPackage(islandPackage);
+            if (launchIntent != null) {
+                try { startActivity(launchIntent); return; }
+                catch (ActivityNotFoundException | SecurityException ignored) { }
+            }
+        }
+        if ("charging".equals(islandKind) || "battery".equals(islandKind)) {
+            openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS);
+        }
+    }
+
+    private boolean isNotificationAccessEnabled() {
+        String enabled = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+        if (TextUtils.isEmpty(enabled)) return false;
+        ComponentName expected = new ComponentName(this, DynamicIslandService.class);
+        for (String value : enabled.split(":")) {
+            ComponentName current = ComponentName.unflattenFromString(value);
+            if (expected.equals(current)) return true;
+        }
+        return false;
+    }
+
     private void openHomeSettings() {
         final AlertDialog[] dialogRef = new AlertDialog[1];
         LinearLayout content = new LinearLayout(this);
@@ -926,6 +1057,33 @@ public class HomeActivity extends Activity {
                 "Choose how an app or video opens.", false, () -> {
                     if (dialogRef[0] != null) dialogRef[0].dismiss();
                     openModePicker();
+                });
+
+        content.addView(settingsSection("DYNAMIC ISLAND"));
+        boolean notificationAccess = isNotificationAccessEnabled();
+        addSettingsOption(content, "Notification and music access",
+                notificationAccess ? "Enabled · island can show notification previews and active media."
+                        : "Grant notification access to show notifications and music. Charging works without it.",
+                notificationAccess, () -> {
+                    if (dialogRef[0] != null) dialogRef[0].dismiss();
+                    openSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+                });
+
+        content.addView(settingsSection("APP DRAWER"));
+        boolean showAppNames = getSharedPreferences("nova_launcher", MODE_PRIVATE).getBoolean("show_app_names", true);
+        addSettingsOption(content, "Icons with app names", "Show the app label under every icon.",
+                showAppNames, () -> {
+                    getSharedPreferences("nova_launcher", MODE_PRIVATE).edit().putBoolean("show_app_names", true).apply();
+                    if (adapter != null) adapter.notifyDataSetChanged();
+                    if (dialogRef[0] != null) dialogRef[0].dismiss();
+                    openHomeSettings();
+                });
+        addSettingsOption(content, "Icons only", "Hide app labels for a compact grid.",
+                !showAppNames, () -> {
+                    getSharedPreferences("nova_launcher", MODE_PRIVATE).edit().putBoolean("show_app_names", false).apply();
+                    if (adapter != null) adapter.notifyDataSetChanged();
+                    if (dialogRef[0] != null) dialogRef[0].dismiss();
+                    openHomeSettings();
                 });
 
         content.addView(settingsSection("DISPLAY"));
@@ -1385,6 +1543,9 @@ public class HomeActivity extends Activity {
             AppEntry e = shown.get(position);
             h.icon.setImageDrawable(e.icon);
             h.label.setText(e.label);
+            h.label.setVisibility(getSharedPreferences("nova_launcher", MODE_PRIVATE)
+                    .getBoolean("show_app_names", true) ? View.VISIBLE : View.GONE);
+            v.setContentDescription(e.label);
             return v;
         }
     }

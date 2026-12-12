@@ -9,9 +9,9 @@
         </intent>
     </queries>
 
-    <!-- No internet, storage, camera or account access. These are the only permissions:
-         Wi-Fi and Bluetooth state are read-only (to show On/Off). WRITE_SETTINGS is a special access you grant
-         yourself in Android settings; it is used only for the brightness slider and the auto-rotate tile. -->
+    <!-- No internet, storage, camera or account access. Wi-Fi and Bluetooth state are read-only.
+         WRITE_SETTINGS is used only for the brightness slider and auto-rotate tile.
+         Dynamic Island notification access is separately granted by the user in Android settings. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
@@ -53,6 +53,17 @@
             <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/nav_service" />
+        </service>
+
+        <!-- Notification previews and media metadata are read only after the user enables notification access. -->
+        <service
+            android:name=".DynamicIslandService"
+            android:exported="true"
+            android:label="NOVA Dynamic Island"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
         </service>
     </application>
 </manifest>

@@ -11,9 +11,11 @@ A minimal Android home screen for the NOVA OS project. It is a normal app: it do
 - **Motion:** NOVA uses shared easing for screen and panel transitions, app/window open/close/minimize/restore/maximize, recents, and button press feedback. Animations follow Android's global animator scale and become immediate when system animations are disabled. Drag and resize continue to follow the finger directly.
 - **NOVA tools** opens NOVA's own Notes, Calculator, Files demo, and Help in movable/resizable windows. Notes save locally; Files is a sample list and does not read phone storage.
 - **Quick Controls** opens a polished glass panel with flashlight, Wi-Fi, Bluetooth, mobile data, auto-rotate, airplane mode, and brightness controls.
-- **NOVA Settings** lets you choose a four-button navigation pill or gesture navigation, enable NOVA's accessibility service, open startup modes, and lock NOVA to landscape.
+- **Dynamic Island** is a top-center live pill for the current track, charging/battery status, and recent notification previews. Tap to cycle through available items; long-press to open the related app. Notification and music previews require enabling NOVA in Android's **Notification access** settings; charging status works without that access.
+- **Live glow wallpaper** adds a slow animated blue-violet glow behind the home screen and pauses while NOVA is in the background.
+- **NOVA Settings** lets you choose a four-button navigation pill or gesture navigation, enable NOVA's accessibility service, open startup modes, lock NOVA to landscape, grant Dynamic Island notification access, and choose app icons with names or icons only.
 
-No internet permission, no accounts, and no third-party libraries. Navigation runs only after you enable NOVA's accessibility service.
+No internet permission, no accounts, and no third-party libraries. The optional navigation service and notification listener require separate user-granted Android access.
 
 ### Control panel: what is real and what is not
 Android 10+ does not let apps switch Wi-Fi, Bluetooth or mobile data on and off. Those tiles show the current state (Wi-Fi and Bluetooth) and open Android's own switch in one tap. Flashlight is a real toggle. Brightness and auto-rotate need a one-time "Modify system settings" permission that you grant yourself (the first time you use them, Android opens the page). The panel only appears on the NOVA home screen, not over other apps. Phones with unusual brightness ranges may respond differently to the slider; this is untested.
