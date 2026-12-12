@@ -46,6 +46,7 @@ import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.SeekBar;
+import android.widget.ScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.GridView;
@@ -1064,7 +1065,7 @@ public class HomeActivity extends Activity {
         closeButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         closeButton.setGravity(Gravity.CENTER);
         closeButton.setContentDescription("Close Quick Controls");
-        closeButton.setBackground(glassBackground());
+        closeButton.setBackground(makeCardBackground());
         Motion.applyPress(closeButton);
         closeButton.setOnClickListener(v -> closePanel());
         header.addView(closeButton, new LinearLayout.LayoutParams(dp(44), dp(44)));

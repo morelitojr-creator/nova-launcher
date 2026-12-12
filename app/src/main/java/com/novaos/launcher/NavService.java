@@ -29,6 +29,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.List;
+
 /**
  * NOVA's optional navigation overlay. Back, Home and Notifications use Android's supported
  * accessibility global actions. Recents is NOVA's own recent-launch list; it does not inspect
