@@ -82,6 +82,9 @@ public class HomeActivity extends Activity {
     private final List<AppEntry> shown = new ArrayList<>();
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
+    private final Runnable immersiveRetry = () -> {
+        if (hasWindowFocus()) hideSystemBars();
+    };
 
     private TextView batteryView;
     private EditText search;
@@ -124,6 +127,13 @@ public class HomeActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            android.view.WindowManager.LayoutParams windowParams = getWindow().getAttributes();
+            windowParams.layoutInDisplayCutoutMode =
+                    android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(windowParams);
+        }
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -226,6 +236,8 @@ public class HomeActivity extends Activity {
         frame.addView(novaWorkspace, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         buildPanel(frame);
         setContentView(frame);
+        hideSystemBars();
+        scheduleImmersiveRetry();
         findTorch();
     }
 
@@ -249,10 +261,18 @@ public class HomeActivity extends Activity {
                         | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
     }
 
+    private void scheduleImmersiveRetry() {
+        main.removeCallbacks(immersiveRetry);
+        main.postDelayed(immersiveRetry, 250L);
+    }
+
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) hideSystemBars();
+        if (hasFocus) {
+            hideSystemBars();
+            scheduleImmersiveRetry();
+        }
     }
 
     @Override
@@ -276,12 +296,14 @@ public class HomeActivity extends Activity {
     protected void onResume() {
         super.onResume();
         hideSystemBars();
+        scheduleImmersiveRetry();
         refreshTiles();   // e.g. coming back from a Settings screen
         navLink.setVisibility(isNavEnabled() ? View.GONE : View.VISIBLE);
     }
 
     @Override
     protected void onStop() {
+        main.removeCallbacks(immersiveRetry);
         if (receiversRegistered) {
             unregisterReceiver(batteryReceiver);
             unregisterReceiver(packageReceiver);
