@@ -25,6 +25,7 @@
             android:name=".HomeActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:resizeableActivity="true"
             android:stateNotNeeded="true"
             android:windowSoftInputMode="adjustResize|stateHidden">
             <!-- Lets Android offer NOVA Launcher as a home app. -->

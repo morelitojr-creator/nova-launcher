@@ -127,24 +127,56 @@ public class HomeActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BG);
-        root.setPadding(dp(20), dp(12), dp(20), 0);
+        root.setBackgroundResource(R.drawable.nova_wallpaper);
+        root.setPadding(dp(20), dp(12), dp(20), dp(14));
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        batteryView = new TextView(this);
+        batteryView.setTextColor(DIM);
+        batteryView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        batteryView.setGravity(Gravity.CENTER);
+        batteryView.setPadding(0, dp(18), 0, 0);
+        root.addView(batteryView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        root.setGravity(Gravity.CENTER);
-        batteryView = new TextView(this); // retained for the battery receiver; intentionally not shown on the button-only home.
-
-        LinearLayout menu = new LinearLayout(this);
-        menu.setOrientation(LinearLayout.VERTICAL);
-        menu.setGravity(Gravity.CENTER);
-        menu.setPadding(dp(8), dp(8), dp(8), dp(8));
-        root.addView(menu, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        addHomeButton(menu, createHomeButton("Apps", this::openAppDrawer));
-        addHomeButton(menu, createHomeButton("NOVA tools", () -> novaWorkspace.showWorkspace()));
-        addHomeButton(menu, createHomeButton("Controls", this::openPanel));
+        // clock + date, centred like the web preview
+        LinearLayout clockBox = new LinearLayout(this);
+        clockBox.setOrientation(LinearLayout.VERTICAL);
+        clockBox.setGravity(Gravity.CENTER);
+        TextClock clock = new TextClock(this);
+        clock.setFormat12Hour("h:mm");
+        clock.setFormat24Hour("HH:mm");
+        clock.setTextColor(TEXT);
+        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 64);
+        clock.setTypeface(Typeface.create("sans-serif-thin", Typeface.NORMAL));
+        clock.setGravity(Gravity.CENTER);
+        clockBox.addView(clock);
+        TextClock date = new TextClock(this);
+        date.setFormat12Hour("EEEE, MMMM d");
+        date.setFormat24Hour("EEEE, MMMM d");
+        date.setTextColor(DIM);
+        date.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        date.setGravity(Gravity.CENTER);
+        clockBox.addView(date);
         navLink = createHomeButton("Set up navigation", () -> openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-        addHomeButton(menu, navLink);
-        addHomeButton(menu, createHomeButton("Home settings", this::openHomeSettings));
+        LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+        nl.topMargin = dp(18);
+        clockBox.addView(navLink, nl);
+        root.addView(clockBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // dock: icon buttons in a glass pill at the bottom
+        LinearLayout dock = new LinearLayout(this);
+        dock.setOrientation(LinearLayout.HORIZONTAL);
+        dock.setGravity(Gravity.CENTER);
+        dock.setPadding(dp(10), dp(8), dp(10), dp(8));
+        GradientDrawable dockBg = new GradientDrawable();
+        dockBg.setColor(0xCC141821);
+        dockBg.setCornerRadius(dp(28));
+        dockBg.setStroke(dp(1), 0x55D7F2FF);
+        dock.setBackground(dockBg);
+        addDockIcon(dock, R.drawable.ic_launcher_grid, "Apps", this::openAppDrawer);
+        addDockIcon(dock, R.drawable.ic_tools, "NOVA tools", () -> novaWorkspace.showWorkspace());
+        addDockIcon(dock, R.drawable.ic_nav_controls, "Controls", this::openPanel);
+        addDockIcon(dock, R.drawable.ic_settings, "Home settings", this::openHomeSettings);
+        root.addView(dock, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // ---- search ----
         search = new EditText(this);
@@ -372,11 +404,21 @@ public class HomeActivity extends Activity {
         return button;
     }
 
-    private void addHomeButton(LinearLayout menu, TextView button) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
-        lp.bottomMargin = dp(10);
-        menu.addView(button, lp);
+    private void addDockIcon(LinearLayout dock, int iconRes, String description, Runnable action) {
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(iconRes);
+        icon.setContentDescription(description);
+        icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        icon.setPadding(dp(13), dp(13), dp(13), dp(13));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0x33FFFFFF);
+        bg.setCornerRadius(dp(18));
+        icon.setBackground(bg);
+        icon.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(54), dp(54));
+        lp.leftMargin = dp(6);
+        lp.rightMargin = dp(6);
+        dock.addView(icon, lp);
     }
 
     private void buildAppDrawer(FrameLayout host, LinearLayout.LayoutParams searchParams) {
@@ -429,8 +471,8 @@ public class HomeActivity extends Activity {
         appDrawerCard = new FrameLayout(this);
         appDrawerCard.addView(card, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         FrameLayout.LayoutParams cardParams = new FrameLayout.LayoutParams(width, height, Gravity.TOP | Gravity.LEFT);
-        cardParams.leftMargin = dp(14);
-        cardParams.topMargin = Math.max(dp(40), metrics.heightPixels - height - dp(84));
+        cardParams.leftMargin = Math.max(dp(14), (metrics.widthPixels - width) / 2);   // sits centred just above the dock
+        cardParams.topMargin = Math.max(dp(40), metrics.heightPixels - height - dp(96));
         appDrawer.addView(appDrawerCard, cardParams);
 
         title.setOnTouchListener(new View.OnTouchListener() {
