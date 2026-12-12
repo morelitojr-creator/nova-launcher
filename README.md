@@ -9,9 +9,13 @@ A minimal Android home screen for the NOVA OS project. It is a normal app: it do
 - Real battery level, updated only while the screen is visible
 - Search box (Enter opens the first match) and an alphabetical list of your launchable apps
 - Tap an app to open it. Long-press for its App info page.
+- **Swipe down** on the clock/search area (or the list when it is at the top), or tap **Controls**, for the control panel: flashlight (real toggle), Wi-Fi, Bluetooth, mobile data, auto-rotate, airplane mode, and a brightness slider
 - "Home settings" opens Android's own screen for choosing the default home app
 
 No internet permission, no accounts, no background services, no libraries.
+
+### Control panel: what is real and what is not
+Android 10+ does not let apps switch Wi-Fi, Bluetooth or mobile data on and off. Those tiles show the current state (Wi-Fi and Bluetooth) and open Android's own switch in one tap. Flashlight is a real toggle. Brightness and auto-rotate need a one-time "Modify system settings" permission that you grant yourself (the first time you use them, Android opens the page). The panel only appears on the NOVA home screen, not over other apps. Phones with unusual brightness ranges may respond differently to the slider; this is untested.
 
 ## Get the APK (no computer tools needed)
 1. On GitHub open this repo, then the **Actions** tab, then **Build APK**.

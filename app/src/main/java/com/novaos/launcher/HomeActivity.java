@@ -3,6 +3,7 @@ package com.novaos.launcher;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
+import android.bluetooth.BluetoothAdapter;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -10,6 +11,11 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Typeface;
+import android.hardware.camera2.CameraAccessException;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
+import android.net.wifi.WifiManager;
+import android.os.Build;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -24,12 +30,15 @@ import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.SeekBar;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -74,6 +83,23 @@ public class HomeActivity extends Activity {
     private ListView listView;
     private AppAdapter adapter;
     private boolean receiversRegistered;
+
+    // control panel
+    private FrameLayout panel;
+    private TextView tFlash, tWifi, tBt, tData, tRotate, tAir;
+    private SeekBar brightness;
+    private TextView brightnessNote;
+    private boolean updatingSlider;
+    private float downY;
+    private boolean trackSwipe;
+    private CameraManager cam;
+    private String torchId;
+    private boolean torchOn;
+    private final CameraManager.TorchCallback torchCb = new CameraManager.TorchCallback() {
+        @Override public void onTorchModeChanged(String id, boolean enabled) {
+            if (id.equals(torchId)) { torchOn = enabled; refreshTiles(); }
+        }
+    };
 
     private final BroadcastReceiver batteryReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { updateBattery(i); }
@@ -130,7 +156,15 @@ public class HomeActivity extends Activity {
         settings.setTextColor(ACCENT);
         settings.setPadding(0, dp(10), 0, dp(10));
         settings.setOnClickListener(v -> openHomeSettings());
+        TextView controls = new TextView(this);
+        controls.setText("Controls");
+        controls.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        controls.setTextColor(ACCENT);
+        controls.setGravity(Gravity.END);
+        controls.setPadding(0, dp(6), 0, dp(6));
+        controls.setOnClickListener(v -> openPanel());
         right.addView(batteryView);
+        right.addView(controls);
         right.addView(settings);
         header.addView(right, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(header);
@@ -173,7 +207,11 @@ public class HomeActivity extends Activity {
         listView.setOnItemLongClickListener((p, v, pos, id) -> { openAppInfo(shown.get(pos)); return true; });
         root.addView(listView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        setContentView(root);
+        FrameLayout frame = new FrameLayout(this);
+        frame.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        buildPanel(frame);
+        setContentView(frame);
+        findTorch();
     }
 
     @Override
@@ -187,7 +225,16 @@ public class HomeActivity extends Activity {
         pf.addDataScheme("package");
         registerReceiver(packageReceiver, pf);
         receiversRegistered = true;
+        if (cam != null && torchId != null) {
+            try { cam.registerTorchCallback(torchCb, main); } catch (RuntimeException ignored) { }
+        }
         loadApps();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshTiles();   // e.g. coming back from a Settings screen
     }
 
     @Override
@@ -196,6 +243,9 @@ public class HomeActivity extends Activity {
             unregisterReceiver(batteryReceiver);
             unregisterReceiver(packageReceiver);
             receiversRegistered = false;
+        }
+        if (cam != null && torchId != null) {
+            try { cam.unregisterTorchCallback(torchCb); } catch (RuntimeException ignored) { }
         }
         super.onStop();
     }
@@ -210,6 +260,7 @@ public class HomeActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        closePanel();
         search.setText("");
         search.clearFocus();
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -220,6 +271,7 @@ public class HomeActivity extends Activity {
     /** A home screen has nowhere to go "back" to. Back only clears the search box. */
     @Override
     public void onBackPressed() {
+        if (panel.getVisibility() == View.VISIBLE) { closePanel(); return; }
         if (search.length() > 0) search.setText("");
     }
 
@@ -301,6 +353,251 @@ public class HomeActivity extends Activity {
         try {
             startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));
         } catch (ActivityNotFoundException ex) {
+            try { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
+            catch (ActivityNotFoundException ex2) { Toast.makeText(this, "Can't open settings", Toast.LENGTH_SHORT).show(); }
+        }
+    }
+
+    // ---------------------------------------------------------- control panel
+
+    private void buildPanel(FrameLayout frame) {
+        panel = new FrameLayout(this);
+        panel.setBackgroundColor(0x99000000);
+        panel.setVisibility(View.GONE);
+        panel.setFitsSystemWindows(true);
+        panel.setOnClickListener(v -> closePanel());   // tap outside the card closes it
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(12), dp(14), dp(12), dp(6));
+        card.setClickable(true);                        // taps inside the card must not close the panel
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(BG);
+        bg.setCornerRadii(new float[]{0, 0, 0, 0, dp(22), dp(22), dp(22), dp(22)});
+        card.setBackground(bg);
+
+        tFlash = tile(this::toggleTorch);
+        tWifi = tile(this::openInternetPanel);
+        tBt = tile(() -> openSettings(Settings.ACTION_BLUETOOTH_SETTINGS));
+        tData = tile(this::openInternetPanel);
+        tRotate = tile(this::toggleRotation);
+        tAir = tile(() -> openSettings(Settings.ACTION_AIRPLANE_MODE_SETTINGS));
+        card.addView(tileRow(tFlash, tWifi, tBt));
+        card.addView(tileRow(tData, tRotate, tAir));
+
+        brightnessNote = new TextView(this);
+        brightnessNote.setTextColor(DIM);
+        brightnessNote.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        brightnessNote.setPadding(dp(6), dp(12), dp(6), 0);
+        card.addView(brightnessNote);
+
+        brightness = new SeekBar(this);
+        brightness.setMax(245);                         // 10..255, never fully black
+        brightness.setPadding(dp(14), dp(10), dp(14), dp(10));
+        brightness.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (!fromUser || updatingSlider) return;
+                if (!Settings.System.canWrite(HomeActivity.this)) { requestWriteSettings(); refreshBrightness(); return; }
+                try {
+                    Settings.System.putInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
+                    Settings.System.putInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, progress + 10);
+                } catch (RuntimeException ex) {
+                    Toast.makeText(HomeActivity.this, "Can't change brightness", Toast.LENGTH_SHORT).show();
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        card.addView(brightness, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // handle: tap it, or swipe up on it, to close
+        TextView handle = new TextView(this);
+        handle.setText("Swipe up or tap here to close");
+        handle.setTextColor(DIM);
+        handle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        handle.setGravity(Gravity.CENTER);
+        handle.setPadding(0, dp(10), 0, dp(12));
+        final float[] startY = new float[1];
+        handle.setOnTouchListener((v, ev) -> {
+            if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) { startY[0] = ev.getRawY(); return true; }
+            if (ev.getActionMasked() == MotionEvent.ACTION_UP) { closePanel(); return true; }   // a tap or an upward swipe both close
+            return true;
+        });
+        card.addView(handle);
+
+        panel.addView(card, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
+        frame.addView(panel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private TextView tile(Runnable onClick) {
+        TextView t = new TextView(this);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(6), dp(14), dp(6), dp(14));
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        t.setOnClickListener(v -> onClick.run());
+        return t;
+    }
+
+    private LinearLayout tileRow(TextView a, TextView b, TextView c) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        for (TextView t : new TextView[]{a, b, c}) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+            row.addView(t, lp);
+        }
+        return row;
+    }
+
+    private void styleTile(TextView t, String title, String sub, boolean active) {
+        t.setText(title + "\n" + sub);
+        t.setTextColor(active ? BG : TEXT);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(active ? ACCENT : SURFACE);
+        g.setCornerRadius(dp(16));
+        t.setBackground(g);
+    }
+
+    private void refreshTiles() {
+        if (panel == null) return;
+        styleTile(tFlash, "Flashlight", torchId == null ? "Not available" : (torchOn ? "On" : "Off"), torchOn);
+
+        boolean wifi = false;
+        try {
+            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            wifi = wm != null && wm.isWifiEnabled();
+        } catch (RuntimeException ignored) { }
+        styleTile(tWifi, "Wi-Fi", wifi ? "On · tap to change" : "Off · tap to change", wifi);
+
+        boolean bt = false;
+        try {
+            BluetoothAdapter ad = BluetoothAdapter.getDefaultAdapter();
+            bt = ad != null && ad.isEnabled();
+        } catch (RuntimeException ignored) { }
+        styleTile(tBt, "Bluetooth", bt ? "On · tap to change" : "Off · tap to change", bt);
+
+        styleTile(tData, "Mobile data", "Tap to change", false);
+
+        boolean rot = Settings.System.getInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, 0) == 1;
+        styleTile(tRotate, "Auto-rotate", rot ? "On" : "Off (portrait)", rot);
+
+        boolean air = Settings.Global.getInt(getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, 0) == 1;
+        styleTile(tAir, "Airplane mode", air ? "On" : "Off", air);
+
+        refreshBrightness();
+    }
+
+    private void refreshBrightness() {
+        int cur = Settings.System.getInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 128);
+        updatingSlider = true;
+        brightness.setProgress(Math.max(0, Math.min(245, cur - 10)));
+        updatingSlider = false;
+        boolean can = Settings.System.canWrite(this);
+        brightnessNote.setText(can ? "Brightness" : "Brightness (move the slider to allow NOVA Launcher to change it)");
+    }
+
+    private void openPanel() {
+        refreshTiles();
+        panel.setVisibility(View.VISIBLE);
+    }
+
+    private void closePanel() {
+        if (panel != null) panel.setVisibility(View.GONE);
+    }
+
+    /** Swipe down on the header/search area, or on the list when it is already at the top, opens the panel. */
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (panel != null && panel.getVisibility() != View.VISIBLE) {
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN: {
+                    int[] loc = new int[2];
+                    listView.getLocationOnScreen(loc);
+                    boolean inList = ev.getRawY() >= loc[1];
+                    boolean atTop = listView.getChildCount() == 0
+                            || (listView.getFirstVisiblePosition() == 0 && listView.getChildAt(0).getTop() >= 0);
+                    downY = ev.getRawY();
+                    trackSwipe = !inList || atTop;
+                    break;
+                }
+                case MotionEvent.ACTION_MOVE:
+                    if (trackSwipe && ev.getRawY() - downY > dp(110)) {
+                        trackSwipe = false;
+                        MotionEvent cancel = MotionEvent.obtain(ev);
+                        cancel.setAction(MotionEvent.ACTION_CANCEL);
+                        super.dispatchTouchEvent(cancel);
+                        cancel.recycle();
+                        openPanel();
+                        return true;
+                    }
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    trackSwipe = false;
+                    break;
+                default:
+                    break;
+            }
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+
+    // ---- panel actions ----
+
+    private void findTorch() {
+        cam = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
+        if (cam == null) return;
+        try {
+            for (String id : cam.getCameraIdList()) {
+                CameraCharacteristics cc = cam.getCameraCharacteristics(id);
+                Boolean flash = cc.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
+                Integer facing = cc.get(CameraCharacteristics.LENS_FACING);
+                if (Boolean.TRUE.equals(flash) && facing != null && facing == CameraCharacteristics.LENS_FACING_BACK) {
+                    torchId = id;
+                    break;
+                }
+            }
+        } catch (CameraAccessException | RuntimeException ignored) { }
+    }
+
+    private void toggleTorch() {
+        if (torchId == null) { Toast.makeText(this, "No flashlight found", Toast.LENGTH_SHORT).show(); return; }
+        try {
+            cam.setTorchMode(torchId, !torchOn);   // the torch callback updates the tile
+        } catch (CameraAccessException | RuntimeException ex) {
+            Toast.makeText(this, "Can't use the flashlight right now", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void toggleRotation() {
+        if (!Settings.System.canWrite(this)) { requestWriteSettings(); return; }
+        boolean on = Settings.System.getInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, 0) == 1;
+        try {
+            Settings.System.putInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, on ? 0 : 1);
+        } catch (RuntimeException ex) {
+            Toast.makeText(this, "Can't change rotation", Toast.LENGTH_SHORT).show();
+        }
+        refreshTiles();
+    }
+
+    private void requestWriteSettings() {
+        Toast.makeText(this, "Allow NOVA Launcher to modify system settings, then come back", Toast.LENGTH_LONG).show();
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:" + getPackageName())));
+        } catch (ActivityNotFoundException ex) {
+            openSettings(Settings.ACTION_SETTINGS);
+        }
+    }
+
+    /** Android 10+: a small system panel where Wi-Fi and mobile data can be switched. Older: the Wi-Fi settings page. */
+    private void openInternetPanel() {
+        openSettings(Build.VERSION.SDK_INT >= 29 ? Settings.Panel.ACTION_INTERNET_CONNECTIVITY : Settings.ACTION_WIFI_SETTINGS);
+    }
+
+    private void openSettings(String action) {
+        try {
+            startActivity(new Intent(action));
+        } catch (ActivityNotFoundException | SecurityException ex) {
             try { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
             catch (ActivityNotFoundException ex2) { Toast.makeText(this, "Can't open settings", Toast.LENGTH_SHORT).show(); }
         }

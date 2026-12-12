@@ -9,7 +9,12 @@
         </intent>
     </queries>
 
-    <!-- No permissions: no internet, no storage, no accounts. -->
+    <!-- No internet, storage, camera or account access. These are the only permissions:
+         Wi-Fi and Bluetooth state are read-only (to show On/Off). WRITE_SETTINGS is a special access you grant
+         yourself in Android settings; it is used only for the brightness slider and the auto-rotate tile. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
