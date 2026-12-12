@@ -3,6 +3,7 @@ package com.novaos.launcher;
 import android.app.Activity;
 import android.app.ActivityOptions;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.bluetooth.BluetoothAdapter;
@@ -21,6 +22,7 @@ import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.media.MediaController;
 import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Bundle;
@@ -50,6 +52,7 @@ import android.widget.GridView;
 import android.widget.TextClock;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.widget.VideoView;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -65,6 +68,10 @@ import java.util.concurrent.Executors;
  */
 public class HomeActivity extends Activity {
 
+    private static final int REQUEST_MOVIE = 4102;
+    private static final int WINDOWING_MODE_SPLIT_PRIMARY = 3;
+    private static final int WINDOWING_MODE_SPLIT_SECONDARY = 4;
+
     private static final int BG = 0xFF0B0D12;
     private static final int SURFACE = 0xFF1A1F2B;
     private static final int TEXT = 0xFFE8EBF2;
@@ -77,6 +84,8 @@ public class HomeActivity extends Activity {
         String cls;
         Drawable icon;
     }
+
+    private interface AppSelectionListener { void onSelected(AppEntry entry); }
 
     private final List<AppEntry> all = new ArrayList<>();
     private final List<AppEntry> shown = new ArrayList<>();
@@ -95,6 +104,7 @@ public class HomeActivity extends Activity {
     private FrameLayout appDrawer;
     private FrameLayout appDrawerCard;
     private boolean receiversRegistered;
+    private Dialog movieDialog;
 
     // control panel
     private FrameLayout panel;
@@ -170,6 +180,10 @@ public class HomeActivity extends Activity {
         LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
         nl.topMargin = dp(18);
         clockBox.addView(navLink, nl);
+        TextView modesLink = createHomeButton("Startup modes", this::openModePicker);
+        LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+        ml.topMargin = dp(10);
+        clockBox.addView(modesLink, ml);
         root.addView(clockBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         // dock: icon buttons in a glass pill at the bottom
@@ -338,10 +352,241 @@ public class HomeActivity extends Activity {
     /** A home screen has nowhere to go "back" to. Back only clears the search box. */
     @Override
     public void onBackPressed() {
+        if (movieDialog != null && movieDialog.isShowing()) { movieDialog.dismiss(); return; }
         if (appDrawer != null && appDrawer.getVisibility() == View.VISIBLE) { closeAppDrawer(); return; }
         if (novaWorkspace != null && novaWorkspace.getVisibility() == View.VISIBLE) { novaWorkspace.hideWorkspace(); return; }
         if (panel.getVisibility() == View.VISIBLE) { closePanel(); return; }
         if (search.length() > 0) search.setText("");
+    }
+
+    // --------------------------------------------------------------- startup modes
+
+    private void openModePicker() {
+        LinearLayout choices = new LinearLayout(this);
+        choices.setOrientation(LinearLayout.VERTICAL);
+        choices.setPadding(dp(4), dp(4), dp(4), dp(4));
+        TextView note = new TextView(this);
+        note.setText("Choose two apps for split screen, open one normally, or play a video file.");
+        note.setTextColor(DIM);
+        note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        note.setPadding(dp(4), 0, dp(4), dp(12));
+        choices.addView(note);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("NOVA startup modes")
+                .setView(choices)
+                .setNegativeButton("Cancel", null)
+                .create();
+        choices.addView(modeOption("Split screen", "Choose two installed apps and ask Android to place them in split screen.", () -> {
+            dialog.dismiss();
+            chooseSplitApps();
+        }));
+        choices.addView(modeOption("Full screen", "Choose an app and ask Android for a full-screen task. The app may still show system bars.", () -> {
+            dialog.dismiss();
+            chooseApp("Choose an app for full screen", all, entry -> {
+                launchFullScreen(entry);
+            });
+        }));
+        choices.addView(modeOption("Movie mode", "Choose a video file for full-screen playback. Uses Android's video player and keeps the screen awake; quality depends on the file and device.", () -> {
+            dialog.dismiss();
+            openMoviePicker();
+        }));
+        dialog.setOnShowListener(ignored -> {
+            for (int i = 1; i < choices.getChildCount(); i++) {
+                View option = choices.getChildAt(i);
+                option.setAlpha(0f);
+                option.setTranslationY(dp(12));
+                option.animate().alpha(1f).translationY(0f).setStartDelay((i - 1) * 55L).setDuration(220L).start();
+            }
+        });
+        dialog.show();
+    }
+
+    private View modeOption(String title, String detail, Runnable action) {
+        LinearLayout option = new LinearLayout(this);
+        option.setOrientation(LinearLayout.VERTICAL);
+        option.setGravity(Gravity.CENTER_VERTICAL);
+        option.setPadding(dp(14), dp(12), dp(14), dp(12));
+        option.setMinimumHeight(dp(72));
+        option.setBackground(makeCardBackground());
+        option.setElevation(dp(3));
+        TextView heading = new TextView(this);
+        heading.setText(title);
+        heading.setTextColor(TEXT);
+        heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        heading.setTypeface(Typeface.DEFAULT_BOLD);
+        option.addView(heading);
+        TextView description = new TextView(this);
+        description.setText(detail);
+        description.setTextColor(DIM);
+        description.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        LinearLayout.LayoutParams descriptionParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        descriptionParams.topMargin = dp(3);
+        option.addView(description, descriptionParams);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(9);
+        option.setLayoutParams(lp);
+        option.setClickable(true);
+        option.setFocusable(true);
+        option.setOnClickListener(v -> action.run());
+        return option;
+    }
+
+    private void chooseSplitApps() {
+        if (all.size() < 2) {
+            Toast.makeText(this, "At least two launchable apps are needed", Toast.LENGTH_LONG).show();
+            return;
+        }
+        chooseApp("Choose the first app", all, first -> {
+            List<AppEntry> remaining = new ArrayList<>();
+            for (AppEntry entry : all) if (!entry.pkg.equals(first.pkg) || !entry.cls.equals(first.cls)) remaining.add(entry);
+            chooseApp("Choose the second app", remaining, second -> launchSplitPair(first, second));
+        });
+    }
+
+    private void chooseApp(String title, List<AppEntry> source, AppSelectionListener listener) {
+        List<AppEntry> snapshot = new ArrayList<>(source);
+        if (snapshot.isEmpty()) {
+            Toast.makeText(this, "No launchable apps found", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        CharSequence[] labels = new CharSequence[snapshot.size()];
+        for (int i = 0; i < snapshot.size(); i++) labels[i] = snapshot.get(i).label;
+        new AlertDialog.Builder(this).setTitle(title).setItems(labels, (d, which) -> listener.onSelected(snapshot.get(which))).setNegativeButton("Cancel", null).show();
+    }
+
+    private Intent appIntent(AppEntry entry, int extraFlags) {
+        return new Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .setClassName(entry.pkg, entry.cls)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED | extraFlags);
+    }
+
+    private void launchSplitPair(AppEntry first, AppEntry second) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+            Toast.makeText(this, "Android split screen needs Android 7.0 or newer", Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            Bundle primary = ActivityOptions.makeBasic().toBundle();
+            primary.putInt("android.activity.windowingMode", WINDOWING_MODE_SPLIT_PRIMARY);
+            Bundle secondary = ActivityOptions.makeBasic().toBundle();
+            secondary.putInt("android.activity.windowingMode", WINDOWING_MODE_SPLIT_SECONDARY);
+            startActivity(appIntent(first, 0), primary);
+            RecentApps.record(this, first.pkg);
+            // Launch the second task adjacent so Android can place it in the other split pane.
+            startActivity(appIntent(second, Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT | Intent.FLAG_ACTIVITY_MULTIPLE_TASK), secondary);
+            RecentApps.record(this, second.pkg);
+        } catch (ActivityNotFoundException | SecurityException | IllegalArgumentException ex) {
+            Toast.makeText(this, "Android declined split screen. Try opening the first app, then choose Split screen in Recents.", Toast.LENGTH_LONG).show();
+            launch(first);
+        } catch (RuntimeException ex) {
+            Toast.makeText(this, "Split screen isn't available for these apps on this device.", Toast.LENGTH_LONG).show();
+            launch(first);
+        }
+    }
+
+    private void launchFullScreen(AppEntry entry) {
+        try {
+            Intent intent = appIntent(entry, 0);
+            Bundle options = ActivityOptions.makeBasic().toBundle();
+            // Android 11 accepts this best-effort request; the launched app still owns its system-bar behavior.
+            options.putInt("android.activity.windowingMode", 1);
+            startActivity(intent, options);
+            RecentApps.record(this, entry.pkg);
+        } catch (ActivityNotFoundException | SecurityException | IllegalArgumentException ex) {
+            Toast.makeText(this, "Opening with Android's normal full-screen behavior", Toast.LENGTH_SHORT).show();
+            launch(entry);
+        }
+    }
+
+    private void openMoviePicker() {
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        pick.addCategory(Intent.CATEGORY_OPENABLE);
+        pick.setType("video/*");
+        pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try { startActivityForResult(pick, REQUEST_MOVIE); }
+        catch (ActivityNotFoundException ex) { Toast.makeText(this, "No file picker is available", Toast.LENGTH_LONG).show(); }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_MOVIE && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            Uri videoUri = data.getData();
+            try { getContentResolver().takePersistableUriPermission(videoUri, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+            catch (SecurityException ignored) { /* the selected URI can still be played for this session */ }
+            playMovie(videoUri);
+        }
+    }
+
+    private void playMovie(Uri videoUri) {
+        VideoView video = new VideoView(this);
+        video.setVideoURI(videoUri);
+        video.setKeepScreenOn(true);
+        FrameLayout stage = new FrameLayout(this);
+        stage.setBackgroundColor(0xFF000000);
+        stage.addView(video, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        TextView close = new TextView(this);
+        close.setText("×  Exit movie mode");
+        close.setTextColor(TEXT);
+        close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        close.setGravity(Gravity.CENTER);
+        close.setPadding(dp(14), dp(8), dp(14), dp(8));
+        GradientDrawable closeBg = new GradientDrawable();
+        closeBg.setColor(0xCC141821);
+        closeBg.setCornerRadius(dp(24));
+        closeBg.setStroke(dp(1), 0x66FFFFFF);
+        close.setBackground(closeBg);
+        FrameLayout.LayoutParams closeLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44), Gravity.TOP | Gravity.START);
+        closeLp.setMargins(dp(14), dp(14), dp(14), dp(14));
+        stage.addView(close, closeLp);
+
+        Dialog dialog = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        movieDialog = dialog;
+        dialog.setContentView(stage);
+        dialog.setOnDismissListener(d -> {
+            video.stopPlayback();
+            video.setKeepScreenOn(false);
+            if (movieDialog == dialog) movieDialog = null;
+        });
+        close.setOnClickListener(v -> dialog.dismiss());
+        MediaController controls = new MediaController(this);
+        controls.setAnchorView(stage);
+        video.setMediaController(controls);
+        video.setOnPreparedListener(player -> {
+            hideDialogSystemBars(dialog);
+            video.start();
+        });
+        video.setOnErrorListener((player, what, extra) -> {
+            Toast.makeText(this, "This video format could not be played", Toast.LENGTH_LONG).show();
+            return false;
+        });
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                    | android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN
+                    | android.view.WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED);
+            hideDialogSystemBars(dialog);
+        }
+        stage.setAlpha(0f);
+        stage.animate().alpha(1f).setDuration(240L).start();
+    }
+
+    private void hideDialogSystemBars(Dialog dialog) {
+        if (dialog.getWindow() == null) return;
+        View decor = dialog.getWindow().getDecorView();
+        int flags = View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+        decor.setSystemUiVisibility(flags);
+        decor.setOnSystemUiVisibilityChangeListener(visibility -> {
+            if ((visibility & (View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION)) == 0) {
+                decor.setSystemUiVisibility(flags);
+            }
+        });
     }
 
     // ------------------------------------------------------------------ data
@@ -952,3 +1197,4 @@ public class HomeActivity extends Activity {
         }
     }
 }
+
