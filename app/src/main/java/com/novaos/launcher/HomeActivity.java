@@ -98,7 +98,6 @@ public class HomeActivity extends Activity {
     private TextView batteryView;
     private EditText search;
     private GridView listView;
-    private TextView navLink;
     private AppAdapter adapter;
     private NovaWorkspace novaWorkspace;
     private FrameLayout appDrawer;
@@ -137,6 +136,7 @@ public class HomeActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        applySavedOrientation();
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             android.view.WindowManager.LayoutParams windowParams = getWindow().getAttributes();
@@ -176,14 +176,6 @@ public class HomeActivity extends Activity {
         date.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         date.setGravity(Gravity.CENTER);
         clockBox.addView(date);
-        navLink = createHomeButton("Set up navigation", () -> openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-        LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
-        nl.topMargin = dp(18);
-        clockBox.addView(navLink, nl);
-        TextView modesLink = createHomeButton("Startup modes", this::openModePicker);
-        LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
-        ml.topMargin = dp(10);
-        clockBox.addView(modesLink, ml);
         root.addView(clockBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         // dock: icon buttons in a glass pill at the bottom
@@ -315,7 +307,6 @@ public class HomeActivity extends Activity {
         hideSystemBars();
         scheduleImmersiveRetry();
         refreshTiles();   // e.g. coming back from a Settings screen
-        navLink.setVisibility(isNavEnabled() ? View.GONE : View.VISIBLE);
     }
 
     @Override
@@ -893,12 +884,140 @@ public class HomeActivity extends Activity {
     }
 
     private void openHomeSettings() {
-        try {
-            startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));
-        } catch (ActivityNotFoundException ex) {
-            try { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
-            catch (ActivityNotFoundException ex2) { Toast.makeText(this, "Can't open settings", Toast.LENGTH_SHORT).show(); }
-        }
+        final AlertDialog[] dialogRef = new AlertDialog[1];
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(8), dp(8), dp(8), dp(8));
+
+        TextView intro = new TextView(this);
+        intro.setText("Make NOVA’s navigation and display behave the way you want.");
+        intro.setTextColor(DIM);
+        intro.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        intro.setPadding(dp(8), 0, dp(8), dp(12));
+        content.addView(intro);
+
+        content.addView(settingsSection("NAVIGATION"));
+        String style = getSharedPreferences("nova-navigation", MODE_PRIVATE).getString("style", "buttons");
+        addSettingsOption(content, "Four-button bar", "Back · Home · Recents · Quick Controls",
+                "buttons".equals(style), () -> {
+                    getSharedPreferences("nova-navigation", MODE_PRIVATE).edit().putString("style", "buttons").apply();
+                    if (dialogRef[0] != null) dialogRef[0].dismiss();
+                    Toast.makeText(this, "Four-button navigation selected", Toast.LENGTH_SHORT).show();
+                    openHomeSettings();
+                });
+        addSettingsOption(content, "Gesture navigation", "Swipe inward for Back; swipe up for Home; swipe up and hold for NOVA Recents.",
+                "gestures".equals(style), () -> {
+                    getSharedPreferences("nova-navigation", MODE_PRIVATE).edit().putString("style", "gestures").apply();
+                    if (dialogRef[0] != null) dialogRef[0].dismiss();
+                    Toast.makeText(this, "Gesture navigation selected", Toast.LENGTH_SHORT).show();
+                    openHomeSettings();
+                });
+        addSettingsOption(content, "Set up NOVA navigation", isNavEnabled()
+                        ? "NOVA’s navigation service is enabled. Change its Android accessibility permission."
+                        : "Enable NOVA’s accessibility service so its Back, Home, Recents, and gesture controls can work.",
+                false, () -> {
+                    if (dialogRef[0] != null) dialogRef[0].dismiss();
+                    openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+                });
+
+        content.addView(settingsSection("STARTUP MODES"));
+        addSettingsOption(content, "Split screen · Full screen · Movie mode",
+                "Choose how an app or video opens.", false, () -> {
+                    if (dialogRef[0] != null) dialogRef[0].dismiss();
+                    openModePicker();
+                });
+
+        content.addView(settingsSection("DISPLAY"));
+        LinearLayout landscapeRow = new LinearLayout(this);
+        landscapeRow.setGravity(Gravity.CENTER_VERTICAL);
+        landscapeRow.setPadding(dp(14), dp(10), dp(10), dp(10));
+        landscapeRow.setBackground(makeCardBackground());
+        LinearLayout landscapeText = new LinearLayout(this);
+        landscapeText.setOrientation(LinearLayout.VERTICAL);
+        TextView landscapeTitle = new TextView(this);
+        landscapeTitle.setText("Lock NOVA to landscape");
+        landscapeTitle.setTextColor(TEXT);
+        landscapeTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        TextView landscapeDetail = new TextView(this);
+        landscapeDetail.setText("Only affects the NOVA home screen.");
+        landscapeDetail.setTextColor(DIM);
+        landscapeDetail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        landscapeText.addView(landscapeTitle);
+        landscapeText.addView(landscapeDetail);
+        landscapeRow.addView(landscapeText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        android.widget.Switch landscapeSwitch = new android.widget.Switch(this);
+        landscapeSwitch.setChecked(getSharedPreferences("nova_launcher", MODE_PRIVATE).getBoolean("lock_landscape", false));
+        landscapeSwitch.setContentDescription("Lock NOVA to landscape");
+        landscapeSwitch.setOnCheckedChangeListener((button, checked) -> {
+            getSharedPreferences("nova_launcher", MODE_PRIVATE).edit().putBoolean("lock_landscape", checked).apply();
+            setRequestedOrientation(checked ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        });
+        landscapeRow.addView(landscapeSwitch);
+        content.addView(landscapeRow);
+        Motion.applyPress(landscapeRow);
+        landscapeRow.setOnClickListener(v -> landscapeSwitch.setChecked(!landscapeSwitch.isChecked()));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(content);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("NOVA Settings")
+                .setView(scroll)
+                .setNegativeButton("Done", null)
+                .create();
+        dialogRef[0] = dialog;
+        showAnimatedDialog(dialog);
+    }
+
+    private TextView settingsSection(String title) {
+        TextView label = new TextView(this);
+        label.setText(title);
+        label.setTextColor(ACCENT);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        label.setTypeface(Typeface.DEFAULT_BOLD);
+        label.setLetterSpacing(0.12f);
+        label.setPadding(dp(8), dp(16), dp(8), dp(8));
+        return label;
+    }
+
+    private void addSettingsOption(LinearLayout parent, String title, String detail, boolean selected, Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(12), dp(14), dp(12));
+        row.setBackground(makeCardBackground());
+        LinearLayout text = new LinearLayout(this);
+        text.setOrientation(LinearLayout.VERTICAL);
+        TextView name = new TextView(this);
+        name.setText(title);
+        name.setTextColor(TEXT);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView description = new TextView(this);
+        description.setText(detail);
+        description.setTextColor(DIM);
+        description.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        description.setPadding(0, dp(3), 0, 0);
+        text.addView(name);
+        text.addView(description);
+        row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView mark = new TextView(this);
+        mark.setText(selected ? "✓" : "›");
+        mark.setTextColor(selected ? ACCENT : DIM);
+        mark.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        mark.setGravity(Gravity.CENTER);
+        row.addView(mark, new LinearLayout.LayoutParams(dp(30), dp(36)));
+        Motion.applyPress(row);
+        row.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(8);
+        parent.addView(row, params);
+    }
+
+    private void applySavedOrientation() {
+        boolean landscape = getSharedPreferences("nova_launcher", MODE_PRIVATE).getBoolean("lock_landscape", false);
+        setRequestedOrientation(landscape ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
     }
 
     // ---------------------------------------------------------- control panel
@@ -915,11 +1034,41 @@ public class HomeActivity extends Activity {
         card.setPadding(dp(12), dp(14), dp(12), dp(6));
         card.setClickable(true);                        // taps inside the card must not close the panel
         GradientDrawable bg = new GradientDrawable();
-        bg.setColors(new int[]{0xF2263246, 0xF2111722});
+        bg.setColors(new int[]{0xF229384E, 0xF20F1520});
         bg.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
-        bg.setStroke(dp(1), 0x55D7F2FF);
-        bg.setCornerRadii(new float[]{0, 0, 0, 0, dp(26), dp(26), dp(26), dp(26)});
+        bg.setStroke(dp(1), 0x667AA2FF);
+        bg.setCornerRadius(dp(28));
         card.setBackground(bg);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(4), dp(2), dp(2), dp(10));
+        LinearLayout headerText = new LinearLayout(this);
+        headerText.setOrientation(LinearLayout.VERTICAL);
+        TextView panelTitle = new TextView(this);
+        panelTitle.setText("Quick Controls");
+        panelTitle.setTextColor(TEXT);
+        panelTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        panelTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView panelSubtitle = new TextView(this);
+        panelSubtitle.setText("Device shortcuts and brightness");
+        panelSubtitle.setTextColor(DIM);
+        panelSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        headerText.addView(panelTitle);
+        headerText.addView(panelSubtitle);
+        header.addView(headerText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView closeButton = new TextView(this);
+        closeButton.setText("×");
+        closeButton.setTextColor(TEXT);
+        closeButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        closeButton.setGravity(Gravity.CENTER);
+        closeButton.setContentDescription("Close Quick Controls");
+        closeButton.setBackground(glassBackground());
+        Motion.applyPress(closeButton);
+        closeButton.setOnClickListener(v -> closePanel());
+        header.addView(closeButton, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        card.addView(header);
 
         tFlash = tile(R.drawable.ic_flashlight, this::toggleTorch);
         tWifi = tile(R.drawable.ic_wifi, this::openInternetPanel);
@@ -957,7 +1106,7 @@ public class HomeActivity extends Activity {
 
         // handle: tap it, or swipe up on it, to close
         TextView handle = new TextView(this);
-        handle.setText("Tap to close");
+        handle.setText("Swipe up or tap outside to close");
         handle.setTextColor(DIM);
         handle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         handle.setGravity(Gravity.CENTER);
@@ -965,21 +1114,33 @@ public class HomeActivity extends Activity {
         final float[] startY = new float[1];
         handle.setOnTouchListener((v, ev) -> {
             if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) { startY[0] = ev.getRawY(); return true; }
-            if (ev.getActionMasked() == MotionEvent.ACTION_UP) { closePanel(); return true; }   // a tap or an upward swipe both close
+            if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
+                float upward = startY[0] - ev.getRawY();
+                if (upward > dp(24) || Math.abs(upward) <= dp(24)) closePanel();
+                return true;
+            }
             return true;
         });
         card.addView(handle);
 
-        panel.addView(card, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
+        FrameLayout.LayoutParams cardParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
+        cardParams.leftMargin = dp(12);
+        cardParams.rightMargin = dp(12);
+        cardParams.topMargin = dp(20);
+        panel.addView(card, cardParams);
         frame.addView(panel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
     private TextView tile(int iconRes, Runnable onClick) {
         TextView t = new TextView(this);
         t.setTag(iconRes);
-        t.setCompoundDrawablePadding(dp(6));
+        t.setCompoundDrawablePadding(dp(8));
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(6), dp(14), dp(6), dp(14));
+        t.setMinHeight(dp(92));
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setLineSpacing(dp(2), 1f);
         Motion.applyPress(t);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         t.setOnClickListener(v -> onClick.run());
@@ -1055,7 +1216,12 @@ public class HomeActivity extends Activity {
         panel.setVisibility(View.VISIBLE);
         Motion.enter(panel, -dp(18), 0.99f, 0L, 220L);
         View card = panel.getChildAt(0);
-        if (card != null) Motion.enter(card, -dp(30), 0.985f, 25L, 240L);
+        if (card != null) {
+            Motion.enter(card, -dp(30), 0.985f, 25L, 240L);
+            for (int i = 1; i < ((ViewGroup) card).getChildCount() - 2; i++) {
+                Motion.enter(((ViewGroup) card).getChildAt(i), dp(8), 0.99f, 55L + (i - 1) * 35L, 210L);
+            }
+        }
     }
 
     private void closePanel() {

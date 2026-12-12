@@ -3,6 +3,8 @@ package com.novaos.launcher;
 import android.accessibilityservice.AccessibilityService;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.PixelFormat;
@@ -44,8 +46,20 @@ public class NavService extends AccessibilityService {
     private View bar;
     private View recentsOverlay;
     private LinearLayout recentList;
+    private TextView recentSubtitle;
+    private View gestureRoot;
+    private View gestureHandle;
+    private SharedPreferences navigationPrefs;
+    private float gestureStartX, gestureStartY;
+    private long gestureDownTime;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final SharedPreferences.OnSharedPreferenceChangeListener navigationStyleListener = (prefs, key) -> {
+        if ("style".equals(key)) handler.post(this::rebuildNavigationUi);
+    };
     private static final long AUTO_HIDE_MS = 10_000L;
+    private static final int GESTURE_BOTTOM = 0;
+    private static final int GESTURE_LEFT_EDGE = 1;
+    private static final int GESTURE_RIGHT_EDGE = 2;
     private WindowManager.LayoutParams barParams;
     private int screenWidth, screenHeight, touchSlop;
     private float touchStartX, touchStartY;
@@ -107,6 +121,7 @@ public class NavService extends AccessibilityService {
             requestImmersive(bar);
         }
         if (recentsOverlay != null) requestImmersive(recentsOverlay);
+        if (gestureRoot != null) requestImmersive(gestureRoot);
     };
 
     // Retry after app/window transitions because the foreground app can replace system-bar flags.
@@ -179,26 +194,42 @@ public class NavService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
-        if (wm == null || bar != null) return;
+        if (wm == null) return;
         android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
         screenWidth = metrics.widthPixels;
         screenHeight = metrics.heightPixels;
         touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
+        navigationPrefs = getSharedPreferences("nova-navigation", MODE_PRIVATE);
+        navigationPrefs.registerOnSharedPreferenceChangeListener(navigationStyleListener);
+        if (bar == null && gestureRoot == null) rebuildNavigationUi();
+    }
 
-        LinearLayout pill = new LinearLayout(this);
-        pill.setOrientation(LinearLayout.HORIZONTAL);
-        pill.setGravity(Gravity.CENTER);
-        pill.setPadding(dp(6), dp(4), dp(6), dp(4));
-        pill.setBackground(glassBackground());
-        pill.setElevation(dp(14));
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (wm == null) return;
+        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+        screenWidth = metrics.widthPixels;
+        screenHeight = metrics.heightPixels;
+        touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
+        rebuildNavigationUi();
+    }
 
-        add(pill, R.drawable.ic_nav_back, "Back", () -> performGlobalAction(GLOBAL_ACTION_BACK), true);
-        add(pill, R.drawable.ic_nav_home, "Home", () -> performGlobalAction(GLOBAL_ACTION_HOME), true);
-        add(pill, R.drawable.ic_nav_recents, "Recent apps", this::toggleRecents, true);
-        add(pill, R.drawable.ic_nav_controls, "Notifications and quick settings", () -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS), true);
+    private boolean isGestureNavigation() {
+        return navigationPrefs != null
+                && "gestures".equals(navigationPrefs.getString("style", "buttons"));
+    }
 
+    private void rebuildNavigationUi() {
+        if (wm == null) return;
+        removeBar();
+        if (isGestureNavigation()) createGestureNavigation();
+        else createButtonNavigation();
+    }
+
+    private WindowManager.LayoutParams overlayParams(int width, int height) {
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+                width, height,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
@@ -211,8 +242,25 @@ public class NavService extends AccessibilityService {
             lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
         lp.systemUiVisibility = immersiveFlags();
-        int savedX = getSharedPreferences("nova-navigation", MODE_PRIVATE).getInt("x", (screenWidth - dp(220)) / 2);
-        int savedY = getSharedPreferences("nova-navigation", MODE_PRIVATE).getInt("y", screenHeight - dp(78));
+        return lp;
+    }
+
+    private void createButtonNavigation() {
+        LinearLayout pill = new LinearLayout(this);
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER);
+        pill.setPadding(dp(6), dp(4), dp(6), dp(4));
+        pill.setBackground(glassBackground());
+        pill.setElevation(dp(14));
+
+        add(pill, R.drawable.ic_nav_back, "Back", () -> performGlobalAction(GLOBAL_ACTION_BACK), true);
+        add(pill, R.drawable.ic_nav_home, "Home", () -> performGlobalAction(GLOBAL_ACTION_HOME), true);
+        add(pill, R.drawable.ic_nav_recents, "Recent apps", this::toggleRecents, true);
+        add(pill, R.drawable.ic_nav_controls, "Notifications and quick settings", () -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS), true);
+
+        WindowManager.LayoutParams lp = overlayParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT);
+        int savedX = navigationPrefs.getInt("x", (screenWidth - dp(220)) / 2);
+        int savedY = navigationPrefs.getInt("y", screenHeight - dp(78));
         lp.x = clamp(savedX, 0, screenWidth - dp(220));
         lp.y = clamp(savedY, 0, screenHeight - dp(56));
         barParams = lp;
@@ -225,6 +273,110 @@ public class NavService extends AccessibilityService {
         } catch (RuntimeException ignored) {
             bar = null;
         }
+    }
+
+    private void createGestureNavigation() {
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0x00000000);
+        root.setClipChildren(false);
+
+        View bottomZone = new View(this);
+        bottomZone.setClickable(true);
+        bottomZone.setBackgroundColor(0x01000000);
+        bottomZone.setOnTouchListener((view, event) -> handleGesture(event, GESTURE_BOTTOM));
+        FrameLayout.LayoutParams bottomParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(88), Gravity.BOTTOM);
+        root.addView(bottomZone, bottomParams);
+
+        View leftEdge = new View(this);
+        leftEdge.setClickable(true);
+        leftEdge.setBackgroundColor(0x01000000);
+        leftEdge.setOnTouchListener((view, event) -> handleGesture(event, GESTURE_LEFT_EDGE));
+        root.addView(leftEdge, new FrameLayout.LayoutParams(dp(28), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.LEFT));
+
+        View rightEdge = new View(this);
+        rightEdge.setClickable(true);
+        rightEdge.setBackgroundColor(0x01000000);
+        rightEdge.setOnTouchListener((view, event) -> handleGesture(event, GESTURE_RIGHT_EDGE));
+        root.addView(rightEdge, new FrameLayout.LayoutParams(dp(28), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.RIGHT));
+
+        View handle = new View(this);
+        GradientDrawable handleBg = new GradientDrawable();
+        handleBg.setColor(0xDDEAF2FF);
+        handleBg.setCornerRadius(dp(4));
+        handleBg.setStroke(dp(1), 0x667AA2FF);
+        handle.setBackground(handleBg);
+        handle.setElevation(dp(8));
+        handle.setContentDescription("NOVA gesture navigation handle");
+        gestureHandle = handle;
+        FrameLayout.LayoutParams handleParams = new FrameLayout.LayoutParams(dp(124), dp(6), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        handleParams.bottomMargin = dp(12);
+        root.addView(handle, handleParams);
+
+        try {
+            wm.addView(root, overlayParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT));
+            gestureRoot = root;
+            showGestureHint();
+            requestImmersive(root);
+            scheduleImmersiveReapply();
+        } catch (RuntimeException ex) {
+            gestureRoot = null;
+            gestureHandle = null;
+            Toast.makeText(this, "NOVA gesture navigation could not open", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private boolean handleGesture(MotionEvent event, int region) {
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                gestureStartX = event.getRawX();
+                gestureStartY = event.getRawY();
+                gestureDownTime = System.currentTimeMillis();
+                showGestureHint();
+                return true;
+            case MotionEvent.ACTION_UP:
+                float dx = event.getRawX() - gestureStartX;
+                float dy = event.getRawY() - gestureStartY;
+                float threshold = dp(48);
+                long held = System.currentTimeMillis() - gestureDownTime;
+                if (region == GESTURE_LEFT_EDGE && dx > threshold) {
+                    performGlobalAction(GLOBAL_ACTION_BACK);
+                } else if (region == GESTURE_RIGHT_EDGE && dx < -threshold) {
+                    performGlobalAction(GLOBAL_ACTION_BACK);
+                } else if (region == GESTURE_BOTTOM && dy < -threshold) {
+                    if (held >= 300L) toggleRecents();
+                    else performGlobalAction(GLOBAL_ACTION_HOME);
+                } else if (region == GESTURE_BOTTOM && dy > threshold) {
+                    performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
+                } else if (region == GESTURE_BOTTOM && Math.abs(dx) > threshold) {
+                    toggleRecents();
+                } else if (region == GESTURE_BOTTOM) {
+                    performGlobalAction(GLOBAL_ACTION_HOME);
+                }
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    private final Runnable hideGestureHint = () -> {
+        if (gestureHandle != null) {
+            Motion.exit(gestureHandle, 0f, 0.92f, 200L, () -> {
+                if (gestureHandle != null) gestureHandle.setVisibility(View.INVISIBLE);
+            });
+        }
+    };
+
+    private void showGestureHint() {
+        if (gestureHandle == null) return;
+        handler.removeCallbacks(hideGestureHint);
+        gestureHandle.setVisibility(View.VISIBLE);
+        gestureHandle.setAlpha(1f);
+        gestureHandle.setScaleX(1f);
+        gestureHandle.setScaleY(1f);
+        handler.postDelayed(hideGestureHint, AUTO_HIDE_MS);
     }
 
     private void add(LinearLayout pill, int iconRes, String description, Runnable action, boolean draggableBar) {
@@ -272,6 +424,7 @@ public class NavService extends AccessibilityService {
         title.setTextColor(TEXT);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
         TextView subtitle = new TextView(this);
+        recentSubtitle = subtitle;
         subtitle.setText("Apps opened from NOVA");
         subtitle.setTextColor(DIM);
         subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
@@ -364,8 +517,12 @@ public class NavService extends AccessibilityService {
         if (recentList == null) return;
         recentList.removeAllViews();
         PackageManager pm = getPackageManager();
+        List<String> packages = RecentApps.get(this);
+        if (recentSubtitle != null) {
+            recentSubtitle.setText(packages.isEmpty() ? "Your recent list is clear" : packages.size() + " recent apps · tap to reopen");
+        }
         int count = 0;
-        for (String packageName : RecentApps.get(this)) {
+        for (String packageName : packages) {
             try {
                 ApplicationInfo info = pm.getApplicationInfo(packageName, 0);
                 CharSequence appLabel = pm.getApplicationLabel(info);
@@ -374,10 +531,13 @@ public class NavService extends AccessibilityService {
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setPadding(dp(12), dp(10), dp(8), dp(10));
                 GradientDrawable card = new GradientDrawable();
-                card.setColor(0x26FFFFFF);
-                card.setCornerRadius(dp(18));
-                card.setStroke(dp(1), 0x33D7F2FF);
+                card.setColors(new int[]{0x382B3B52, 0x22171E2B});
+                card.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
+                card.setCornerRadius(dp(20));
+                card.setStroke(dp(1), 0x447AA2FF);
                 row.setBackground(card);
+                row.setElevation(dp(3));
+                row.setMinimumHeight(dp(76));
                 row.setContentDescription("Open " + appLabel);
 
                 ImageView icon = new ImageView(this);
@@ -390,6 +550,7 @@ public class NavService extends AccessibilityService {
                 label.setText(appLabel);
                 label.setTextColor(TEXT);
                 label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+                label.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
                 label.setSingleLine(true);
                 label.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 row.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -399,6 +560,7 @@ public class NavService extends AccessibilityService {
                 dismiss.setTextColor(DIM);
                 dismiss.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
                 dismiss.setGravity(Gravity.CENTER);
+                dismiss.setBackground(glassBackground());
                 dismiss.setContentDescription("Remove " + appLabel + " from NOVA Recents");
                 Motion.applyPress(dismiss);
                 row.addView(dismiss, new LinearLayout.LayoutParams(dp(44), dp(44)));
@@ -423,7 +585,7 @@ public class NavService extends AccessibilityService {
         }
         if (count == 0) {
             TextView empty = new TextView(this);
-            empty.setText("No apps opened from NOVA yet.");
+            empty.setText("No recent apps yet. Open an app from NOVA and it will appear here.");
             empty.setTextColor(DIM);
             empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
             empty.setPadding(dp(4), dp(16), dp(4), dp(16));
@@ -461,6 +623,7 @@ public class NavService extends AccessibilityService {
         final View oldOverlay = recentsOverlay;
         recentsOverlay = null;
         recentList = null;
+        recentSubtitle = null;
         if (wm != null && oldOverlay != null) {
             Motion.exit(oldOverlay, dp(10), 0.99f, 170L, () -> {
                 try { wm.removeView(oldOverlay); } catch (RuntimeException ignored) { }
@@ -470,20 +633,33 @@ public class NavService extends AccessibilityService {
     }
 
     private void removeBar() {
+        handler.removeCallbacks(hideBar);
+        handler.removeCallbacks(hideGestureHint);
         removeRecents();
         if (wm != null && bar != null) {
             try { wm.removeView(bar); } catch (RuntimeException ignored) { }
         }
+        if (wm != null && gestureRoot != null) {
+            try { wm.removeView(gestureRoot); } catch (RuntimeException ignored) { }
+        }
         bar = null;
+        gestureRoot = null;
+        gestureHandle = null;
+        barParams = null;
     }
 
     @Override public boolean onUnbind(Intent intent) {
+        if (navigationPrefs != null) navigationPrefs.unregisterOnSharedPreferenceChangeListener(navigationStyleListener);
+        navigationPrefs = null;
         removeBar();
         handler.removeCallbacks(reapplyImmersive);
         return super.onUnbind(intent);
     }
     @Override public void onDestroy() {
+        if (navigationPrefs != null) navigationPrefs.unregisterOnSharedPreferenceChangeListener(navigationStyleListener);
+        navigationPrefs = null;
         handler.removeCallbacks(hideBar);
+        handler.removeCallbacks(hideGestureHint);
         removeBar();
         handler.removeCallbacks(reapplyImmersive);
         super.onDestroy();
