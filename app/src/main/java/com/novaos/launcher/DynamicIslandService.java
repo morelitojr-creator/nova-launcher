@@ -285,6 +285,7 @@ public final class DynamicIslandService extends NotificationListenerService {
                     && TextUtils.equals(musicDetail, other.musicDetail)
                     && TextUtils.equals(musicPackage, other.musicPackage)
                     && musicPlaying == other.musicPlaying
+                    && musicArt == other.musicArt
                     && TextUtils.equals(notificationTitle, other.notificationTitle)
                     && TextUtils.equals(notificationDetail, other.notificationDetail)
                     && TextUtils.equals(notificationPackage, other.notificationPackage)
