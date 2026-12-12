@@ -319,10 +319,19 @@ public class HomeActivity extends Activity {
         refreshTiles();   // e.g. coming back from a Settings screen
         if (glowWallpaper != null) glowWallpaper.setActive(true);
         renderDynamicIsland();
+        // Over-other-apps island: hide our copy here to avoid a duplicate, and
+        // re-start the overlay if the system killed it while we were away.
+        IslandOverlayService.setHomeVisible(true);
+        if (getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE)
+                .getBoolean(IslandOverlayService.KEY_OVERLAY_ON, false)
+                && Settings.canDrawOverlays(this)) {
+            IslandOverlayService.start(this);
+        }
     }
 
     @Override
     protected void onStop() {
+        IslandOverlayService.setHomeVisible(false);
         main.removeCallbacks(immersiveRetry);
         if (glowWallpaper != null) glowWallpaper.setActive(false);
         if (receiversRegistered) {
@@ -966,12 +975,16 @@ public class HomeActivity extends Activity {
         islandKind = options.get(islandCycle % options.size());
         islandPackage = null;
 
+        String batteryStatus = batteryPercent < 0 ? ""
+                : (charging ? "⚡" + batteryPercent + "% · charging" : batteryPercent + "% battery");
+
         if ("music".equals(islandKind)) {
             dynamicIslandIcon.setText(state.musicPlaying ? "♫" : "Ⅱ");
             dynamicIslandTitle.setText(state.musicTitle);
             String detail = state.musicDetail;
-            dynamicIslandDetail.setText((state.musicPlaying ? "Now playing" : "Paused")
-                    + (TextUtils.isEmpty(detail) ? "" : " · " + detail));
+            String line = (state.musicPlaying ? "Now playing" : "Paused")
+                    + (TextUtils.isEmpty(detail) ? "" : " · " + detail);
+            dynamicIslandDetail.setText(appendStatus(line, batteryStatus));
             islandPackage = state.musicPackage;
         } else if ("charging".equals(islandKind)) {
             dynamicIslandIcon.setText("⚡");
@@ -982,13 +995,18 @@ public class HomeActivity extends Activity {
             dynamicIslandTitle.setText(state.notificationTitle);
             String detail = TextUtils.isEmpty(state.notificationDetail) ? "New notification" : state.notificationDetail;
             if (state.notificationCount > 1) detail += " · " + state.notificationCount + " notifications";
-            dynamicIslandDetail.setText(detail);
+            dynamicIslandDetail.setText(appendStatus(detail, batteryStatus));
             islandPackage = state.notificationPackage;
         } else {
             dynamicIslandIcon.setText("✦");
             dynamicIslandTitle.setText("NOVA");
-            dynamicIslandDetail.setText(batteryPercent >= 0 ? "Battery " + batteryPercent + "%" : "Tap for live updates");
+            dynamicIslandDetail.setText(batteryPercent >= 0 ? "Battery " + batteryPercent + "%" + (charging ? " · charging" : "") : "Tap for live updates");
         }
+    }
+
+    private String appendStatus(String line, String status) {
+        if (TextUtils.isEmpty(status)) return line;
+        return TextUtils.isEmpty(line) ? status : line + " · " + status;
     }
 
     private void openDynamicIslandTarget() {
@@ -1013,6 +1031,55 @@ public class HomeActivity extends Activity {
             if (expected.equals(current)) return true;
         }
         return false;
+    }
+
+    private void openOverlayPermission() {
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.fromParts("package", getPackageName(), null))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (ActivityNotFoundException | SecurityException ex) {
+            try {
+                openSettings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION);
+                return;
+            } catch (RuntimeException ignored) { }
+            Toast.makeText(this, "Open Settings → Apps → NOVA Launcher → Display over other apps",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private boolean isIgnoringBatteryOptimizations() {
+        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+        return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    /** Vivo/Funtouch kills background apps unless Auto-start is allowed; fall back to battery/settings pages. */
+    private void openAutoStartSettings() {
+        String[][] vivoAutostart = {
+                {"com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"},
+                {"com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity"},
+                {"com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.SoftPermissionDetailActivity"},
+        };
+        for (String[] candidate : vivoAutostart) {
+            Intent intent = new Intent()
+                    .setComponent(new ComponentName(candidate[0], candidate[1]))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                startActivity(intent);
+                return;
+            } catch (ActivityNotFoundException | SecurityException ignored) { }
+        }
+        if (isIgnoringBatteryOptimizations()) {
+            openSettings(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+            return;
+        }
+        try {
+            startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.fromParts("package", getPackageName(), null))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (ActivityNotFoundException | SecurityException ex) {
+            openSettings(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+        }
     }
 
     private void openHomeSettings() {
@@ -1060,6 +1127,56 @@ public class HomeActivity extends Activity {
                 });
 
         content.addView(settingsSection("DYNAMIC ISLAND"));
+        boolean overlayOn = getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE)
+                .getBoolean(IslandOverlayService.KEY_OVERLAY_ON, false);
+        boolean canOverlay = Settings.canDrawOverlays(this);
+        addSettingsOption(content, "Dynamic Island over other apps",
+                !canOverlay ? "Off · needs Display over other apps permission first."
+                        : overlayOn ? (IslandOverlayService.isRunning()
+                                ? "On · showing over other apps. Also auto-starts after reboot. Tap to turn off."
+                                : "On · tap to start showing over other apps.")
+                        : "Off · show battery, music and notifications over every app. Tap to turn on.",
+                overlayOn && canOverlay, () -> {
+                    if (dialogRef[0] != null) dialogRef[0].dismiss();
+                    if (!Settings.canDrawOverlays(this)) {
+                        // Save the wish, then send the user to grant the permission;
+                        // onResume starts the island once permission is granted.
+                        getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE)
+                                .edit().putBoolean(IslandOverlayService.KEY_OVERLAY_ON, true).apply();
+                        Toast.makeText(this, "Allow “Display over other apps”, then go Back — the island starts automatically",
+                                Toast.LENGTH_LONG).show();
+                        openOverlayPermission();
+                        return;
+                    }
+                    if (overlayOn) {
+                        getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE)
+                                .edit().putBoolean(IslandOverlayService.KEY_OVERLAY_ON, false).apply();
+                        IslandOverlayService.stop(this);
+                        Toast.makeText(this, "Island over other apps OFF", Toast.LENGTH_SHORT).show();
+                    } else {
+                        getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE)
+                                .edit().putBoolean(IslandOverlayService.KEY_OVERLAY_ON, true).apply();
+                        IslandOverlayService.start(this);
+                        Toast.makeText(this, "Island over other apps ON", Toast.LENGTH_SHORT).show();
+                    }
+                    openHomeSettings();
+                });
+        addSettingsOption(content, "Display over other apps",
+                canOverlay ? "Allowed · the island may draw over other apps."
+                        : "Not allowed · tap to allow NOVA to display over other apps.",
+                canOverlay, () -> {
+                    if (dialogRef[0] != null) dialogRef[0].dismiss();
+                    openOverlayPermission();
+                });
+        boolean ignoringBattery = isIgnoringBatteryOptimizations();
+        addSettingsOption(content, "Auto-start & keep alive",
+                ignoringBattery
+                        ? "Battery optimization is off for NOVA · also allow Auto-start in i Manager so Vivo cannot kill the island."
+                        : "Tap to stop battery killing NOVA. On Vivo also enable Auto-start for NOVA in i Manager.",
+                ignoringBattery, () -> {
+                    if (dialogRef[0] != null) dialogRef[0].dismiss();
+                    openAutoStartSettings();
+                });
         boolean notificationAccess = isNotificationAccessEnabled();
         addSettingsOption(content, "Notification and music access",
                 notificationAccess ? "Enabled · island can show notification previews and active media."

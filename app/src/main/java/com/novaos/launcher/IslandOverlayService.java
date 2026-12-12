@@ -1,0 +1,280 @@
+package com.novaos.launcher;
+
+import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.graphics.PixelFormat;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.BatteryManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.provider.Settings;
+import android.text.TextUtils;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+
+/**
+ * Optional Dynamic Island that floats over other apps.
+ * Started/stopped from NOVA Settings; keep-alive is handled by START_STICKY,
+ * a watchdog that re-attaches the window, and the boot receiver.
+ * Battery/charging works on its own; notification/music data comes from
+ * {@link DynamicIslandService} when notification access is granted.
+ */
+public final class IslandOverlayService extends Service {
+    public static final String PREFS = "nova_launcher";
+    public static final String KEY_OVERLAY_ON = "island_overlay_on";
+
+    private static volatile boolean homeVisible;
+    private static volatile boolean running;
+
+    private WindowManager wm;
+    private LinearLayout island;
+    private TextView islandIcon, islandTitle, islandDetail;
+    private int batteryPercent = -1;
+    private boolean charging;
+    private int islandCycle;
+    private String islandKind = "battery";
+    private String islandPackage;
+    private boolean receiversRegistered;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    /** Re-attaches the window if the system dropped it, and refreshes content. */
+    private final Runnable watchdog = new Runnable() {
+        @Override public void run() {
+            if (!running) return;
+            if (!Settings.canDrawOverlays(IslandOverlayService.this)) {
+                stopSelf();
+                return;
+            }
+            if (island != null && island.getParent() == null) {
+                try { wm.addView(island, islandParams()); } catch (RuntimeException ignored) { }
+            }
+            render();
+            handler.postDelayed(this, 5000L);
+        }
+    };
+
+    private final BroadcastReceiver batteryReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) { updateBattery(i); render(); }
+    };
+    private final BroadcastReceiver islandReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) { render(); }
+    };
+
+    /** Called by HomeActivity so the overlay does not duplicate the home-screen island. */
+    public static void setHomeVisible(boolean visible) { homeVisible = visible; }
+
+    public static boolean isRunning() { return running; }
+
+    public static void start(Context context) {
+        Intent intent = new Intent(context, IslandOverlayService.class);
+        try { context.startService(intent); } catch (RuntimeException ignored) { }
+    }
+
+    public static void stop(Context context) {
+        try { context.stopService(new Intent(context, IslandOverlayService.class)); }
+        catch (RuntimeException ignored) { }
+    }
+
+    private int dp(int v) {
+        return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
+                getResources().getDisplayMetrics()));
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) { return null; }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        running = true;
+        wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+        updateBattery(registerReceiver(batteryReceiver,
+                new IntentFilter(Intent.ACTION_BATTERY_CHANGED)));
+        registerReceiver(islandReceiver, new IntentFilter(DynamicIslandService.ACTION_UPDATED));
+        receiversRegistered = true;
+        handler.post(watchdog);
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (wm == null || !Settings.canDrawOverlays(this)) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (island == null) buildIsland();
+        try {
+            if (island.getParent() == null) wm.addView(island, islandParams());
+        } catch (RuntimeException ignored) { }
+        render();
+        // START_STICKY: Android restarts us after the process is killed (while it is allowed to).
+        return START_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        running = false;
+        handler.removeCallbacks(watchdog);
+        if (receiversRegistered) {
+            try { unregisterReceiver(batteryReceiver); } catch (RuntimeException ignored) { }
+            try { unregisterReceiver(islandReceiver); } catch (RuntimeException ignored) { }
+            receiversRegistered = false;
+        }
+        removeIsland();
+        super.onDestroy();
+    }
+
+    private WindowManager.LayoutParams islandParams() {
+        int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                : WindowManager.LayoutParams.TYPE_PHONE;
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                type,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        lp.y = dp(8);
+        return lp;
+    }
+
+    private void buildIsland() {
+        island = new LinearLayout(this);
+        island.setOrientation(LinearLayout.HORIZONTAL);
+        island.setGravity(Gravity.CENTER_VERTICAL);
+        island.setPadding(dp(16), dp(9), dp(18), dp(9));
+        GradientDrawable pill = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xF22D3543, 0xF20C1018});
+        pill.setCornerRadius(dp(28));
+        pill.setStroke(dp(1), 0x887AA2FF);
+        island.setBackground(pill);
+        island.setElevation(dp(16));
+        island.setClickable(true);
+        island.setContentDescription("NOVA Dynamic Island. Tap to cycle live information; long press to open its app.");
+
+        islandIcon = new TextView(this);
+        islandIcon.setText("✦");
+        islandIcon.setTextColor(0xFF9BC2FF);
+        islandIcon.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        islandIcon.setGravity(Gravity.CENTER);
+        island.addView(islandIcon, new LinearLayout.LayoutParams(dp(30), dp(34)));
+
+        LinearLayout labels = new LinearLayout(this);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        labels.setPadding(dp(8), 0, 0, 0);
+        islandTitle = new TextView(this);
+        islandTitle.setTextColor(0xFFFFFFFF);
+        islandTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        islandTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        islandTitle.setSingleLine(true);
+        islandTitle.setEllipsize(TextUtils.TruncateAt.END);
+        islandDetail = new TextView(this);
+        islandDetail.setTextColor(0xFF9AA3B2);
+        islandDetail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        islandDetail.setSingleLine(true);
+        islandDetail.setEllipsize(TextUtils.TruncateAt.END);
+        labels.addView(islandTitle, new LinearLayout.LayoutParams(dp(238), ViewGroup.LayoutParams.WRAP_CONTENT));
+        labels.addView(islandDetail, new LinearLayout.LayoutParams(dp(238), ViewGroup.LayoutParams.WRAP_CONTENT));
+        island.addView(labels);
+
+        island.setOnClickListener(v -> { islandCycle++; render(); });
+        island.setOnLongClickListener(v -> { openTarget(); return true; });
+        Motion.applyPress(island);
+    }
+
+    private void render() {
+        if (island == null) return;
+        island.setVisibility(homeVisible ? View.GONE : View.VISIBLE);
+        DynamicIslandService.Snapshot state = DynamicIslandService.snapshot();
+        ArrayList<String> options = new ArrayList<>();
+        if (!TextUtils.isEmpty(state.musicTitle)) options.add("music");
+        if (charging) options.add("charging");
+        if (!TextUtils.isEmpty(state.notificationTitle)) options.add("notification");
+        if (options.isEmpty()) options.add("battery");
+        islandKind = options.get(islandCycle % options.size());
+        islandPackage = null;
+
+        String batteryStatus = batteryPercent < 0 ? ""
+                : (charging ? "⚡" + batteryPercent + "% · charging" : batteryPercent + "% battery");
+
+        if ("music".equals(islandKind)) {
+            islandIcon.setText(state.musicPlaying ? "♫" : "Ⅱ");
+            islandTitle.setText(state.musicTitle);
+            String line = (state.musicPlaying ? "Now playing" : "Paused")
+                    + (TextUtils.isEmpty(state.musicDetail) ? "" : " · " + state.musicDetail);
+            islandDetail.setText(appendStatus(line, batteryStatus));
+            islandPackage = state.musicPackage;
+        } else if ("charging".equals(islandKind)) {
+            islandIcon.setText("⚡");
+            islandTitle.setText("Charging");
+            islandDetail.setText(batteryPercent >= 0 ? batteryPercent + "% · plugged in" : "Power connected");
+        } else if ("notification".equals(islandKind)) {
+            islandIcon.setText("●");
+            islandTitle.setText(state.notificationTitle);
+            String detail = TextUtils.isEmpty(state.notificationDetail) ? "New notification" : state.notificationDetail;
+            if (state.notificationCount > 1) detail += " · " + state.notificationCount + " notifications";
+            islandDetail.setText(appendStatus(detail, batteryStatus));
+            islandPackage = state.notificationPackage;
+        } else {
+            islandIcon.setText("✦");
+            islandTitle.setText("NOVA");
+            islandDetail.setText(batteryPercent >= 0
+                    ? "Battery " + batteryPercent + "%" + (charging ? " · charging" : "")
+                    : "Tap for live updates");
+        }
+    }
+
+    private String appendStatus(String line, String status) {
+        if (TextUtils.isEmpty(status)) return line;
+        return TextUtils.isEmpty(line) ? status : line + " · " + status;
+    }
+
+    private void updateBattery(Intent intent) {
+        if (intent == null) return;
+        int level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+        int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
+        if (level >= 0 && scale > 0) batteryPercent = Math.round(level * 100f / scale);
+        int status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+        charging = status == BatteryManager.BATTERY_STATUS_CHARGING
+                || status == BatteryManager.BATTERY_STATUS_FULL;
+    }
+
+    private void openTarget() {
+        if (!TextUtils.isEmpty(islandPackage)) {
+            Intent launch = getPackageManager().getLaunchIntentForPackage(islandPackage);
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try { startActivity(launch); return; } catch (RuntimeException ignored) { }
+            }
+        }
+        if ("charging".equals(islandKind) || "battery".equals(islandKind)) {
+            try {
+                startActivity(new Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (RuntimeException ignored) { }
+        }
+    }
+
+    private void removeIsland() {
+        if (wm != null && island != null && island.getParent() != null) {
+            try { wm.removeView(island); } catch (RuntimeException ignored) { }
+        }
+        island = null;
+    }
+}

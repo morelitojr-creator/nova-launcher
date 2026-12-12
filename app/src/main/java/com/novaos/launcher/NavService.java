@@ -49,7 +49,9 @@ public class NavService extends AccessibilityService {
     private View recentsOverlay;
     private LinearLayout recentList;
     private TextView recentSubtitle;
-    private View gestureRoot;
+    private View gestureBottomZone;
+    private View gestureLeftEdge;
+    private View gestureRightEdge;
     private View gestureHandle;
     private SharedPreferences navigationPrefs;
     private float gestureStartX, gestureStartY;
@@ -123,7 +125,9 @@ public class NavService extends AccessibilityService {
             requestImmersive(bar);
         }
         if (recentsOverlay != null) requestImmersive(recentsOverlay);
-        if (gestureRoot != null) requestImmersive(gestureRoot);
+        if (gestureBottomZone != null) requestImmersive(gestureBottomZone);
+        if (gestureLeftEdge != null) requestImmersive(gestureLeftEdge);
+        if (gestureRightEdge != null) requestImmersive(gestureRightEdge);
     };
 
     // Retry after app/window transitions because the foreground app can replace system-bar flags.
@@ -203,7 +207,7 @@ public class NavService extends AccessibilityService {
         touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
         navigationPrefs = getSharedPreferences("nova-navigation", MODE_PRIVATE);
         navigationPrefs.registerOnSharedPreferenceChangeListener(navigationStyleListener);
-        if (bar == null && gestureRoot == null) rebuildNavigationUi();
+        if (bar == null && gestureBottomZone == null) rebuildNavigationUi();
     }
 
     @Override
@@ -278,29 +282,19 @@ public class NavService extends AccessibilityService {
     }
 
     private void createGestureNavigation() {
-        FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(0x00000000);
-        root.setClipChildren(false);
+        // Touch-safe gesture navigation: every gesture zone is its own small overlay window.
+        // A single full-screen overlay would swallow every touch on the device, leaving only
+        // the edge/bottom strips able to receive input. Small windows let the rest of the
+        // screen keep receiving normal taps.
+        gestureLeftEdge = addGestureWindow(dp(24), ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.LEFT | Gravity.TOP, GESTURE_LEFT_EDGE);
+        gestureRightEdge = addGestureWindow(dp(24), ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.RIGHT | Gravity.TOP, GESTURE_RIGHT_EDGE);
 
-        View bottomZone = new View(this);
-        bottomZone.setClickable(true);
-        bottomZone.setBackgroundColor(0x01000000);
-        bottomZone.setOnTouchListener((view, event) -> handleGesture(event, GESTURE_BOTTOM));
-        FrameLayout.LayoutParams bottomParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(88), Gravity.BOTTOM);
-        root.addView(bottomZone, bottomParams);
-
-        View leftEdge = new View(this);
-        leftEdge.setClickable(true);
-        leftEdge.setBackgroundColor(0x01000000);
-        leftEdge.setOnTouchListener((view, event) -> handleGesture(event, GESTURE_LEFT_EDGE));
-        root.addView(leftEdge, new FrameLayout.LayoutParams(dp(28), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.LEFT));
-
-        View rightEdge = new View(this);
-        rightEdge.setClickable(true);
-        rightEdge.setBackgroundColor(0x01000000);
-        rightEdge.setOnTouchListener((view, event) -> handleGesture(event, GESTURE_RIGHT_EDGE));
-        root.addView(rightEdge, new FrameLayout.LayoutParams(dp(28), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.RIGHT));
+        FrameLayout bottom = new FrameLayout(this);
+        bottom.setClickable(true);
+        bottom.setBackgroundColor(0x01000000);
+        bottom.setOnTouchListener((view, event) -> handleGesture(event, GESTURE_BOTTOM));
 
         View handle = new View(this);
         GradientDrawable handleBg = new GradientDrawable();
@@ -312,19 +306,38 @@ public class NavService extends AccessibilityService {
         handle.setContentDescription("NOVA gesture navigation handle");
         gestureHandle = handle;
         FrameLayout.LayoutParams handleParams = new FrameLayout.LayoutParams(dp(124), dp(6), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        handleParams.bottomMargin = dp(12);
-        root.addView(handle, handleParams);
+        handleParams.bottomMargin = dp(8);
+        bottom.addView(handle, handleParams);
 
+        WindowManager.LayoutParams lp = overlayParams(
+                WindowManager.LayoutParams.MATCH_PARENT, dp(28));
+        lp.gravity = Gravity.BOTTOM;
         try {
-            wm.addView(root, overlayParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT));
-            gestureRoot = root;
+            wm.addView(bottom, lp);
+            gestureBottomZone = bottom;
             showGestureHint();
-            requestImmersive(root);
+            requestImmersive(bottom);
             scheduleImmersiveReapply();
         } catch (RuntimeException ex) {
-            gestureRoot = null;
+            gestureBottomZone = null;
             gestureHandle = null;
             Toast.makeText(this, "NOVA gesture navigation could not open", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** Adds one small, touchable gesture strip. Touches outside its bounds reach the app below. */
+    private View addGestureWindow(int width, int height, int gravity, int region) {
+        View zone = new View(this);
+        zone.setClickable(true);
+        zone.setBackgroundColor(0x01000000);
+        zone.setOnTouchListener((view, event) -> handleGesture(event, region));
+        WindowManager.LayoutParams lp = overlayParams(width, height);
+        lp.gravity = gravity;
+        try {
+            wm.addView(zone, lp);
+            return zone;
+        } catch (RuntimeException ex) {
+            return null;
         }
     }
 
@@ -414,7 +427,7 @@ public class NavService extends AccessibilityService {
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(20), dp(32), dp(20), dp(92));
-        content.setOnClickListener(v -> { }); // keep taps inside the panel from dismissing it
+        content.setOnClickListener(v -> removeRecents()); // tap empty space to dismiss the overlay
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
@@ -630,6 +643,10 @@ public class NavService extends AccessibilityService {
             Motion.exit(oldOverlay, dp(10), 0.99f, 170L, () -> {
                 try { wm.removeView(oldOverlay); } catch (RuntimeException ignored) { }
             });
+            // Safety net: never let a stale full-screen overlay keep blocking the display.
+            handler.postDelayed(() -> {
+                try { wm.removeView(oldOverlay); } catch (RuntimeException ignored) { }
+            }, 300L);
         }
         scheduleImmersiveReapply();
     }
@@ -638,16 +655,26 @@ public class NavService extends AccessibilityService {
         handler.removeCallbacks(hideBar);
         handler.removeCallbacks(hideGestureHint);
         removeRecents();
+        removeGestureWindows();
         if (wm != null && bar != null) {
             try { wm.removeView(bar); } catch (RuntimeException ignored) { }
         }
-        if (wm != null && gestureRoot != null) {
-            try { wm.removeView(gestureRoot); } catch (RuntimeException ignored) { }
-        }
         bar = null;
-        gestureRoot = null;
-        gestureHandle = null;
         barParams = null;
+    }
+
+    private void removeGestureWindows() {
+        if (wm != null) {
+            for (View zone : new View[]{gestureBottomZone, gestureLeftEdge, gestureRightEdge}) {
+                if (zone != null) {
+                    try { wm.removeView(zone); } catch (RuntimeException ignored) { }
+                }
+            }
+        }
+        gestureBottomZone = null;
+        gestureLeftEdge = null;
+        gestureRightEdge = null;
+        gestureHandle = null;
     }
 
     @Override public boolean onUnbind(Intent intent) {

@@ -15,6 +15,11 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <!-- Dynamic Island over other apps: user-granted "Display over other apps", auto-start after
+         reboot, and the battery-optimization exemption the user can allow from NOVA Settings. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
@@ -65,5 +70,22 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <!-- Optional: shows the Dynamic Island over other apps. Only runs while the user keeps
+             the NOVA Settings toggle on and has granted "Display over other apps". -->
+        <service
+            android:name=".IslandOverlayService"
+            android:exported="false"
+            android:label="NOVA Dynamic Island (over apps)" />
+
+        <!-- Auto-starts the over-apps island after reboot when its toggle is on. On Vivo this
+             also needs NOVA allowed under Auto-start in i Manager, or Funtouch blocks it. -->
+        <receiver
+            android:name=".IslandBootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
