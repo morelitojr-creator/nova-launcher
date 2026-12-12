@@ -29,6 +29,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -45,7 +46,9 @@ public class NavService extends AccessibilityService {
     private static final int ACCENT = NovaTheme.ACCENT;
 
     private WindowManager wm;
-    private View bar;
+    private View barBackground;
+    private final List<View> barButtons = new ArrayList<>();
+    private int barGeneration;
     private View recentsOverlay;
     private LinearLayout recentList;
     private TextView recentSubtitle;
@@ -64,20 +67,19 @@ public class NavService extends AccessibilityService {
     private static final int GESTURE_BOTTOM = 0;
     private static final int GESTURE_LEFT_EDGE = 1;
     private static final int GESTURE_RIGHT_EDGE = 2;
-    private WindowManager.LayoutParams barParams;
     private int screenWidth, screenHeight, touchSlop;
-    private float touchStartX, touchStartY;
-    private int positionStartX, positionStartY;
-    private boolean dragging;
     private final Runnable hideBar = () -> {
-        if (bar != null && recentsOverlay == null) {
-            final View b = bar;
-            Motion.exit(b, 0f, 0.98f, 240L, () -> {
-                if (bar == b && recentsOverlay == null) {
-                    b.setVisibility(View.INVISIBLE);
-                    b.setAlpha(1f); b.setScaleX(1f); b.setScaleY(1f);
-                }
-            });
+        List<View> windows = barWindows();
+        if (!windows.isEmpty() && recentsOverlay == null) {
+            final int generation = barGeneration;
+            for (View window : windows) {
+                Motion.exit(window, 0f, 0.98f, 240L, () -> {
+                    if (barGeneration == generation && recentsOverlay == null) {
+                        window.setVisibility(View.INVISIBLE);
+                        window.setAlpha(1f); window.setScaleX(1f); window.setScaleY(1f);
+                    }
+                });
+            }
         }
     };
 
@@ -111,6 +113,24 @@ public class NavService extends AccessibilityService {
         return NovaTheme.glassStrong(this, 28);
     }
 
+    private List<View> barWindows() {
+        List<View> windows = new ArrayList<>();
+        if (barBackground != null) windows.add(barBackground);
+        windows.addAll(barButtons);
+        return windows;
+    }
+
+    private boolean hasBar() {
+        return barBackground != null || !barButtons.isEmpty();
+    }
+
+    private boolean barMissing() {
+        if (barBackground == null || barButtons.size() != 4) return true;
+        if (!attached(barBackground)) return true;
+        for (View button : barButtons) if (!attached(button)) return true;
+        return false;
+    }
+
     /** Re-attaches navigation windows if the system drops them (common after screen off/unlock
      *  or when Funtouch reclaims the accessibility overlay). */
     private final Runnable navWatchdog = new Runnable() {
@@ -118,7 +138,7 @@ public class NavService extends AccessibilityService {
             if (wm != null && navigationPrefs != null) {
                 boolean missing = isGestureNavigation()
                         ? !attached(gestureBottomZone) || !attached(gestureLeftEdge) || !attached(gestureRightEdge)
-                        : !attached(bar);
+                        : barMissing();
                 if (missing) rebuildNavigationUi();
             }
             handler.postDelayed(this, 5000L);
@@ -130,13 +150,7 @@ public class NavService extends AccessibilityService {
     }
 
     private final Runnable reapplyImmersive = () -> {
-        if (bar != null) {
-            if (barParams != null && wm != null) {
-                barParams.systemUiVisibility = immersiveFlags();
-                try { wm.updateViewLayout(bar, barParams); } catch (RuntimeException ignored) { }
-            }
-            requestImmersive(bar);
-        }
+        for (View window : barWindows()) requestImmersive(window);
         if (recentsOverlay != null) requestImmersive(recentsOverlay);
         if (gestureBottomZone != null) requestImmersive(gestureBottomZone);
         if (gestureLeftEdge != null) requestImmersive(gestureLeftEdge);
@@ -151,62 +165,21 @@ public class NavService extends AccessibilityService {
     }
 
     private void resetAutoHideTimer() {
-        if (bar == null) return;
+        List<View> windows = barWindows();
+        if (windows.isEmpty()) return;
         handler.removeCallbacks(hideBar);
-        if (bar.getVisibility() != View.VISIBLE) {
-            bar.setVisibility(View.VISIBLE);
-            Motion.enter(bar, 0f, 0.97f, 0L, 180L);
-        } else {
-            bar.animate().cancel();
-            bar.setAlpha(1f); bar.setScaleX(1f); bar.setScaleY(1f);
+        boolean hidden = false;
+        for (View window : windows) if (window.getVisibility() != View.VISIBLE) hidden = true;
+        for (View window : windows) {
+            if (hidden) {
+                window.setVisibility(View.VISIBLE);
+                Motion.enter(window, 0f, 0.97f, 0L, 180L);
+            } else {
+                window.animate().cancel();
+                window.setAlpha(1f); window.setScaleX(1f); window.setScaleY(1f);
+            }
         }
         handler.postDelayed(hideBar, AUTO_HIDE_MS);
-    }
-
-    private boolean handleBarTouch(View target, MotionEvent event) {
-        if (barParams == null || bar == null) return false;
-        switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                Motion.pressDown(target);
-                touchStartX = event.getRawX();
-                touchStartY = event.getRawY();
-                positionStartX = barParams.x;
-                positionStartY = barParams.y;
-                dragging = false;
-                handler.removeCallbacks(hideBar);
-                return true;
-            case MotionEvent.ACTION_MOVE:
-                float dx = event.getRawX() - touchStartX;
-                float dy = event.getRawY() - touchStartY;
-                if (!dragging && Math.hypot(dx, dy) > touchSlop) dragging = true;
-                if (dragging) {
-                    barParams.x = clamp(positionStartX + Math.round(dx), 0, screenWidth - bar.getWidth());
-                    barParams.y = clamp(positionStartY + Math.round(dy), 0, screenHeight - bar.getHeight());
-                    try { wm.updateViewLayout(bar, barParams); } catch (RuntimeException ignored) { }
-                }
-                return true;
-            case MotionEvent.ACTION_UP:
-                Motion.pressUp(target);
-                if (dragging) saveBarPosition();
-                else target.performClick();
-                resetAutoHideTimer();
-                return true;
-            case MotionEvent.ACTION_CANCEL:
-                Motion.pressUp(target);
-                resetAutoHideTimer();
-                return true;
-            default:
-                return true;
-        }
-    }
-
-    private int clamp(int value, int min, int max) {
-        return Math.max(min, Math.min(value, Math.max(min, max)));
-    }
-
-    private void saveBarPosition() {
-        getSharedPreferences("nova-navigation", MODE_PRIVATE).edit()
-                .putInt("x", barParams.x).putInt("y", barParams.y).apply();
     }
 
     @Override
@@ -220,7 +193,7 @@ public class NavService extends AccessibilityService {
         touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
         navigationPrefs = getSharedPreferences("nova-navigation", MODE_PRIVATE);
         navigationPrefs.registerOnSharedPreferenceChangeListener(navigationStyleListener);
-        if (bar == null && gestureBottomZone == null) rebuildNavigationUi();
+        if (!hasBar() && gestureBottomZone == null) rebuildNavigationUi();
         NavGuardService.start(this);
         handler.removeCallbacks(navWatchdog);
         handler.postDelayed(navWatchdog, 5000L);
@@ -268,33 +241,95 @@ public class NavService extends AccessibilityService {
     }
 
     private void createButtonNavigation() {
-        LinearLayout pill = new LinearLayout(this);
-        pill.setOrientation(LinearLayout.HORIZONTAL);
-        pill.setGravity(Gravity.CENTER);
-        pill.setPadding(dp(6), dp(4), dp(6), dp(4));
-        pill.setBackground(glassBackground());
-        pill.setElevation(dp(14));
+        // Docked four-button bar: one non-touchable glass backing plus four separate tiny
+        // button windows pinned to the bottom edge. Only the button windows can receive
+        // touches, so taps beside the bar (and in its padding/gaps) fall through to the
+        // app underneath instead of being swallowed by the overlay.
+        barGeneration++;
+        int buttonW = dp(52);
+        int buttonH = dp(48);
+        int padX = dp(6);
+        int padY = dp(4);
+        int bottomMargin = dp(6);
+        int totalW = padX * 2 + buttonW * 4;
+        int totalH = padY * 2 + buttonH;
 
-        add(pill, R.drawable.ic_nav_back, "Back", () -> performGlobalAction(GLOBAL_ACTION_BACK), true);
-        add(pill, R.drawable.ic_nav_home, "Home", () -> performGlobalAction(GLOBAL_ACTION_HOME), true);
-        add(pill, R.drawable.ic_nav_recents, "Recent apps", this::toggleRecents, true);
-        add(pill, R.drawable.ic_nav_controls, "Notifications and quick settings", () -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS), true);
-
-        WindowManager.LayoutParams lp = overlayParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT);
-        int savedX = navigationPrefs.getInt("x", (screenWidth - dp(220)) / 2);
-        int savedY = navigationPrefs.getInt("y", screenHeight - dp(78));
-        lp.x = clamp(savedX, 0, screenWidth - dp(220));
-        lp.y = clamp(savedY, 0, screenHeight - dp(56));
-        barParams = lp;
+        View backing = new View(this);
+        backing.setBackground(glassBackground());
+        backing.setElevation(dp(14));
+        WindowManager.LayoutParams bgParams = overlayParams(totalW, totalH);
+        bgParams.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        bgParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        bgParams.y = bottomMargin;
         try {
-            wm.addView(pill, lp);
-            bar = pill;
-            requestImmersive(pill);
-            scheduleImmersiveReapply();
-            resetAutoHideTimer();
+            wm.addView(backing, bgParams);
+            barBackground = backing;
+            requestImmersive(backing);
         } catch (RuntimeException ignored) {
-            bar = null;
+            barBackground = null;
         }
+
+        int startX = Math.max(padX, (screenWidth - totalW) / 2 + padX);
+        int buttonY = bottomMargin + padY;
+        boolean ok = true;
+        ok &= addDockedButton(startX + buttonW * 0, buttonY, buttonW, buttonH,
+                R.drawable.ic_nav_back, "Back", () -> performGlobalAction(GLOBAL_ACTION_BACK));
+        ok &= addDockedButton(startX + buttonW * 1, buttonY, buttonW, buttonH,
+                R.drawable.ic_nav_home, "Home", () -> performGlobalAction(GLOBAL_ACTION_HOME));
+        ok &= addDockedButton(startX + buttonW * 2, buttonY, buttonW, buttonH,
+                R.drawable.ic_nav_recents, "Recent apps", this::toggleRecents);
+        ok &= addDockedButton(startX + buttonW * 3, buttonY, buttonW, buttonH,
+                R.drawable.ic_nav_controls, "Notifications and quick settings",
+                () -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS));
+        if (!ok) {
+            // Never leave a half-built bar behind; the watchdog will retry cleanly.
+            removeBarButtons();
+            barGeneration++;
+            return;
+        }
+        scheduleImmersiveReapply();
+        resetAutoHideTimer();
+    }
+
+    /** Adds one bottom-docked navigation button in its own small touchable window. */
+    private boolean addDockedButton(int x, int y, int width, int height,
+                                    int iconRes, String description, Runnable action) {
+        ImageView button = new ImageView(this);
+        button.setImageResource(iconRes);
+        button.setColorFilter(0xFFEAF7FF);
+        button.setContentDescription(description);
+        button.setPadding(dp(12), dp(12), dp(12), dp(12));
+        button.setClickable(true);
+        Motion.applyPress(button);
+        button.setOnClickListener(v -> {
+            resetAutoHideTimer();
+            action.run();
+        });
+        WindowManager.LayoutParams lp = overlayParams(width, height);
+        lp.gravity = Gravity.BOTTOM | Gravity.LEFT;
+        lp.x = x;
+        lp.y = y;
+        try {
+            wm.addView(button, lp);
+            barButtons.add(button);
+            requestImmersive(button);
+            return true;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private void removeBarButtons() {
+        if (wm != null) {
+            if (barBackground != null) {
+                try { wm.removeView(barBackground); } catch (RuntimeException ignored) { }
+            }
+            for (View button : barButtons) {
+                try { wm.removeView(button); } catch (RuntimeException ignored) { }
+            }
+        }
+        barBackground = null;
+        barButtons.clear();
     }
 
     private void createGestureNavigation() {
@@ -410,7 +445,7 @@ public class NavService extends AccessibilityService {
         handler.postDelayed(hideGestureHint, AUTO_HIDE_MS);
     }
 
-    private void add(LinearLayout pill, int iconRes, String description, Runnable action, boolean draggableBar) {
+    private void add(LinearLayout pill, int iconRes, String description, Runnable action) {
         ImageView b = new ImageView(this);
         b.setImageResource(iconRes);
         b.setColorFilter(0xFFEAF7FF);
@@ -422,7 +457,6 @@ public class NavService extends AccessibilityService {
         });
         b.setOnTouchListener((v, ev) -> {
             int a = ev.getActionMasked();
-            if (draggableBar) return handleBarTouch(v, ev);
             if (a == MotionEvent.ACTION_DOWN) Motion.pressDown(v);
             else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) Motion.pressUp(v);
             if (a == MotionEvent.ACTION_UP) resetAutoHideTimer();
@@ -502,16 +536,16 @@ public class NavService extends AccessibilityService {
         panelNav.setPadding(dp(6), dp(4), dp(6), dp(4));
         panelNav.setBackground(glassBackground());
         panelNav.setElevation(dp(14));
-        add(panelNav, R.drawable.ic_nav_back, "Close Recents", this::removeRecents, false);
+        add(panelNav, R.drawable.ic_nav_back, "Close Recents", this::removeRecents);
         add(panelNav, R.drawable.ic_nav_home, "Home", () -> {
             removeRecents();
             performGlobalAction(GLOBAL_ACTION_HOME);
-        }, false);
-        add(panelNav, R.drawable.ic_nav_recents, "Close Recents", this::removeRecents, false);
+        });
+        add(panelNav, R.drawable.ic_nav_recents, "Close Recents", this::removeRecents);
         add(panelNav, R.drawable.ic_nav_controls, "Notifications and quick settings", () -> {
             removeRecents();
             performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
-        }, false);
+        });
         FrameLayout.LayoutParams panelNavParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
@@ -665,13 +699,10 @@ public class NavService extends AccessibilityService {
     private void removeBar() {
         handler.removeCallbacks(hideBar);
         handler.removeCallbacks(hideGestureHint);
+        barGeneration++;
         removeRecents();
         removeGestureWindows();
-        if (wm != null && bar != null) {
-            try { wm.removeView(bar); } catch (RuntimeException ignored) { }
-        }
-        bar = null;
-        barParams = null;
+        removeBarButtons();
     }
 
     private void removeGestureWindows() {
