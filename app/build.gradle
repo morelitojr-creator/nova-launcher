@@ -2,6 +2,8 @@ plugins {
     id 'com.android.application'
 }
 
+def runNumber = Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
+
 android {
     namespace 'com.novaos.launcher'
     compileSdk 34
@@ -11,7 +13,7 @@ android {
         minSdk 26
         targetSdk 30      // matches the target phone (Android 11); package-visibility rules are handled by <queries>
         // Each cloud build gets a higher number, so a new APK always counts as an update.
-        versionCode (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+        versionCode runNumber
         versionName '0.3.0'
     }
 
