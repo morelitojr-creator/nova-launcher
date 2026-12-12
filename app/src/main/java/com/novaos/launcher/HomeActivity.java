@@ -109,6 +109,7 @@ public class HomeActivity extends Activity {
     private FrameLayout appDrawer;
     private FrameLayout appDrawerCard;
     private boolean receiversRegistered;
+    private static boolean bootAnimationShown;
     private int batteryPercent = -1;
     private boolean charging;
     private int islandCycle;
@@ -259,9 +260,81 @@ public class HomeActivity extends Activity {
         Motion.enter(dynamicIsland, dp(-6), 0.97f, 20L, 320L);
         Motion.enter(clockBox, dp(18), 0.985f, 75L, 340L);
         Motion.enter(dock, dp(12), 0.985f, 150L, 320L);
+        if (!bootAnimationShown) {
+            bootAnimationShown = true;
+            showBootAnimation(frame);
+        }
         hideSystemBars();
         scheduleImmersiveRetry();
         findTorch();
+    }
+
+    /** Short cold-start splash: sparkle pop, wordmark and a progress sweep, then fade into home. */
+    private void showBootAnimation(FrameLayout host) {
+        FrameLayout splash = new FrameLayout(this);
+        splash.setBackgroundResource(R.drawable.nova_wallpaper);
+        splash.setClickable(true);
+
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setGravity(Gravity.CENTER_HORIZONTAL);
+
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.ic_sparkle);
+        logo.setColorFilter(0xFF9BC2FF);
+        logo.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        logo.setContentDescription("NOVA Launcher");
+        column.addView(logo, new LinearLayout.LayoutParams(dp(72), dp(72)));
+
+        TextView wordmark = new TextView(this);
+        wordmark.setText("NOVA");
+        wordmark.setTextColor(TEXT);
+        wordmark.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30);
+        wordmark.setTypeface(Typeface.DEFAULT_BOLD);
+        wordmark.setLetterSpacing(0.32f);
+        wordmark.setGravity(Gravity.CENTER);
+        wordmark.setPadding(0, dp(10), 0, 0);
+        column.addView(wordmark);
+
+        TextView sub = new TextView(this);
+        sub.setText("LAUNCHER");
+        sub.setTextColor(DIM);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        sub.setLetterSpacing(0.45f);
+        sub.setGravity(Gravity.CENTER);
+        sub.setPadding(0, dp(2), 0, 0);
+        column.addView(sub);
+
+        FrameLayout track = new FrameLayout(this);
+        track.setBackground(NovaTheme.pill(this, 2, 0x30FFFFFF, 0x00000000));
+        View fill = new View(this);
+        fill.setBackground(NovaTheme.pill(this, 2, 0xFF7AA2FF, 0x00000000));
+        fill.setPivotX(0f);
+        fill.setScaleX(0f);
+        track.addView(fill, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        LinearLayout.LayoutParams trackParams = new LinearLayout.LayoutParams(dp(150), dp(3));
+        trackParams.topMargin = dp(26);
+        column.addView(track, trackParams);
+
+        splash.addView(column, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+        host.addView(splash, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        Runnable finish = () -> Motion.exit(splash, 0f, 0.96f, 380L, () -> host.removeView(splash));
+        splash.setOnClickListener(v -> {
+            main.removeCallbacks(finish);
+            finish.run();
+        });
+        Motion.pop(logo, 0.55f, 0L, 520L);
+        Motion.enter(wordmark, dp(10), 0.96f, 140L, 360L);
+        Motion.enter(sub, dp(8), 0.97f, 220L, 340L);
+        fill.animate().scaleX(1f)
+                .setStartDelay(300L).setDuration(950L)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f))
+                .start();
+        main.postDelayed(finish, 1550L);
     }
 
     /** Hides Android's status and navigation bars while NOVA is the home screen. Edge swipes can reveal them temporarily. */
@@ -861,11 +934,17 @@ public class HomeActivity extends Activity {
     private void showAppActions(AppEntry e) {
         AlertDialog actionDialog = new AlertDialog.Builder(this)
                 .setTitle(e.label)
-                .setItems(new CharSequence[]{"Open normally", "Try floating · small", "Try floating · medium", "Try floating · large", "App info"}, (dialog, which) -> {
+                .setItems(new CharSequence[]{"Open normally", "Convert to NOVA window", "Try floating · small", "Try floating · medium", "Try floating · large", "App info"}, (dialog, which) -> {
                     if (which == 0) launch(e);
-                    else if (which == 1) launchFloating(e, 0.68f, 0.50f, "small");
-                    else if (which == 2) launchFloating(e, 0.82f, 0.62f, "medium");
-                    else if (which == 3) launchFloating(e, 0.94f, 0.76f, "large");
+                    else if (which == 1) {
+                        closeAppDrawer();
+                        novaWorkspace.showWorkspace();
+                        novaWorkspace.openAppWindow(e.pkg, e.label, e.icon,
+                                () -> launchFloating(e), () -> launch(e));
+                    }
+                    else if (which == 2) launchFloating(e, 0.68f, 0.50f, "small");
+                    else if (which == 3) launchFloating(e, 0.82f, 0.62f, "medium");
+                    else if (which == 4) launchFloating(e, 0.94f, 0.76f, "large");
                     else openAppInfo(e);
                 })
                 .create();

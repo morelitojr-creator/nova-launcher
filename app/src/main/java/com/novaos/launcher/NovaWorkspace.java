@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -350,6 +351,132 @@ final class NovaWorkspace extends FrameLayout {
         Motion.enter(win, px(10), 0.94f, 0L, 250L);
     }
 
+    /**
+     * Converts an installed app into a movable, resizable NOVA window. Android does not let
+     * one app embed another app's surface, so the window hosts the app's identity and launch
+     * actions; "Open floating" then requests a true Android freeform task for its content.
+     */
+    void openAppWindow(String pkg, String label, Drawable icon, Runnable openFloating, Runnable openNormal) {
+        String id = "app:" + pkg;
+        restore(id);
+        if (windows.containsKey(id)) return;
+
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        int width = Math.min(px(360), Math.max(px(280), dm.widthPixels - px(28)));
+        int height = Math.min(px(420), Math.max(px(260), dm.heightPixels - px(190)));
+        int offset = (windows.size() % 4) * px(28);
+        FrameLayout win = new FrameLayout(context);
+        win.setBackground(glass(18));
+        win.setElevation(px(++z));
+
+        LinearLayout column = new LinearLayout(context);
+        column.setOrientation(LinearLayout.VERTICAL);
+        win.addView(column, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout titlebar = new LinearLayout(context);
+        titlebar.setGravity(Gravity.CENTER_VERTICAL);
+        titlebar.setPadding(px(12), 0, px(4), 0);
+        GradientDrawable titleBg = new GradientDrawable();
+        titleBg.setColor(0x1AFFFFFF);
+        titleBg.setCornerRadii(new float[]{px(18), px(18), px(18), px(18), 0, 0, 0, 0});
+        titlebar.setBackground(titleBg);
+        ImageView titleIcon = new ImageView(context);
+        titleIcon.setImageDrawable(icon);
+        titlebar.addView(titleIcon, new LinearLayout.LayoutParams(px(22), px(22)));
+        TextView titleView = text(label, 14, TEXT);
+        titleView.setTypeface(Typeface.DEFAULT_BOLD);
+        titleView.setPadding(px(10), 0, 0, 0);
+        titleView.setGravity(Gravity.CENTER_VERTICAL);
+        titleView.setSingleLine(true);
+        titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        titlebar.addView(titleView, new LinearLayout.LayoutParams(0, px(46), 1f));
+        ImageView minimize = iconButton(R.drawable.ic_win_min, "Minimize " + label, 40, 11);
+        ImageView maximize = iconButton(R.drawable.ic_win_max, "Maximize " + label, 40, 12);
+        ImageView close = iconButton(R.drawable.ic_win_close, "Close " + label, 40, 11);
+        titlebar.addView(minimize, new LinearLayout.LayoutParams(px(40), px(44)));
+        titlebar.addView(maximize, new LinearLayout.LayoutParams(px(40), px(44)));
+        titlebar.addView(close, new LinearLayout.LayoutParams(px(40), px(44)));
+        column.addView(titlebar);
+
+        LinearLayout body = new LinearLayout(context);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setGravity(Gravity.CENTER_HORIZONTAL);
+        body.setPadding(px(16), px(18), px(16), px(44));
+        ImageView bigIcon = new ImageView(context);
+        bigIcon.setImageDrawable(icon);
+        bigIcon.setContentDescription(label);
+        body.addView(bigIcon, new LinearLayout.LayoutParams(px(64), px(64)));
+        TextView name = text(label, 17, TEXT);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        name.setGravity(Gravity.CENTER);
+        name.setPadding(0, px(10), 0, 0);
+        body.addView(name);
+        TextView pkgView = text(pkg, 11, DIM);
+        pkgView.setGravity(Gravity.CENTER);
+        pkgView.setPadding(0, px(3), 0, 0);
+        body.addView(pkgView);
+
+        LinearLayout buttons = new LinearLayout(context);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams buttonsLp = new LinearLayout.LayoutParams(-1, px(44));
+        buttonsLp.topMargin = px(20);
+        TextView openFloating = text("Open floating", 13, NovaTheme.BG);
+        openFloating.setTypeface(Typeface.DEFAULT_BOLD);
+        openFloating.setGravity(Gravity.CENTER);
+        openFloating.setBackground(shape(0xFF7AA2FF, 12, 0));
+        Motion.applyPress(openFloating);
+        openFloating.setOnClickListener(v -> openFloating.run());
+        LinearLayout.LayoutParams floatLp = new LinearLayout.LayoutParams(0, -1, 1f);
+        floatLp.rightMargin = px(4);
+        buttons.addView(openFloating, floatLp);
+        TextView openNormal = text("Open normally", 13, TEXT);
+        openNormal.setGravity(Gravity.CENTER);
+        openNormal.setBackground(shape(CELL, 12, 0));
+        Motion.applyPress(openNormal);
+        openNormal.setOnClickListener(v -> openNormal.run());
+        LinearLayout.LayoutParams normalLp = new LinearLayout.LayoutParams(0, -1, 1f);
+        normalLp.leftMargin = px(4);
+        buttons.addView(openNormal, normalLp);
+        body.addView(buttons, buttonsLp);
+
+        TextView hint = text("Drag the title to move · lower-right grip resizes · expand fills the screen", 11, DIM);
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(0, px(12), 0, 0);
+        body.addView(hint);
+        column.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        ImageView grip = iconButton(R.drawable.ic_win_grip, "Resize " + label, 34, 7);
+        win.addView(grip, new FrameLayout.LayoutParams(px(34), px(34), Gravity.RIGHT | Gravity.BOTTOM));
+
+        int maxWidth = Math.max(px(260), dm.widthPixels - px(20));
+        width = Math.min(width, maxWidth);
+        int x = px(10) + offset;
+        int y = px(12) + offset;
+        final Window record = new Window(id, win, x, y, width, height);
+        windows.put(id, record);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(width, height, Gravity.TOP | Gravity.LEFT);
+        lp.leftMargin = x; lp.topMargin = y;
+        desktop.addView(win, lp);
+        titleView.setOnTouchListener((v, event) -> drag(record, event));
+        titleIcon.setOnTouchListener((v, event) -> drag(record, event));
+        maximize.setOnClickListener(v -> maximize(record));
+        minimize.setOnClickListener(v -> {
+            cancelBoundsAnimation(record);
+            Motion.exit(win, px(8), 0.96f, ANIM_MS, () -> {
+                win.setVisibility(GONE); win.setAlpha(1f); win.setTranslationY(0f); win.setScaleX(1f); win.setScaleY(1f);
+            });
+        });
+        close.setOnClickListener(v -> {
+            cancelBoundsAnimation(record);
+            Motion.exit(win, px(8), 0.94f, ANIM_MS, () -> { desktop.removeView(win); windows.remove(id); });
+        });
+        win.setOnClickListener(v -> focus(record));
+        grip.setOnTouchListener((v, event) -> resize(record, event));
+        focus(record);
+        Motion.pop(win, 0.94f, 0L, 250L);
+    }
+
     private boolean drag(Window record, MotionEvent e) {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
@@ -518,7 +645,7 @@ final class NovaWorkspace extends FrameLayout {
                 page.addView(note);
             } else {
                 TextView title = text("NOVA mini apps", 18, TEXT); title.setTypeface(Typeface.DEFAULT_BOLD); page.addView(title);
-                TextView note = text("Move windows by dragging the title. Resize from the lower corner. These tools run inside NOVA. Installed Android apps open separately; floating launch depends on Vivo freeform support.", 14, DIM);
+                TextView note = text("Move windows by dragging the title. Resize from the lower corner. These tools run inside NOVA. Long-press any app in the drawer and choose \u201cConvert to NOVA window\u201d to get a movable NOVA window for it; its Open floating button then requests a true Android freeform task.", 14, DIM);
                 note.setPadding(0, px(10), 0, 0); page.addView(note);
             }
             ScrollView scroll = new ScrollView(context); scroll.addView(page); body.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
