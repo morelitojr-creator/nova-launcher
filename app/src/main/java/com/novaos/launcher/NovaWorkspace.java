@@ -148,7 +148,7 @@ final class NovaWorkspace extends FrameLayout {
         TextView button = text(label, 13, TEXT);
         button.setGravity(Gravity.CENTER);
         button.setPadding(px(12), 0, px(12), 0);
-        button.setBackground(shape(SURFACE2, 12, 0x332FFFFFF));
+        button.setBackground(shape(SURFACE2, 12, 0x33FFFFFF));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, px(42));
         lp.leftMargin = px(3); lp.rightMargin = px(3);
         dock.addView(button, lp);
@@ -202,7 +202,7 @@ final class NovaWorkspace extends FrameLayout {
         int height = Math.min(px(420), Math.max(px(260), getResources().getDisplayMetrics().heightPixels - px(190)));
         int offset = windows.size() * px(28);
         FrameLayout win = new FrameLayout(context);
-        win.setBackground(shape(SURFACE, 14, 0x332FFFFFF));
+        win.setBackground(shape(SURFACE, 14, 0x33FFFFFF));
         win.setElevation(px(++z));
 
         LinearLayout column = new LinearLayout(context);
@@ -219,6 +219,9 @@ final class NovaWorkspace extends FrameLayout {
         TextView minimize = text("−", 22, DIM);
         minimize.setGravity(Gravity.CENTER);
         titlebar.addView(minimize, new LinearLayout.LayoutParams(px(36), px(42)));
+        TextView maximize = text("□", 18, DIM);
+        maximize.setGravity(Gravity.CENTER);
+        titlebar.addView(maximize, new LinearLayout.LayoutParams(px(38), px(42)));
         TextView close = text("×", 24, TEXT);
         close.setGravity(Gravity.CENTER);
         titlebar.addView(close, new LinearLayout.LayoutParams(px(38), px(42)));
@@ -241,6 +244,7 @@ final class NovaWorkspace extends FrameLayout {
         lp.leftMargin=x; lp.topMargin=y;
         desktop.addView(win,lp);
         titleView.setOnTouchListener((v,event)->drag(record,event));
+        maximize.setOnClickListener(v->maximize(record));
         minimize.setOnClickListener(v->win.setVisibility(GONE));
         close.setOnClickListener(v->{desktop.removeView(win);windows.remove(id);});
         win.setOnClickListener(v->{win.bringToFront();win.setElevation(px(++z));});
