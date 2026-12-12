@@ -11,6 +11,8 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
@@ -52,6 +54,18 @@ public class NavService extends AccessibilityService {
                 | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
     }
 
+    private void requestImmersive(View view) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            WindowInsetsController controller = view.getWindowInsetsController();
+            if (controller != null) {
+                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                return;
+            }
+        }
+        view.setSystemUiVisibility(immersiveFlags());
+    }
+
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
@@ -87,6 +101,7 @@ public class NavService extends AccessibilityService {
         try {
             wm.addView(pill, lp);
             bar = pill;
+            requestImmersive(pill);
         } catch (RuntimeException ignored) {
             bar = null;
         }
@@ -207,6 +222,7 @@ public class NavService extends AccessibilityService {
         try {
             wm.addView(overlay, lp);
             recentsOverlay = overlay;
+            requestImmersive(overlay);
             refreshRecentList();
         } catch (RuntimeException ex) {
             recentsOverlay = null;
