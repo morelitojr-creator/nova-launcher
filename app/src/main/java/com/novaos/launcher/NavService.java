@@ -118,7 +118,7 @@ public class NavService extends AccessibilityService {
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(20), dp(32), dp(20), dp(24));
+        content.setPadding(dp(20), dp(32), dp(20), dp(92));
         content.setOnClickListener(v -> { }); // keep taps inside the panel from dismissing it
 
         LinearLayout header = new LinearLayout(this);
@@ -163,15 +163,38 @@ public class NavService extends AccessibilityService {
         ScrollView scroll = new ScrollView(this);
         recentList = new LinearLayout(this);
         recentList.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams listParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        listParams.topMargin = dp(20);
         scroll.addView(recentList);
         content.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         overlay.addView(content, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout panelNav = new LinearLayout(this);
+        panelNav.setOrientation(LinearLayout.HORIZONTAL);
+        panelNav.setGravity(Gravity.CENTER);
+        panelNav.setPadding(dp(6), dp(4), dp(6), dp(4));
+        GradientDrawable panelNavBg = new GradientDrawable();
+        panelNavBg.setColor(0xEE141821);
+        panelNavBg.setCornerRadius(dp(24));
+        panelNavBg.setStroke(dp(1), 0x33FFFFFF);
+        panelNav.setBackground(panelNavBg);
+        add(panelNav, R.drawable.ic_nav_back, "Close Recents", this::removeRecents);
+        add(panelNav, R.drawable.ic_nav_home, "Home", () -> {
+            removeRecents();
+            performGlobalAction(GLOBAL_ACTION_HOME);
+        });
+        add(panelNav, R.drawable.ic_nav_recents, "Close Recents", this::removeRecents);
+        add(panelNav, R.drawable.ic_nav_controls, "Notifications and quick settings", () -> {
+            removeRecents();
+            performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
+        });
+        FrameLayout.LayoutParams panelNavParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        panelNavParams.bottomMargin = dp(14);
+        overlay.addView(panelNav, panelNavParams);
+
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
