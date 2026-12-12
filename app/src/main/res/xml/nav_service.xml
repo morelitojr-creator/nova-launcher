@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Minimal accessibility service: it only draws the navigation bar and presses Back/Home/Recents/Notifications.
-     It does not listen to any events and cannot read the screen. -->
+<!-- Minimal accessibility service: it draws NOVA navigation and presses its buttons.
+     It does not listen to accessibility events or read window contents. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:canRetrieveWindowContent="false"
