@@ -38,11 +38,11 @@ import java.util.List;
  */
 public class NavService extends AccessibilityService {
 
-    private static final int BG = 0xFF0B0D12;
-    private static final int SURFACE = 0xFF1A1F2B;
-    private static final int TEXT = 0xFFE8EBF2;
-    private static final int DIM = 0xFF98A2B6;
-    private static final int ACCENT = 0xFF7AA2FF;
+    private static final int BG = NovaTheme.BG;
+    private static final int SURFACE = NovaTheme.SURFACE;
+    private static final int TEXT = NovaTheme.TEXT;
+    private static final int DIM = NovaTheme.DIM;
+    private static final int ACCENT = NovaTheme.ACCENT;
 
     private WindowManager wm;
     private View bar;
@@ -108,12 +108,7 @@ public class NavService extends AccessibilityService {
     }
 
     private GradientDrawable glassBackground() {
-        GradientDrawable bg = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xD82D3B50, 0xB8101520});
-        bg.setCornerRadius(dp(26));
-        bg.setStroke(dp(1), 0x99D7F2FF);
-        return bg;
+        return NovaTheme.glassStrong(this, 28);
     }
 
     private final Runnable reapplyImmersive = () -> {
@@ -545,13 +540,8 @@ public class NavService extends AccessibilityService {
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setPadding(dp(12), dp(10), dp(8), dp(10));
-                GradientDrawable card = new GradientDrawable();
-                card.setColors(new int[]{0x382B3B52, 0x22171E2B});
-                card.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
-                card.setCornerRadius(dp(20));
-                card.setStroke(dp(1), 0x447AA2FF);
-                row.setBackground(card);
-                row.setElevation(dp(3));
+                row.setBackground(NovaTheme.glass(this, 20));
+                row.setElevation(dp(4));
                 row.setMinimumHeight(dp(76));
                 row.setContentDescription("Open " + appLabel);
 

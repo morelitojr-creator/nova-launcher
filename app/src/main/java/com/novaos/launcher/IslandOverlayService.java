@@ -161,13 +161,8 @@ public final class IslandOverlayService extends Service {
         island.setOrientation(LinearLayout.HORIZONTAL);
         island.setGravity(Gravity.CENTER_VERTICAL);
         island.setPadding(dp(16), dp(9), dp(18), dp(9));
-        GradientDrawable pill = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xF22D3543, 0xF20C1018});
-        pill.setCornerRadius(dp(28));
-        pill.setStroke(dp(1), 0x887AA2FF);
-        island.setBackground(pill);
-        island.setElevation(dp(16));
+        island.setBackground(NovaTheme.glassStrong(this, 30));
+        NovaTheme.elevate(island, this, 22);
         island.setClickable(true);
         island.setContentDescription("NOVA Dynamic Island. Tap to cycle live information; long press to open its app.");
 

@@ -30,13 +30,13 @@ import java.util.Map;
 
 /** A NOVA-styled in-launcher workspace for NOVA mini apps (not Android app surfaces). */
 final class NovaWorkspace extends FrameLayout {
-    private static final int TEXT = 0xFFE8EBF2;
-    private static final int DIM = 0xFF98A2B6;
-    private static final int ACCENT = 0xFF7AA2FF;
+    private static final int TEXT = NovaTheme.TEXT;
+    private static final int DIM = NovaTheme.DIM;
+    private static final int ACCENT = NovaTheme.ACCENT;
     private static final int GLASS_TOP = 0xF2263246;
     private static final int GLASS_BOTTOM = 0xF2111722;
     private static final int GLASS_EDGE = 0x55D7F2FF;
-    private static final int CELL = 0x26FFFFFF;
+    private static final int CELL = 0x16FFFFFF;
     private static final long ANIM_MS = 220L;
 
     private final Context context;
@@ -76,7 +76,7 @@ final class NovaWorkspace extends FrameLayout {
         LinearLayout top = new LinearLayout(context);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(px(16), px(4), px(8), px(4));
-        top.setBackgroundColor(0xCC141821);
+        top.setBackground(NovaTheme.pill(context, 0, 0xCC10151F, 0x33D7F2FF));
         TextView brand = text("NOVA tools", 14, ACCENT);
         brand.setTypeface(Typeface.DEFAULT_BOLD);
         brand.setLetterSpacing(0.06f);
@@ -105,7 +105,7 @@ final class NovaWorkspace extends FrameLayout {
         HorizontalScrollView scroller = new HorizontalScrollView(context);
         scroller.setHorizontalScrollBarEnabled(false);
         scroller.setFillViewport(true);
-        scroller.setBackgroundColor(0xCC141821);
+        scroller.setBackgroundColor(0xCC0B1019);
         LinearLayout dock = new LinearLayout(context);
         dock.setGravity(Gravity.CENTER);
         dock.setPadding(px(8), px(4), px(8), px(4));
@@ -137,11 +137,7 @@ final class NovaWorkspace extends FrameLayout {
     }
 
     private GradientDrawable glass(int radius) {
-        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{GLASS_TOP, GLASS_BOTTOM});
-        d.setCornerRadius(px(radius));
-        d.setStroke(px(1), GLASS_EDGE);
-        return d;
+        return NovaTheme.glassStrong(context, radius);
     }
 
     /** A square icon button with a gentle press fade. */
@@ -299,7 +295,7 @@ final class NovaWorkspace extends FrameLayout {
         titlebar.setGravity(Gravity.CENTER_VERTICAL);
         titlebar.setPadding(px(12), 0, px(4), 0);
         GradientDrawable titleBg = new GradientDrawable();
-        titleBg.setColor(0x26FFFFFF);
+        titleBg.setColor(0x1AFFFFFF);
         titleBg.setCornerRadii(new float[]{px(18), px(18), px(18), px(18), 0, 0, 0, 0});
         titlebar.setBackground(titleBg);
         ImageView titleIcon = new ImageView(context);

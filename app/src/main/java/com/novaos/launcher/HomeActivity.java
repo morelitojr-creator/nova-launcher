@@ -74,11 +74,11 @@ public class HomeActivity extends Activity {
     private static final int WINDOWING_MODE_SPLIT_PRIMARY = 3;
     private static final int WINDOWING_MODE_SPLIT_SECONDARY = 4;
 
-    private static final int BG = 0xFF0B0D12;
-    private static final int SURFACE = 0xFF1A1F2B;
-    private static final int TEXT = 0xFFE8EBF2;
-    private static final int DIM = 0xFF98A2B6;
-    private static final int ACCENT = 0xFF7AA2FF;
+    private static final int BG = NovaTheme.BG;
+    private static final int SURFACE = NovaTheme.SURFACE;
+    private static final int TEXT = NovaTheme.TEXT;
+    private static final int DIM = NovaTheme.DIM;
+    private static final int ACCENT = NovaTheme.ACCENT;
 
     private static class AppEntry {
         String label;
@@ -190,11 +190,8 @@ public class HomeActivity extends Activity {
         dock.setOrientation(LinearLayout.HORIZONTAL);
         dock.setGravity(Gravity.CENTER);
         dock.setPadding(dp(10), dp(8), dp(10), dp(8));
-        GradientDrawable dockBg = new GradientDrawable();
-        dockBg.setColor(0xCC141821);
-        dockBg.setCornerRadius(dp(28));
-        dockBg.setStroke(dp(1), 0x55D7F2FF);
-        dock.setBackground(dockBg);
+        dock.setBackground(NovaTheme.glassStrong(this, 30));
+        NovaTheme.elevate(dock, this, 16);
         addDockIcon(dock, R.drawable.ic_launcher_grid, "Apps", this::openAppDrawer);
         addDockIcon(dock, R.drawable.ic_tools, "NOVA tools", () -> novaWorkspace.showWorkspace());
         addDockIcon(dock, R.drawable.ic_nav_controls, "Controls", this::openPanel);
@@ -211,11 +208,8 @@ public class HomeActivity extends Activity {
         search.setInputType(InputType.TYPE_CLASS_TEXT);
         search.setImeOptions(EditorInfo.IME_ACTION_GO);
         search.setPadding(dp(16), dp(12), dp(16), dp(12));
-        GradientDrawable box = new GradientDrawable();
-        box.setColor(0x26FFFFFF);
-        box.setCornerRadius(dp(16));
-        box.setStroke(dp(1), 0x33D7F2FF);
-        search.setBackground(box);
+        search.setBackground(NovaTheme.glass(this, 18));
+        NovaTheme.elevate(search, this, 6);
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
@@ -711,10 +705,8 @@ public class HomeActivity extends Activity {
         icon.setContentDescription(description);
         icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         icon.setPadding(dp(13), dp(13), dp(13), dp(13));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0x33FFFFFF);
-        bg.setCornerRadius(dp(18));
-        icon.setBackground(bg);
+        icon.setBackground(NovaTheme.pill(this, 18, 0x2EFFFFFF, 0x33D7F2FF));
+        NovaTheme.elevate(icon, this, 5);
         Motion.applyPress(icon);
         icon.setOnClickListener(v -> action.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(54), dp(54));
@@ -726,14 +718,14 @@ public class HomeActivity extends Activity {
     private void buildAppDrawer(FrameLayout host, LinearLayout.LayoutParams searchParams) {
         appDrawer = new FrameLayout(this);
         appDrawer.setVisibility(View.GONE);
-        appDrawer.setBackgroundColor(0x66070A10);
+        appDrawer.setBackgroundColor(0x99040911);
         appDrawer.setOnClickListener(v -> closeAppDrawer());
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(12), dp(10), dp(12), dp(12));
         card.setBackground(makeCardBackground());
-        card.setElevation(dp(18));
+        NovaTheme.elevate(card, this, 24);
         card.setClickable(true);
         card.setOnClickListener(v -> { });
 
@@ -811,12 +803,7 @@ public class HomeActivity extends Activity {
     }
 
     private GradientDrawable makeCardBackground() {
-        GradientDrawable background = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xEE263246, 0xEA111722});
-        background.setCornerRadius(dp(20));
-        background.setStroke(dp(1), 0x88D7F2FF);
-        return background;
+        return NovaTheme.glass(this, 22);
     }
 
     private void openAppDrawer() {
@@ -918,13 +905,8 @@ public class HomeActivity extends Activity {
         dynamicIsland.setOrientation(LinearLayout.HORIZONTAL);
         dynamicIsland.setGravity(Gravity.CENTER_VERTICAL);
         dynamicIsland.setPadding(dp(16), dp(9), dp(18), dp(9));
-        GradientDrawable pill = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xF22D3543, 0xF20C1018});
-        pill.setCornerRadius(dp(28));
-        pill.setStroke(dp(1), 0x887AA2FF);
-        dynamicIsland.setBackground(pill);
-        dynamicIsland.setElevation(dp(16));
+        dynamicIsland.setBackground(NovaTheme.glassStrong(this, 30));
+        NovaTheme.elevate(dynamicIsland, this, 22);
         dynamicIsland.setClickable(true);
         dynamicIsland.setContentDescription("NOVA Dynamic Island. Tap to cycle live information; long press to open its app.");
 
@@ -1332,7 +1314,7 @@ public class HomeActivity extends Activity {
 
     private void buildPanel(FrameLayout frame) {
         panel = new FrameLayout(this);
-        panel.setBackgroundColor(0x80070A10);
+        panel.setBackgroundColor(0x99040911);
         panel.setVisibility(View.GONE);
         panel.setFitsSystemWindows(true);
         panel.setOnClickListener(v -> closePanel());   // tap outside the card closes it
@@ -1341,12 +1323,8 @@ public class HomeActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(12), dp(14), dp(12), dp(6));
         card.setClickable(true);                        // taps inside the card must not close the panel
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColors(new int[]{0xF229384E, 0xF20F1520});
-        bg.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
-        bg.setStroke(dp(1), 0x667AA2FF);
-        bg.setCornerRadius(dp(28));
-        card.setBackground(bg);
+        card.setBackground(NovaTheme.glassStrong(this, 30));
+        NovaTheme.elevate(card, this, 28);
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
@@ -1666,10 +1644,8 @@ public class HomeActivity extends Activity {
                 row.setOrientation(LinearLayout.VERTICAL);
                 row.setGravity(Gravity.CENTER_HORIZONTAL);
                 row.setPadding(dp(2), dp(10), dp(2), dp(10));
-                GradientDrawable cell = new GradientDrawable();
-                cell.setColor(0x14FFFFFF);
-                cell.setCornerRadius(dp(16));
-                row.setBackground(cell);
+                row.setBackground(NovaTheme.pill(HomeActivity.this, 18, 0x16FFFFFF, 0x22D7F2FF));
+                NovaTheme.elevate(row, HomeActivity.this, 3);
                 h = new Holder();
                 h.icon = new ImageView(HomeActivity.this);
                 row.addView(h.icon, new LinearLayout.LayoutParams(dp(48), dp(48)));
