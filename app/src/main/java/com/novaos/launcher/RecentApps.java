@@ -20,7 +20,7 @@ final class RecentApps {
         String raw = prefs.getString(KEY, "");
         ArrayList<String> packages = new ArrayList<>();
         if (raw == null || raw.isEmpty()) return packages;
-        for (String pkg : raw.split("\\n")) {
+        for (String pkg : raw.split("\n")) {
             if (!pkg.isEmpty() && !packages.contains(pkg) && packages.size() < LIMIT) packages.add(pkg);
         }
         return packages;
@@ -48,7 +48,7 @@ final class RecentApps {
         if (packages.size() > LIMIT) packages = new ArrayList<>(packages.subList(0, LIMIT));
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit()
-                .putString(KEY, TextUtils.join("\\n", packages))
+                .putString(KEY, TextUtils.join("\n", packages))
                 .apply();
     }
 }
