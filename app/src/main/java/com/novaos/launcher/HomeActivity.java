@@ -112,6 +112,7 @@ public class HomeActivity extends Activity {
     private GlowWallpaperView glowWallpaper;
     private LinearLayout dynamicIsland;
     private TextView dynamicIslandIcon, dynamicIslandTitle, dynamicIslandDetail;
+    private ImageView dynamicIslandArt;
     private Dialog movieDialog;
 
     // control panel
@@ -326,6 +327,11 @@ public class HomeActivity extends Activity {
                 .getBoolean(IslandOverlayService.KEY_OVERLAY_ON, false)
                 && Settings.canDrawOverlays(this)) {
             IslandOverlayService.start(this);
+            IslandKeepAliveJobService.schedule(this);
+        }
+        // Adb/Android settings can grant notification access without binding the listener.
+        if (isNotificationAccessEnabled() && !DynamicIslandService.isConnected()) {
+            DynamicIslandService.ensureConnected(this);
         }
     }
 
@@ -929,6 +935,16 @@ public class HomeActivity extends Activity {
         dynamicIslandIcon.setGravity(Gravity.CENTER);
         dynamicIsland.addView(dynamicIslandIcon, new LinearLayout.LayoutParams(dp(30), dp(34)));
 
+        dynamicIslandArt = new ImageView(this);
+        dynamicIslandArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        dynamicIslandArt.setVisibility(View.GONE);
+        GradientDrawable artBg = new GradientDrawable();
+        artBg.setColor(0x00000000);
+        artBg.setCornerRadius(dp(10));
+        dynamicIslandArt.setBackground(artBg);
+        dynamicIslandArt.setClipToOutline(true);
+        dynamicIsland.addView(dynamicIslandArt, new LinearLayout.LayoutParams(dp(34), dp(34)));
+
         LinearLayout labels = new LinearLayout(this);
         labels.setOrientation(LinearLayout.VERTICAL);
         labels.setPadding(dp(8), 0, 0, 0);
@@ -974,6 +990,7 @@ public class HomeActivity extends Activity {
         if (options.isEmpty()) options.add("battery");
         islandKind = options.get(islandCycle % options.size());
         islandPackage = null;
+        showIslandArt(null); // art only replaces the glyph for a track with cover art
 
         String batteryStatus = batteryPercent < 0 ? ""
                 : (charging ? "⚡" + batteryPercent + "% · charging" : batteryPercent + "% battery");
@@ -986,6 +1003,7 @@ public class HomeActivity extends Activity {
                     + (TextUtils.isEmpty(detail) ? "" : " · " + detail);
             dynamicIslandDetail.setText(appendStatus(line, batteryStatus));
             islandPackage = state.musicPackage;
+            showIslandArt(state.musicArt);
         } else if ("charging".equals(islandKind)) {
             dynamicIslandIcon.setText("⚡");
             dynamicIslandTitle.setText("Charging");
@@ -1001,6 +1019,19 @@ public class HomeActivity extends Activity {
             dynamicIslandIcon.setText("✦");
             dynamicIslandTitle.setText("NOVA");
             dynamicIslandDetail.setText(batteryPercent >= 0 ? "Battery " + batteryPercent + "%" + (charging ? " · charging" : "") : "Tap for live updates");
+        }
+    }
+
+    /** Shows rounded album art in place of the music glyph; pass null for every non-art state. */
+    private void showIslandArt(android.graphics.Bitmap art) {
+        if (dynamicIslandArt == null) return;
+        if (art != null) {
+            dynamicIslandArt.setImageBitmap(art);
+            dynamicIslandArt.setVisibility(View.VISIBLE);
+            dynamicIslandIcon.setVisibility(View.GONE);
+        } else {
+            dynamicIslandArt.setVisibility(View.GONE);
+            dynamicIslandIcon.setVisibility(View.VISIBLE);
         }
     }
 
@@ -1152,6 +1183,7 @@ public class HomeActivity extends Activity {
                         getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE)
                                 .edit().putBoolean(IslandOverlayService.KEY_OVERLAY_ON, false).apply();
                         IslandOverlayService.stop(this);
+                        IslandKeepAliveJobService.cancel(this);
                         Toast.makeText(this, "Island over other apps OFF", Toast.LENGTH_SHORT).show();
                     } else {
                         getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE)

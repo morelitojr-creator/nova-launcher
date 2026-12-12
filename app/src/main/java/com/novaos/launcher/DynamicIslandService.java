@@ -2,10 +2,14 @@ package com.novaos.launcher;
 
 import android.app.Notification;
 import android.content.ComponentName;
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.media.MediaMetadata;
 import android.media.session.MediaSessionManager;
 import android.media.session.MediaController;
 import android.media.session.PlaybackState;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -13,6 +17,7 @@ import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import android.text.TextUtils;
 
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -27,12 +32,39 @@ public final class DynamicIslandService extends NotificationListenerService {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private MediaSessionManager mediaSessionManager;
     private boolean mediaListenerRegistered;
+    private String artKey = "";
+    private Bitmap artCache;
     private final Map<MediaController, MediaController.Callback> mediaCallbacks = new LinkedHashMap<>();
+    private boolean connected;
+    private static volatile boolean serviceConnected;
 
     private final MediaSessionManager.OnActiveSessionsChangedListener mediaListener = controllers -> {
         updateControllerCallbacks(controllers);
         publish();
     };
+
+    /**
+     * Media apps do not always fire session callbacks, and a listener enabled from adb can stay
+     * unbound. Polling keeps the island honest: it also covers tracks that start after this
+     * service connected.
+     */
+    private final Runnable refreshLoop = new Runnable() {
+        @Override public void run() {
+            if (!connected) return;
+            publish();
+            handler.postDelayed(this, 3000L);
+        }
+    };
+
+    public static boolean isConnected() { return serviceConnected; }
+
+    /** Re-requests a listener binding; used when access was granted outside the app. */
+    public static void ensureConnected(Context context) {
+        if (serviceConnected) return;
+        try {
+            requestRebind(new ComponentName(context, DynamicIslandService.class));
+        } catch (RuntimeException ignored) { }
+    }
 
     public static Snapshot snapshot() {
         return latest;
@@ -41,6 +73,10 @@ public final class DynamicIslandService extends NotificationListenerService {
     @Override
     public void onListenerConnected() {
         super.onListenerConnected();
+        connected = true;
+        serviceConnected = true;
+        handler.removeCallbacks(refreshLoop);
+        handler.post(refreshLoop);
         notices.clear();
         try {
             StatusBarNotification[] active = getActiveNotifications();
@@ -67,6 +103,9 @@ public final class DynamicIslandService extends NotificationListenerService {
 
     @Override
     public void onListenerDisconnected() {
+        connected = false;
+        serviceConnected = false;
+        handler.removeCallbacks(refreshLoop);
         unregisterMediaListener();
         notices.clear();
         latest = Snapshot.empty();
@@ -144,12 +183,14 @@ public final class DynamicIslandService extends NotificationListenerService {
         MediaInfo media = findMedia();
         Notice notice = null;
         for (Notice item : notices.values()) notice = item;
-        latest = new Snapshot(
-                media.title, media.detail, media.packageName, media.playing,
+        Snapshot next = new Snapshot(
+                media.title, media.detail, media.packageName, media.playing, media.albumArt,
                 notice == null ? "" : notice.title,
                 notice == null ? "" : notice.detail,
                 notice == null ? "" : notice.packageName,
                 notices.size());
+        if (next.sameAs(latest)) return; // polling must not spam broadcasts
+        latest = next;
         sendUpdate();
     }
 
@@ -176,10 +217,42 @@ public final class DynamicIslandService extends NotificationListenerService {
                 if (TextUtils.isEmpty(title)) continue;
                 String artist = clean(metadata.getText(MediaMetadata.METADATA_KEY_ARTIST));
                 if (TextUtils.isEmpty(artist)) artist = clean(metadata.getText(MediaMetadata.METADATA_KEY_ALBUM));
-                return new MediaInfo(title, artist, controller.getPackageName(), playing);
+                Bitmap art = albumArt(metadata, title + "|" + artist + "|" + controller.getPackageName());
+                return new MediaInfo(title, artist, controller.getPackageName(), playing, art);
             }
         } catch (RuntimeException ignored) { }
         return MediaInfo.empty();
+    }
+
+    /** Decodes album art once per track; polls reuse the cached bitmap. */
+    private Bitmap albumArt(MediaMetadata metadata, String key) {
+        if (key.equals(artKey)) return artCache;
+        Bitmap art = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
+        if (art == null) art = metadata.getBitmap(MediaMetadata.METADATA_KEY_ART);
+        if (art == null) {
+            byte[] bytes = metadata.getData(MediaMetadata.METADATA_KEY_ALBUM_ART);
+            if (bytes == null) bytes = metadata.getData(MediaMetadata.METADATA_KEY_ART);
+            if (bytes != null && bytes.length > 0) {
+                try { art = BitmapFactory.decodeByteArray(bytes, 0, bytes.length); }
+                catch (RuntimeException ignored) { }
+            }
+        }
+        if (art == null) {
+            String uri = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI);
+            if (TextUtils.isEmpty(uri)) uri = metadata.getString(MediaMetadata.METADATA_KEY_ART_URI);
+            if (!TextUtils.isEmpty(uri)) {
+                try (InputStream in = getContentResolver().openInputStream(Uri.parse(uri))) {
+                    if (in != null) art = BitmapFactory.decodeStream(in);
+                } catch (RuntimeException | java.io.IOException ignored) { }
+            }
+        }
+        if (art != null && (art.getWidth() > 256 || art.getHeight() > 256)) {
+            try { art = Bitmap.createScaledBitmap(art, 256, 256, true); }
+            catch (RuntimeException ignored) { }
+        }
+        artKey = key;
+        artCache = art;
+        return art;
     }
 
     private void sendUpdate() {
@@ -191,17 +264,19 @@ public final class DynamicIslandService extends NotificationListenerService {
         public final String musicDetail;
         public final String musicPackage;
         public final boolean musicPlaying;
+        public final Bitmap musicArt;
         public final String notificationTitle;
         public final String notificationDetail;
         public final String notificationPackage;
         public final int notificationCount;
 
-        Snapshot(String musicTitle, String musicDetail, String musicPackage, boolean musicPlaying,
+        Snapshot(String musicTitle, String musicDetail, String musicPackage, boolean musicPlaying, Bitmap musicArt,
                  String notificationTitle, String notificationDetail, String notificationPackage, int notificationCount) {
             this.musicTitle = musicTitle;
             this.musicDetail = musicDetail;
             this.musicPackage = musicPackage;
             this.musicPlaying = musicPlaying;
+            this.musicArt = musicArt;
             this.notificationTitle = notificationTitle;
             this.notificationDetail = notificationDetail;
             this.notificationPackage = notificationPackage;
@@ -209,7 +284,19 @@ public final class DynamicIslandService extends NotificationListenerService {
         }
 
         static Snapshot empty() {
-            return new Snapshot("", "", null, false, "", "", null, 0);
+            return new Snapshot("", "", null, false, null, "", "", null, 0);
+        }
+
+        boolean sameAs(Snapshot other) {
+            return other != null
+                    && TextUtils.equals(musicTitle, other.musicTitle)
+                    && TextUtils.equals(musicDetail, other.musicDetail)
+                    && TextUtils.equals(musicPackage, other.musicPackage)
+                    && musicPlaying == other.musicPlaying
+                    && TextUtils.equals(notificationTitle, other.notificationTitle)
+                    && TextUtils.equals(notificationDetail, other.notificationDetail)
+                    && TextUtils.equals(notificationPackage, other.notificationPackage)
+                    && notificationCount == other.notificationCount;
         }
     }
 
@@ -230,14 +317,16 @@ public final class DynamicIslandService extends NotificationListenerService {
         final String detail;
         final String packageName;
         final boolean playing;
+        final Bitmap albumArt;
 
-        MediaInfo(String title, String detail, String packageName, boolean playing) {
+        MediaInfo(String title, String detail, String packageName, boolean playing, Bitmap albumArt) {
             this.title = title;
             this.detail = detail;
             this.packageName = packageName;
             this.playing = playing;
+            this.albumArt = albumArt;
         }
 
-        static MediaInfo empty() { return new MediaInfo("", "", null, false); }
+        static MediaInfo empty() { return new MediaInfo("", "", null, false, null); }
     }
 }

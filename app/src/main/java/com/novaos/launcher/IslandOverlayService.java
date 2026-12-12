@@ -20,6 +20,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -42,6 +43,7 @@ public final class IslandOverlayService extends Service {
     private WindowManager wm;
     private LinearLayout island;
     private TextView islandIcon, islandTitle, islandDetail;
+    private ImageView islandArt;
     private int batteryPercent = -1;
     private boolean charging;
     private int islandCycle;
@@ -120,6 +122,7 @@ public final class IslandOverlayService extends Service {
             if (island.getParent() == null) wm.addView(island, islandParams());
         } catch (RuntimeException ignored) { }
         render();
+        IslandKeepAliveJobService.schedule(this);
         // START_STICKY: Android restarts us after the process is killed (while it is allowed to).
         return START_STICKY;
     }
@@ -175,6 +178,16 @@ public final class IslandOverlayService extends Service {
         islandIcon.setGravity(Gravity.CENTER);
         island.addView(islandIcon, new LinearLayout.LayoutParams(dp(30), dp(34)));
 
+        islandArt = new ImageView(this);
+        islandArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        islandArt.setVisibility(View.GONE);
+        GradientDrawable artBg = new GradientDrawable();
+        artBg.setColor(0x00000000);
+        artBg.setCornerRadius(dp(10));
+        islandArt.setBackground(artBg);
+        islandArt.setClipToOutline(true);
+        island.addView(islandArt, new LinearLayout.LayoutParams(dp(34), dp(34)));
+
         LinearLayout labels = new LinearLayout(this);
         labels.setOrientation(LinearLayout.VERTICAL);
         labels.setPadding(dp(8), 0, 0, 0);
@@ -209,6 +222,7 @@ public final class IslandOverlayService extends Service {
         if (options.isEmpty()) options.add("battery");
         islandKind = options.get(islandCycle % options.size());
         islandPackage = null;
+        showArt(null);
 
         String batteryStatus = batteryPercent < 0 ? ""
                 : (charging ? "⚡" + batteryPercent + "% · charging" : batteryPercent + "% battery");
@@ -220,6 +234,7 @@ public final class IslandOverlayService extends Service {
                     + (TextUtils.isEmpty(state.musicDetail) ? "" : " · " + state.musicDetail);
             islandDetail.setText(appendStatus(line, batteryStatus));
             islandPackage = state.musicPackage;
+            showArt(state.musicArt);
         } else if ("charging".equals(islandKind)) {
             islandIcon.setText("⚡");
             islandTitle.setText("Charging");
@@ -237,6 +252,18 @@ public final class IslandOverlayService extends Service {
             islandDetail.setText(batteryPercent >= 0
                     ? "Battery " + batteryPercent + "%" + (charging ? " · charging" : "")
                     : "Tap for live updates");
+        }
+    }
+
+    private void showArt(android.graphics.Bitmap art) {
+        if (islandArt == null) return;
+        if (art != null) {
+            islandArt.setImageBitmap(art);
+            islandArt.setVisibility(View.VISIBLE);
+            islandIcon.setVisibility(View.GONE);
+        } else {
+            islandArt.setVisibility(View.GONE);
+            islandIcon.setVisibility(View.VISIBLE);
         }
     }
 

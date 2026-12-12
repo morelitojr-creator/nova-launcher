@@ -87,5 +87,12 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+
+        <!-- 15-minute periodic safety net that restarts the island if Vivo killed it, even when
+             NOVA never appears in Vivo's Auto-start list. -->
+        <service
+            android:name=".IslandKeepAliveJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>

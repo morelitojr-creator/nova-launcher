@@ -14,6 +14,7 @@ public final class IslandBootReceiver extends BroadcastReceiver {
                 .getBoolean(IslandOverlayService.KEY_OVERLAY_ON, false);
         if (on && Settings.canDrawOverlays(context)) {
             IslandOverlayService.start(context);
+            IslandKeepAliveJobService.schedule(context);
         }
     }
 }
