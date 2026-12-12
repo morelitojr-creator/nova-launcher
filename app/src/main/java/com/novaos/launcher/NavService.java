@@ -8,6 +8,8 @@ import android.content.res.Configuration;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.PixelFormat;
+import android.media.AudioManager;
+import android.provider.Settings;
 import android.graphics.Point;
 import android.os.Handler;
 import android.os.Looper;
@@ -56,6 +58,9 @@ public class NavService extends AccessibilityService {
     private View gestureLeftEdge;
     private View gestureRightEdge;
     private View gestureHandle;
+    private View edgeBrightnessSlider, edgeBrightnessFill, edgeVolumeSlider, edgeVolumeFill;
+    private boolean adjustingEdge;
+    private int edgeRegion = -1;
     private SharedPreferences navigationPrefs;
     private float gestureStartX, gestureStartY;
     private long gestureDownTime;
@@ -424,6 +429,94 @@ public class NavService extends AccessibilityService {
         }
     }
 
+    private View makeEdgeSlider(int gravity) {
+        FrameLayout track = new FrameLayout(this);
+        track.setBackground(NovaTheme.pill(this, 6, 0x400B1019, 0x33FFFFFF));
+        View fill = new View(this);
+        fill.setBackground(NovaTheme.pill(this, 6, 0xFF7AA2FF, 0x00000000));
+        fill.setPivotY(dp(170));
+        fill.setScaleY(0f);
+        track.addView(fill, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.BOTTOM));
+        track.setVisibility(View.INVISIBLE);
+        WindowManager.LayoutParams lp = overlayParams(dp(12), dp(170));
+        lp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        lp.gravity = gravity;
+        lp.x = dp(6);
+        try {
+            wm.addView(track, lp);
+        } catch (RuntimeException ignored) { }
+        return track;
+    }
+
+    private void showEdgeSlider(int region) {
+        if (wm == null) return;
+        if (region == GESTURE_LEFT_EDGE) {
+            if (edgeBrightnessSlider == null) {
+                edgeBrightnessSlider = makeEdgeSlider(Gravity.LEFT | Gravity.CENTER_VERTICAL);
+                edgeBrightnessFill = ((ViewGroup) edgeBrightnessSlider).getChildAt(0);
+            }
+            int level = 128;
+            try {
+                level = Settings.System.getInt(getContentResolver(),
+                        Settings.System.SCREEN_BRIGHTNESS, 128);
+            } catch (RuntimeException ignored) { }
+            float frac = Math.max(0f, Math.min(1f, (level - 10) / 245f));
+            if (edgeBrightnessFill != null) edgeBrightnessFill.setScaleY(frac);
+            if (!Settings.System.canWrite(this)) {
+                Toast.makeText(this, "Brightness hold needs system-settings permission",
+                        Toast.LENGTH_SHORT).show();
+            } else {
+                try {
+                    Settings.System.putInt(getContentResolver(),
+                            Settings.System.SCREEN_BRIGHTNESS_MODE,
+                            Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
+                } catch (RuntimeException ignored) { }
+            }
+            edgeBrightnessSlider.setVisibility(View.VISIBLE);
+        } else {
+            if (edgeVolumeSlider == null) {
+                edgeVolumeSlider = makeEdgeSlider(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+                edgeVolumeFill = ((ViewGroup) edgeVolumeSlider).getChildAt(0);
+            }
+            AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+            float frac = 0.5f;
+            if (am != null && am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) > 0) {
+                frac = (float) am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                        / am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+            }
+            if (edgeVolumeFill != null) edgeVolumeFill.setScaleY(frac);
+            edgeVolumeSlider.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void applyEdgeValue(float rawY) {
+        float frac = Math.max(0f, Math.min(1f, (screenHeight - rawY) / Math.max(1, screenHeight)));
+        if (edgeRegion == GESTURE_LEFT_EDGE) {
+            if (edgeBrightnessFill != null) edgeBrightnessFill.setScaleY(frac);
+            if (Settings.System.canWrite(this)) {
+                try {
+                    Settings.System.putInt(getContentResolver(),
+                            Settings.System.SCREEN_BRIGHTNESS, 10 + Math.round(frac * 245));
+                } catch (RuntimeException ignored) { }
+            }
+        } else if (edgeRegion == GESTURE_RIGHT_EDGE) {
+            if (edgeVolumeFill != null) edgeVolumeFill.setScaleY(frac);
+            AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+            if (am != null) {
+                int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                try {
+                    am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(frac * max), 0);
+                } catch (RuntimeException ignored) { }
+            }
+        }
+    }
+
+    private void hideEdgeSliders() {
+        if (edgeBrightnessSlider != null) edgeBrightnessSlider.setVisibility(View.INVISIBLE);
+        if (edgeVolumeSlider != null) edgeVolumeSlider.setVisibility(View.INVISIBLE);
+    }
+
     private boolean handleGesture(MotionEvent event, int region) {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
@@ -432,7 +525,25 @@ public class NavService extends AccessibilityService {
                 gestureDownTime = System.currentTimeMillis();
                 showGestureHint();
                 return true;
+            case MotionEvent.ACTION_MOVE:
+                if (region == GESTURE_LEFT_EDGE || region == GESTURE_RIGHT_EDGE) {
+                    if (!adjustingEdge && System.currentTimeMillis() - gestureDownTime > 350L) {
+                        adjustingEdge = true;
+                        edgeRegion = region;
+                        showEdgeSlider(region);
+                    }
+                    if (adjustingEdge && region == edgeRegion) {
+                        applyEdgeValue(event.getRawY());
+                    }
+                }
+                return true;
             case MotionEvent.ACTION_UP:
+                if (adjustingEdge) {
+                    adjustingEdge = false;
+                    edgeRegion = -1;
+                    hideEdgeSliders();
+                    return true;
+                }
                 float dx = event.getRawX() - gestureStartX;
                 float dy = event.getRawY() - gestureStartY;
                 float threshold = dp(48);
@@ -453,6 +564,9 @@ public class NavService extends AccessibilityService {
                 }
                 return true;
             case MotionEvent.ACTION_CANCEL:
+                adjustingEdge = false;
+                edgeRegion = -1;
+                hideEdgeSliders();
                 return true;
             default:
                 return true;
@@ -771,7 +885,18 @@ public class NavService extends AccessibilityService {
     }
 
     private void removeGestureWindows() {
+        adjustingEdge = false;
+        edgeRegion = -1;
         if (wm != null) {
+            for (View slider : new View[]{edgeBrightnessSlider, edgeVolumeSlider}) {
+                if (slider != null) {
+                    try { wm.removeView(slider); } catch (RuntimeException ignored) { }
+                }
+            }
+            edgeBrightnessSlider = null;
+            edgeBrightnessFill = null;
+            edgeVolumeSlider = null;
+            edgeVolumeFill = null;
             for (View zone : new View[]{gestureBottomZone, gestureLeftEdge, gestureRightEdge}) {
                 if (zone != null) {
                     try { wm.removeView(zone); } catch (RuntimeException ignored) { }

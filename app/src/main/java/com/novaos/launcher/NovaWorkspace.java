@@ -128,6 +128,7 @@ final class NovaWorkspace extends FrameLayout {
         addDock(dock, "Calc", R.drawable.ic_app_calc, "calculator", () -> openTool("calculator"));
         addDock(dock, "Files", R.drawable.ic_app_files, "files", () -> openTool("files"));
         addDock(dock, "Optimizer", R.drawable.ic_app_optimizer, "optimizer", () -> openTool("optimizer"));
+        addDock(dock, "Timer", R.drawable.ic_timer, "timer", () -> openTool("timer"));
         addDock(dock, "Help", R.drawable.ic_app_help, "help", () -> openTool("help"));
         scroller.addView(dock, new FrameLayout.LayoutParams(-2, -1));
         shell.addView(scroller, new LinearLayout.LayoutParams(-1, px(64)));
@@ -239,6 +240,7 @@ final class NovaWorkspace extends FrameLayout {
                 {"Calculator", "calculator", R.drawable.ic_app_calc},
                 {"Files", "files", R.drawable.ic_app_files},
                 {"Optimizer", "optimizer", R.drawable.ic_app_optimizer},
+                {"Timer", "timer", R.drawable.ic_timer},
                 {"NOVA Help", "help", R.drawable.ic_app_help}};
         for (Object[] item : items) {
             LinearLayout row = new LinearLayout(context);
@@ -298,6 +300,7 @@ final class NovaWorkspace extends FrameLayout {
         else if ("calculator".equals(id)) { title = "Calculator"; iconRes = R.drawable.ic_app_calc; }
         else if ("files".equals(id)) { title = "Files"; iconRes = R.drawable.ic_app_files; }
         else if ("optimizer".equals(id)) { title = "Optimizer"; iconRes = R.drawable.ic_app_optimizer; }
+        else if ("timer".equals(id)) { title = "Timer"; iconRes = R.drawable.ic_timer; }
         else { title = "NOVA Help"; iconRes = R.drawable.ic_app_help; }
 
         android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
@@ -716,6 +719,8 @@ final class NovaWorkspace extends FrameLayout {
             body.addView(calc, new FrameLayout.LayoutParams(-1, -1));
         } else if ("optimizer".equals(id)) {
             buildOptimizerBody(body);
+        } else if ("timer".equals(id)) {
+            buildTimerBody(body);
         } else {
             LinearLayout page = new LinearLayout(context);
             page.setOrientation(LinearLayout.VERTICAL); page.setPadding(px(16), px(14), px(16), px(40));
@@ -741,6 +746,91 @@ final class NovaWorkspace extends FrameLayout {
         }
     }
 
+    /** Timer mini app: presets drive the live timer chip in the Dynamic Island. */
+    private void buildTimerBody(FrameLayout body) {
+        ScrollView scroll = new ScrollView(context);
+        LinearLayout page = new LinearLayout(context);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(px(16), px(14), px(16), px(44));
+        body.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        scroll.addView(page);
+
+        TextView title = text("Timer", 18, TEXT);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        page.addView(title);
+
+        TextView remaining = text("Not set", 34, TEXT);
+        remaining.setTypeface(Typeface.DEFAULT_BOLD);
+        remaining.setGravity(Gravity.CENTER);
+        remaining.setPadding(0, px(16), 0, 0);
+        page.addView(remaining);
+
+        final Runnable[] tickHolder = new Runnable[1];
+        LinearLayout presets = new LinearLayout(context);
+        presets.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams presetsLp = new LinearLayout.LayoutParams(-1, px(42));
+        presetsLp.topMargin = px(16);
+        page.addView(presets, presetsLp);
+        for (int minutes : new int[]{1, 5, 10, 15, 25, 45}) {
+            TextView preset = text(minutes + "m", 13, TEXT);
+            preset.setGravity(Gravity.CENTER);
+            preset.setBackground(shape(CELL, 12, 0));
+            Motion.applyPress(preset);
+            LinearLayout.LayoutParams presetLp = new LinearLayout.LayoutParams(0, -1, 1f);
+            presetLp.setMargins(px(3), 0, px(3), 0);
+            presets.addView(preset, presetLp);
+            preset.setOnClickListener(v -> {
+                DynamicIslandService.setTimer(context, minutes * 60000L);
+                if (tickHolder[0] != null) tickHolder[0].run();
+            });
+        }
+
+        TextView startPause = text("Start 5:00", 14, NovaTheme.BG);
+        startPause.setTypeface(Typeface.DEFAULT_BOLD);
+        startPause.setGravity(Gravity.CENTER);
+        startPause.setBackground(shape(0xFF7AA2FF, 12, 0));
+        Motion.applyPress(startPause);
+        LinearLayout.LayoutParams startLp = new LinearLayout.LayoutParams(-1, px(46));
+        startLp.topMargin = px(12);
+        page.addView(startPause, startLp);
+        startPause.setOnClickListener(v -> {
+            if (DynamicIslandService.timerRunning(context)) {
+                DynamicIslandService.pauseTimer(context);
+            } else if (DynamicIslandService.timerRemainingMs(context) > 0) {
+                DynamicIslandService.resumeTimer(context);
+            } else {
+                DynamicIslandService.setTimer(context, 5 * 60000L);
+            }
+            if (tickHolder[0] != null) tickHolder[0].run();
+        });
+
+        TextView cancel = text("Cancel timer", 13, TEXT);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setBackground(shape(CELL, 12, 0));
+        Motion.applyPress(cancel);
+        LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(-1, px(44));
+        cancelLp.topMargin = px(10);
+        page.addView(cancel, cancelLp);
+        cancel.setOnClickListener(v -> {
+            DynamicIslandService.cancelTimer(context);
+            if (tickHolder[0] != null) tickHolder[0].run();
+        });
+
+        TextView note = text("While a timer runs it also shows live in the Dynamic Island — tap the island, then its pause button, to pause it from anywhere. Finishing vibrates once.", 12, DIM);
+        note.setPadding(0, px(14), 0, 0);
+        page.addView(note);
+
+        tickHolder[0] = () -> {
+            if (!remaining.isAttachedToWindow()) return;
+            String label = DynamicIslandService.timerLabel(context);
+            remaining.setText(label.isEmpty() ? "Not set" : label);
+            startPause.setText(DynamicIslandService.timerRunning(context) ? "Pause"
+                    : DynamicIslandService.timerRemainingMs(context) > 0 ? "Resume" : "Start 5:00");
+            remaining.postDelayed(tickHolder[0], 250L);
+        };
+        remaining.post(tickHolder[0]);
+    }
+
     /** Optimizer mini app: honest status plus one-tap tidy actions NOVA can actually perform. */
     private void buildOptimizerBody(FrameLayout body) {
         ScrollView scroll = new ScrollView(context);
@@ -760,6 +850,9 @@ final class NovaWorkspace extends FrameLayout {
         TextView battery = text("", 13, DIM);
         battery.setPadding(0, px(4), 0, 0);
         page.addView(battery);
+        TextView batteryHealth = text("", 13, DIM);
+        batteryHealth.setPadding(0, px(4), 0, 0);
+        page.addView(batteryHealth);
         TextView timeoutState = text("", 13, DIM);
         timeoutState.setPadding(0, px(4), 0, 0);
         page.addView(timeoutState);
@@ -784,6 +877,22 @@ final class NovaWorkspace extends FrameLayout {
                         ? "Battery " + Math.round(level * 100f / Math.max(1, scale)) + "%"
                                 + (charging ? " · charging" : " · unplugged")
                         : "Battery level unavailable");
+                int health = sticky.getIntExtra(BatteryManager.EXTRA_HEALTH,
+                        BatteryManager.BATTERY_HEALTH_UNKNOWN);
+                String healthText;
+                switch (health) {
+                    case BatteryManager.BATTERY_HEALTH_GOOD: healthText = "Good"; break;
+                    case BatteryManager.BATTERY_HEALTH_OVERHEAT: healthText = "Overheating"; break;
+                    case BatteryManager.BATTERY_HEALTH_DEAD: healthText = "Dead"; break;
+                    case BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE: healthText = "Over voltage"; break;
+                    case BatteryManager.BATTERY_HEALTH_COLD: healthText = "Too cold"; break;
+                    case BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE: healthText = "Fault"; break;
+                    default: healthText = "Unknown"; break;
+                }
+                float tempC = sticky.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f;
+                float volts = sticky.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) / 1000f;
+                batteryHealth.setText(String.format(Locale.US,
+                        "Health %s · %.1f\u00b0C · %.2f V", healthText, tempC, volts));
             }
             try {
                 int timeout = Settings.System.getInt(context.getContentResolver(),

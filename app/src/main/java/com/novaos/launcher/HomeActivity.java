@@ -1192,7 +1192,12 @@ public class HomeActivity extends Activity {
             renderDynamicIsland();
         });
         dynamicIslandPlayPause = islandControlButton(R.drawable.ic_pause, "Play or pause", () -> {
-            DynamicIslandService.playPause();
+            if ("timer".equals(islandKind)) {
+                if (DynamicIslandService.timerRunning(this)) DynamicIslandService.pauseTimer(this);
+                else DynamicIslandService.resumeTimer(this);
+            } else {
+                DynamicIslandService.playPause();
+            }
             restartIslandCollapse();
             renderDynamicIsland();
         });
@@ -1382,6 +1387,7 @@ public class HomeActivity extends Activity {
         if (dynamicIsland == null) return;
         DynamicIslandService.Snapshot state = DynamicIslandService.snapshot();
         ArrayList<String> options = new ArrayList<>();
+        if (!TextUtils.isEmpty(state.timerLabel)) options.add("timer");
         if (!TextUtils.isEmpty(state.musicTitle)) options.add("music");
         if (charging) options.add("charging");
         if (!TextUtils.isEmpty(state.notificationTitle)) options.add("notification");
@@ -1395,7 +1401,13 @@ public class HomeActivity extends Activity {
         String batteryStatus = batteryPercent < 0 ? ""
                 : (charging ? batteryPercent + "% · charging" : batteryPercent + "% battery");
 
-        if ("music".equals(islandKind)) {
+        if ("timer".equals(islandKind)) {
+            dynamicIslandIcon.setImageResource(R.drawable.ic_timer);
+            dynamicIslandIcon.setColorFilter(0xFF7AA2FF);
+            dynamicIslandTitle.setText(state.timerLabel);
+            dynamicIslandDetail.setText(appendStatus(
+                    state.timerRunning ? "Timer running" : "Timer paused", batteryStatus));
+        } else if ("music".equals(islandKind)) {
             dynamicIslandIcon.setImageResource(state.musicPlaying ? R.drawable.ic_note : R.drawable.ic_pause);
             dynamicIslandIcon.setColorFilter(0xFF9BC2FF);
             dynamicIslandTitle.setText(state.musicTitle);
@@ -1430,10 +1442,16 @@ public class HomeActivity extends Activity {
             dynamicIslandControls.setVisibility(islandExpanded ? View.VISIBLE : View.GONE);
             if (dynamicIslandPrev != null) dynamicIslandPrev.setVisibility(music ? View.VISIBLE : View.GONE);
             if (dynamicIslandNext != null) dynamicIslandNext.setVisibility(music ? View.VISIBLE : View.GONE);
+            boolean timer = "timer".equals(islandKind);
             if (dynamicIslandPlayPause != null) {
-                dynamicIslandPlayPause.setVisibility(music ? View.VISIBLE : View.GONE);
-                if (music) dynamicIslandPlayPause.setImageResource(
-                        state.musicPlaying ? R.drawable.ic_pause : R.drawable.ic_play);
+                dynamicIslandPlayPause.setVisibility(music || timer ? View.VISIBLE : View.GONE);
+                if (music) {
+                    dynamicIslandPlayPause.setImageResource(
+                            state.musicPlaying ? R.drawable.ic_pause : R.drawable.ic_play);
+                } else if (timer) {
+                    dynamicIslandPlayPause.setImageResource(
+                            state.timerRunning ? R.drawable.ic_pause : R.drawable.ic_play);
+                }
             }
             boolean notif = "notification".equals(islandKind);
             if (dynamicIslandReply != null) {

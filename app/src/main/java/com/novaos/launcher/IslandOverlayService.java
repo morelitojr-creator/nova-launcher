@@ -30,6 +30,7 @@ import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 
@@ -251,7 +252,12 @@ public final class IslandOverlayService extends Service {
             render();
         });
         islandPlayPause = islandControlButton(R.drawable.ic_pause, "Play or pause", () -> {
-            DynamicIslandService.playPause();
+            if ("timer".equals(islandKind)) {
+                if (DynamicIslandService.timerRunning(this)) DynamicIslandService.pauseTimer(this);
+                else DynamicIslandService.resumeTimer(this);
+            } else {
+                DynamicIslandService.playPause();
+            }
             restartIslandCollapse();
             render();
         });
@@ -442,6 +448,7 @@ public final class IslandOverlayService extends Service {
         island.setVisibility(homeVisible ? View.GONE : View.VISIBLE);
         DynamicIslandService.Snapshot state = DynamicIslandService.snapshot();
         ArrayList<String> options = new ArrayList<>();
+        if (!TextUtils.isEmpty(state.timerLabel)) options.add("timer");
         if (!TextUtils.isEmpty(state.musicTitle)) options.add("music");
         if (charging) options.add("charging");
         if (!TextUtils.isEmpty(state.notificationTitle)) options.add("notification");
@@ -455,7 +462,13 @@ public final class IslandOverlayService extends Service {
         String batteryStatus = batteryPercent < 0 ? ""
                 : (charging ? batteryPercent + "% · charging" : batteryPercent + "% battery");
 
-        if ("music".equals(islandKind)) {
+        if ("timer".equals(islandKind)) {
+            islandIcon.setImageResource(R.drawable.ic_timer);
+            islandIcon.setColorFilter(0xFF7AA2FF);
+            islandTitle.setText(state.timerLabel);
+            islandDetail.setText(appendStatus(
+                    state.timerRunning ? "Timer running" : "Timer paused", batteryStatus));
+        } else if ("music".equals(islandKind)) {
             islandIcon.setImageResource(state.musicPlaying ? R.drawable.ic_note : R.drawable.ic_pause);
             islandIcon.setColorFilter(0xFF9BC2FF);
             islandTitle.setText(state.musicTitle);
@@ -491,10 +504,16 @@ public final class IslandOverlayService extends Service {
             islandControls.setVisibility(islandExpanded ? View.VISIBLE : View.GONE);
             if (islandPrev != null) islandPrev.setVisibility(music ? View.VISIBLE : View.GONE);
             if (islandNext != null) islandNext.setVisibility(music ? View.VISIBLE : View.GONE);
+            boolean timer = "timer".equals(islandKind);
             if (islandPlayPause != null) {
-                islandPlayPause.setVisibility(music ? View.VISIBLE : View.GONE);
-                if (music) islandPlayPause.setImageResource(
-                        state.musicPlaying ? R.drawable.ic_pause : R.drawable.ic_play);
+                islandPlayPause.setVisibility(music || timer ? View.VISIBLE : View.GONE);
+                if (music) {
+                    islandPlayPause.setImageResource(
+                            state.musicPlaying ? R.drawable.ic_pause : R.drawable.ic_play);
+                } else if (timer) {
+                    islandPlayPause.setImageResource(
+                            state.timerRunning ? R.drawable.ic_pause : R.drawable.ic_play);
+                }
             }
             boolean notif = "notification".equals(islandKind);
             if (islandReply != null) {

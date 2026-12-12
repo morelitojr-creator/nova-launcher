@@ -11,7 +11,11 @@ import android.media.session.MediaSessionManager;
 import android.media.session.MediaController;
 import android.media.session.PlaybackState;
 import android.net.Uri;
+import android.content.SharedPreferences;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.os.Handler;
 import android.os.Looper;
 import android.service.notification.NotificationListenerService;
@@ -104,7 +108,7 @@ public final class DynamicIslandService extends NotificationListenerService {
     /** Sends an inline reply to the currently shown notification, if it supports one. */
     public static boolean replyToLatest(String text) {
         Notification.Action action = replyAction;
-        if (action == null || action.getActionIntent() == null || TextUtils.isEmpty(text)) return false;
+        if (action == null || action.actionIntent == null || TextUtils.isEmpty(text)) return false;
         RemoteInput[] inputs = action.getRemoteInputs();
         if (inputs == null || inputs.length == 0) return false;
         try {
@@ -114,7 +118,7 @@ public final class DynamicIslandService extends NotificationListenerService {
             }
             android.content.Intent intent = new android.content.Intent();
             RemoteInput.addResultsToIntent(inputs, intent, results);
-            action.getActionIntent().send(instance, 0, intent, null, null, null, null);
+            action.actionIntent.send(instance, 0, intent, null, null, null, null);
             return true;
         } catch (Exception ignored) {
             return false;
@@ -142,6 +146,102 @@ public final class DynamicIslandService extends NotificationListenerService {
         } catch (RuntimeException ignored) {
             return false;
         }
+    }
+
+    // ---- Live Timer (drives the island timer chip) ----
+
+    private static SharedPreferences timerPrefs(Context context) {
+        return context.getSharedPreferences("nova_launcher", Context.MODE_PRIVATE);
+    }
+
+    private static void broadcastTimerChanged(Context context) {
+        try {
+            context.sendBroadcast(new android.content.Intent(ACTION_UPDATED)
+                    .setPackage(context.getPackageName()));
+        } catch (RuntimeException ignored) { }
+    }
+
+    public static void setTimer(Context context, long totalMs) {
+        long now = SystemClock.elapsedRealtime();
+        timerPrefs(context).edit()
+                .putLong("timer_end", now + totalMs)
+                .putLong("timer_remaining", totalMs)
+                .putBoolean("timer_running", true)
+                .apply();
+        broadcastTimerChanged(context);
+    }
+
+    public static void pauseTimer(Context context) {
+        long remaining = timerRemainingMs(context);
+        timerPrefs(context).edit()
+                .putLong("timer_remaining", remaining)
+                .putLong("timer_end", 0)
+                .putBoolean("timer_running", false)
+                .apply();
+        broadcastTimerChanged(context);
+    }
+
+    public static void resumeTimer(Context context) {
+        long remaining = timerRemainingMs(context);
+        if (remaining <= 0) return;
+        timerPrefs(context).edit()
+                .putLong("timer_end", SystemClock.elapsedRealtime() + remaining)
+                .putBoolean("timer_running", true)
+                .apply();
+        broadcastTimerChanged(context);
+    }
+
+    public static void cancelTimer(Context context) {
+        timerPrefs(context).edit()
+                .putLong("timer_end", 0)
+                .putLong("timer_remaining", 0)
+                .putBoolean("timer_running", false)
+                .apply();
+        broadcastTimerChanged(context);
+    }
+
+    public static boolean timerRunning(Context context) {
+        return timerPrefs(context).getBoolean("timer_running", false)
+                && timerRemainingMs(context) > 0;
+    }
+
+    public static long timerRemainingMs(Context context) {
+        SharedPreferences prefs = timerPrefs(context);
+        if (prefs.getBoolean("timer_running", false)) {
+            long end = prefs.getLong("timer_end", 0);
+            if (end > 0) return Math.max(0, end - SystemClock.elapsedRealtime());
+        }
+        return prefs.getLong("timer_remaining", 0);
+    }
+
+    public static String timerLabel(Context context) {
+        long ms = timerRemainingMs(context);
+        if (ms <= 0) return "";
+        long totalSeconds = (ms + 999) / 1000;
+        long hours = totalSeconds / 3600;
+        long minutes = (totalSeconds % 3600) / 60;
+        long seconds = totalSeconds % 60;
+        return hours > 0
+                ? String.format("%d:%02d:%02d", hours, minutes, seconds)
+                : String.format("%d:%02d", minutes, seconds);
+    }
+
+    /** Returns a label once when a running timer crosses zero, then clears the timer. */
+    private String finishTimerIfDue() {
+        SharedPreferences prefs = timerPrefs(this);
+        if (!prefs.getBoolean("timer_running", false)) return null;
+        long end = prefs.getLong("timer_end", 0);
+        if (end <= 0 || SystemClock.elapsedRealtime() < end) return null;
+        prefs.edit().putLong("timer_end", 0).putLong("timer_remaining", 0)
+                .putBoolean("timer_running", false).apply();
+        try {
+            Vibrator vibrator = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+            if (vibrator != null) {
+                vibrator.vibrate(VibrationEffect.createWaveform(new long[]{0, 250, 120, 250}, -1));
+            }
+        } catch (RuntimeException ignored) { }
+        android.widget.Toast.makeText(this, "Timer done", android.widget.Toast.LENGTH_LONG).show();
+        return timerLabel(this);
     }
 
     @Override
@@ -203,7 +303,7 @@ public final class DynamicIslandService extends NotificationListenerService {
         Notification.Action reply = null;
         if (notification != null && notification.actions != null) {
             for (Notification.Action candidate : notification.actions) {
-                if (candidate != null && candidate.getActionIntent() != null
+                if (candidate != null && candidate.actionIntent != null
                         && candidate.getRemoteInputs() != null
                         && candidate.getRemoteInputs().length > 0) {
                     reply = candidate;
@@ -274,13 +374,17 @@ public final class DynamicIslandService extends NotificationListenerService {
         for (Notice item : notices.values()) notice = item;
         latestNoticeKey = notice == null ? null : notice.key;
         replyAction = notice == null ? null : notice.replyAction;
+        finishTimerIfDue();
+        String timerText = timerLabel(this);
         Snapshot next = new Snapshot(
                 media.title, media.detail, media.packageName, media.playing, media.albumArt,
                 notice == null ? "" : notice.title,
                 notice == null ? "" : notice.detail,
                 notice == null ? "" : notice.packageName,
                 notices.size(),
-                notice != null && notice.replyAction != null);
+                notice != null && notice.replyAction != null,
+                timerText,
+                timerRunning(this));
         if (next.sameAs(latest)) return; // polling must not spam broadcasts
         latest = next;
         sendUpdate();
@@ -359,10 +463,12 @@ public final class DynamicIslandService extends NotificationListenerService {
         public final String notificationPackage;
         public final int notificationCount;
         public final boolean notificationCanReply;
+        public final String timerLabel;
+        public final boolean timerRunning;
 
         Snapshot(String musicTitle, String musicDetail, String musicPackage, boolean musicPlaying, Bitmap musicArt,
                  String notificationTitle, String notificationDetail, String notificationPackage, int notificationCount,
-                 boolean notificationCanReply) {
+                 boolean notificationCanReply, String timerLabel, boolean timerRunning) {
             this.musicTitle = musicTitle;
             this.musicDetail = musicDetail;
             this.musicPackage = musicPackage;
@@ -373,10 +479,12 @@ public final class DynamicIslandService extends NotificationListenerService {
             this.notificationPackage = notificationPackage;
             this.notificationCount = notificationCount;
             this.notificationCanReply = notificationCanReply;
+            this.timerLabel = timerLabel;
+            this.timerRunning = timerRunning;
         }
 
         static Snapshot empty() {
-            return new Snapshot("", "", null, false, null, "", "", null, 0, false);
+            return new Snapshot("", "", null, false, null, "", "", null, 0, false, "", false);
         }
 
         boolean sameAs(Snapshot other) {
@@ -390,7 +498,9 @@ public final class DynamicIslandService extends NotificationListenerService {
                     && TextUtils.equals(notificationDetail, other.notificationDetail)
                     && TextUtils.equals(notificationPackage, other.notificationPackage)
                     && notificationCount == other.notificationCount
-                    && notificationCanReply == other.notificationCanReply;
+                    && notificationCanReply == other.notificationCanReply
+                    && TextUtils.equals(timerLabel, other.timerLabel)
+                    && timerRunning == other.timerRunning;
         }
     }
 

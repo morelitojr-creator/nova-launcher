@@ -22,6 +22,8 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Quiet foreground service that keeps navigation and the island from being reaped. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- Timer-done vibration from the Dynamic Island timer. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
