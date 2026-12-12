@@ -250,6 +250,9 @@ public class HomeActivity extends Activity {
         frame.addView(novaWorkspace, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         buildPanel(frame);
         setContentView(frame);
+        Motion.enter(batteryView, dp(8), 0.99f, 20L, 280L);
+        Motion.enter(clockBox, dp(18), 0.985f, 75L, 340L);
+        Motion.enter(dock, dp(12), 0.985f, 150L, 320L);
         hideSystemBars();
         scheduleImmersiveRetry();
         findTorch();
@@ -394,12 +397,10 @@ public class HomeActivity extends Activity {
         dialog.setOnShowListener(ignored -> {
             for (int i = 1; i < choices.getChildCount(); i++) {
                 View option = choices.getChildAt(i);
-                option.setAlpha(0f);
-                option.setTranslationY(dp(12));
-                option.animate().alpha(1f).translationY(0f).setStartDelay((i - 1) * 55L).setDuration(220L).start();
+                Motion.enter(option, dp(12), 0.985f, (i - 1) * 55L, 250L);
             }
         });
-        dialog.show();
+        showAnimatedDialog(dialog);
     }
 
     private View modeOption(String title, String detail, Runnable action) {
@@ -429,7 +430,16 @@ public class HomeActivity extends Activity {
         option.setClickable(true);
         option.setFocusable(true);
         option.setOnClickListener(v -> action.run());
+        Motion.applyPress(option);
         return option;
+    }
+
+    private void showAnimatedDialog(AlertDialog dialog) {
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            View content = dialog.getWindow().getDecorView().findViewById(android.R.id.content);
+            if (content != null) Motion.enter(content, dp(8), 0.99f, 0L, 200L);
+        }
     }
 
     private void chooseSplitApps() {
@@ -452,7 +462,8 @@ public class HomeActivity extends Activity {
         }
         CharSequence[] labels = new CharSequence[snapshot.size()];
         for (int i = 0; i < snapshot.size(); i++) labels[i] = snapshot.get(i).label;
-        new AlertDialog.Builder(this).setTitle(title).setItems(labels, (d, which) -> listener.onSelected(snapshot.get(which))).setNegativeButton("Cancel", null).show();
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(title).setItems(labels, (d, which) -> listener.onSelected(snapshot.get(which))).setNegativeButton("Cancel", null).create();
+        showAnimatedDialog(dialog);
     }
 
     private Intent appIntent(AppEntry entry, int extraFlags) {
@@ -571,8 +582,7 @@ public class HomeActivity extends Activity {
                     | android.view.WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED);
             hideDialogSystemBars(dialog);
         }
-        stage.setAlpha(0f);
-        stage.animate().alpha(1f).setDuration(240L).start();
+        Motion.enter(stage, 0f, 0.99f, 0L, 260L);
     }
 
     private void hideDialogSystemBars(Dialog dialog) {
@@ -669,6 +679,7 @@ public class HomeActivity extends Activity {
         background.setCornerRadius(dp(16));
         background.setStroke(dp(1), 0x667AA2FF);
         button.setBackground(background);
+        Motion.applyPress(button);
         button.setOnClickListener(v -> action.run());
         return button;
     }
@@ -683,6 +694,7 @@ public class HomeActivity extends Activity {
         bg.setColor(0x33FFFFFF);
         bg.setCornerRadius(dp(18));
         icon.setBackground(bg);
+        Motion.applyPress(icon);
         icon.setOnClickListener(v -> action.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(54), dp(54));
         lp.leftMargin = dp(6);
@@ -719,6 +731,7 @@ public class HomeActivity extends Activity {
         close.setTextColor(TEXT);
         close.setGravity(Gravity.CENTER);
         close.setContentDescription("Close installed apps");
+        Motion.applyPress(close);
         titlebar.addView(close, new LinearLayout.LayoutParams(dp(42), dp(44)));
         close.setOnClickListener(v -> closeAppDrawer());
         card.addView(titlebar);
@@ -789,23 +802,32 @@ public class HomeActivity extends Activity {
         if (novaWorkspace != null) novaWorkspace.hideWorkspace();
         if (panel != null) closePanel();
         if (appDrawer != null) {
-            appDrawer.setAlpha(0f);
             appDrawer.setVisibility(View.VISIBLE);
-            appDrawer.animate().alpha(1f).setDuration(140).start();
+            appDrawer.setClickable(true);
+            Motion.enter(appDrawer, dp(12), 0.985f, 0L, 230L);
             appDrawer.bringToFront();
             applyFilter();
         }
     }
 
     private void closeAppDrawer() {
-        if (appDrawer != null) { appDrawer.animate().cancel(); appDrawer.setVisibility(View.GONE); appDrawer.setAlpha(1f); }
+        if (appDrawer != null && appDrawer.getVisibility() == View.VISIBLE) {
+            appDrawer.setClickable(false);
+            Motion.exit(appDrawer, dp(8), 0.99f, 150L, () -> {
+                appDrawer.setVisibility(View.GONE);
+                appDrawer.setAlpha(1f);
+                appDrawer.setTranslationY(0f);
+                appDrawer.setScaleX(1f); appDrawer.setScaleY(1f);
+                appDrawer.setClickable(true);
+            });
+        }
         if (search != null) search.clearFocus();
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null && search != null) imm.hideSoftInputFromWindow(search.getWindowToken(), 0);
     }
 
     private void showAppActions(AppEntry e) {
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(e.label)
                 .setItems(new CharSequence[]{"Open normally", "Try floating · small", "Try floating · medium", "Try floating · large", "App info"}, (dialog, which) -> {
                     if (which == 0) launch(e);
@@ -814,7 +836,8 @@ public class HomeActivity extends Activity {
                     else if (which == 3) launchFloating(e, 0.94f, 0.76f, "large");
                     else openAppInfo(e);
                 })
-                .show();
+                .create();
+        showAnimatedDialog(dialog);
     }
 
     /**
@@ -957,6 +980,7 @@ public class HomeActivity extends Activity {
         t.setCompoundDrawablePadding(dp(6));
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(6), dp(14), dp(6), dp(14));
+        Motion.applyPress(t);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         t.setOnClickListener(v -> onClick.run());
         return t;
@@ -1028,21 +1052,20 @@ public class HomeActivity extends Activity {
 
     private void openPanel() {
         refreshTiles();
-        panel.setAlpha(0f);
         panel.setVisibility(View.VISIBLE);
-        panel.animate().alpha(1f).setDuration(160).start();
+        Motion.enter(panel, -dp(18), 0.99f, 0L, 220L);
         View card = panel.getChildAt(0);
-        if (card != null) {
-            card.setTranslationY(-dp(40));
-            card.animate().translationY(0f).setDuration(180).start();
-        }
+        if (card != null) Motion.enter(card, -dp(30), 0.985f, 25L, 240L);
     }
 
     private void closePanel() {
         if (panel == null || panel.getVisibility() != View.VISIBLE) return;
-        panel.animate().cancel();
-        panel.setVisibility(View.GONE);
-        panel.setAlpha(1f);
+        Motion.exit(panel, -dp(12), 0.99f, 160L, () -> {
+            panel.setVisibility(View.GONE);
+            panel.setAlpha(1f);
+            panel.setTranslationY(0f);
+            panel.setScaleX(1f); panel.setScaleY(1f);
+        });
     }
 
     /** Swipe down on the header/search area, or on the list when it is already at the top, opens the panel. */
@@ -1185,6 +1208,8 @@ public class HomeActivity extends Activity {
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 lp.topMargin = dp(6);
                 row.addView(h.label, lp);
+                Motion.applyPress(row);
+                Motion.enter(row, dp(5), 0.97f, (position % 8) * 18L, 210L);
                 row.setTag(h);
                 v = row;
             } else {
