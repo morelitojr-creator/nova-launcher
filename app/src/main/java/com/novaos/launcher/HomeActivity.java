@@ -22,7 +22,7 @@ import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.media.MediaController;
+import android.widget.MediaController;
 import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Bundle;
@@ -827,7 +827,7 @@ public class HomeActivity extends Activity {
     }
 
     private void showAppActions(AppEntry e) {
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        AlertDialog actionDialog = new AlertDialog.Builder(this)
                 .setTitle(e.label)
                 .setItems(new CharSequence[]{"Open normally", "Try floating · small", "Try floating · medium", "Try floating · large", "App info"}, (dialog, which) -> {
                     if (which == 0) launch(e);
@@ -837,7 +837,7 @@ public class HomeActivity extends Activity {
                     else openAppInfo(e);
                 })
                 .create();
-        showAnimatedDialog(dialog);
+        showAnimatedDialog(actionDialog);
     }
 
     /**
