@@ -1,6 +1,7 @@
 package com.novaos.launcher;
 
 import android.app.Notification;
+import android.app.RemoteInput;
 import android.content.ComponentName;
 import android.content.Context;
 import android.graphics.Bitmap;
@@ -38,6 +39,9 @@ public final class DynamicIslandService extends NotificationListenerService {
     private boolean connected;
     private static volatile boolean serviceConnected;
     private static volatile MediaController activeController;
+    private static volatile DynamicIslandService instance;
+    private static volatile Notification.Action replyAction;
+    private static volatile String latestNoticeKey;
 
     private final MediaSessionManager.OnActiveSessionsChangedListener mediaListener = controllers -> {
         updateControllerCallbacks(controllers);
@@ -97,6 +101,38 @@ public final class DynamicIslandService extends NotificationListenerService {
         }
     }
 
+    /** Sends an inline reply to the currently shown notification, if it supports one. */
+    public static boolean replyToLatest(String text) {
+        Notification.Action action = replyAction;
+        if (action == null || action.getActionIntent() == null || TextUtils.isEmpty(text)) return false;
+        RemoteInput[] inputs = action.getRemoteInputs();
+        if (inputs == null || inputs.length == 0) return false;
+        try {
+            Bundle results = new Bundle();
+            for (RemoteInput input : inputs) {
+                results.putCharSequence(input.getResultKey(), text);
+            }
+            android.content.Intent intent = new android.content.Intent();
+            RemoteInput.addResultsToIntent(inputs, intent, results);
+            action.getActionIntent().send(instance, 0, intent, null, null, null, null);
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    /** Dismisses the currently shown notification from the shade. */
+    public static boolean dismissLatestNotification() {
+        DynamicIslandService listener = instance;
+        if (listener == null || latestNoticeKey == null) return false;
+        try {
+            listener.cancelNotification(latestNoticeKey);
+            return true;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
     public static boolean skipPrevious() {
         MediaController controller = activeController;
         if (controller == null) return false;
@@ -111,6 +147,7 @@ public final class DynamicIslandService extends NotificationListenerService {
     @Override
     public void onListenerConnected() {
         super.onListenerConnected();
+        instance = this;
         connected = true;
         serviceConnected = true;
         handler.removeCallbacks(refreshLoop);
@@ -141,6 +178,9 @@ public final class DynamicIslandService extends NotificationListenerService {
 
     @Override
     public void onListenerDisconnected() {
+        instance = null;
+        replyAction = null;
+        latestNoticeKey = null;
         connected = false;
         serviceConnected = false;
         handler.removeCallbacks(refreshLoop);
@@ -160,8 +200,19 @@ public final class DynamicIslandService extends NotificationListenerService {
         if (TextUtils.isEmpty(detail)) detail = clean(extras.getCharSequence(Notification.EXTRA_TEXT));
         if (TextUtils.isEmpty(detail)) detail = clean(extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT));
         if (TextUtils.isEmpty(title) && TextUtils.isEmpty(detail)) return;
+        Notification.Action reply = null;
+        if (notification != null && notification.actions != null) {
+            for (Notification.Action candidate : notification.actions) {
+                if (candidate != null && candidate.getActionIntent() != null
+                        && candidate.getRemoteInputs() != null
+                        && candidate.getRemoteInputs().length > 0) {
+                    reply = candidate;
+                    break;
+                }
+            }
+        }
         notices.remove(sbn.getKey());
-        notices.put(sbn.getKey(), new Notice(title, detail, sbn.getPackageName()));
+        notices.put(sbn.getKey(), new Notice(title, detail, sbn.getPackageName(), sbn.getKey(), reply));
         while (notices.size() > 40) {
             String oldest = notices.keySet().iterator().next();
             notices.remove(oldest);
@@ -221,12 +272,15 @@ public final class DynamicIslandService extends NotificationListenerService {
         MediaInfo media = findMedia();
         Notice notice = null;
         for (Notice item : notices.values()) notice = item;
+        latestNoticeKey = notice == null ? null : notice.key;
+        replyAction = notice == null ? null : notice.replyAction;
         Snapshot next = new Snapshot(
                 media.title, media.detail, media.packageName, media.playing, media.albumArt,
                 notice == null ? "" : notice.title,
                 notice == null ? "" : notice.detail,
                 notice == null ? "" : notice.packageName,
-                notices.size());
+                notices.size(),
+                notice != null && notice.replyAction != null);
         if (next.sameAs(latest)) return; // polling must not spam broadcasts
         latest = next;
         sendUpdate();
@@ -304,9 +358,11 @@ public final class DynamicIslandService extends NotificationListenerService {
         public final String notificationDetail;
         public final String notificationPackage;
         public final int notificationCount;
+        public final boolean notificationCanReply;
 
         Snapshot(String musicTitle, String musicDetail, String musicPackage, boolean musicPlaying, Bitmap musicArt,
-                 String notificationTitle, String notificationDetail, String notificationPackage, int notificationCount) {
+                 String notificationTitle, String notificationDetail, String notificationPackage, int notificationCount,
+                 boolean notificationCanReply) {
             this.musicTitle = musicTitle;
             this.musicDetail = musicDetail;
             this.musicPackage = musicPackage;
@@ -316,10 +372,11 @@ public final class DynamicIslandService extends NotificationListenerService {
             this.notificationDetail = notificationDetail;
             this.notificationPackage = notificationPackage;
             this.notificationCount = notificationCount;
+            this.notificationCanReply = notificationCanReply;
         }
 
         static Snapshot empty() {
-            return new Snapshot("", "", null, false, null, "", "", null, 0);
+            return new Snapshot("", "", null, false, null, "", "", null, 0, false);
         }
 
         boolean sameAs(Snapshot other) {
@@ -332,7 +389,8 @@ public final class DynamicIslandService extends NotificationListenerService {
                     && TextUtils.equals(notificationTitle, other.notificationTitle)
                     && TextUtils.equals(notificationDetail, other.notificationDetail)
                     && TextUtils.equals(notificationPackage, other.notificationPackage)
-                    && notificationCount == other.notificationCount;
+                    && notificationCount == other.notificationCount
+                    && notificationCanReply == other.notificationCanReply;
         }
     }
 
@@ -340,11 +398,16 @@ public final class DynamicIslandService extends NotificationListenerService {
         final String title;
         final String detail;
         final String packageName;
+        final String key;
+        final Notification.Action replyAction;
 
-        Notice(String title, String detail, String packageName) {
+        Notice(String title, String detail, String packageName, String key,
+               Notification.Action replyAction) {
             this.title = title;
             this.detail = detail;
             this.packageName = packageName;
+            this.key = key;
+            this.replyAction = replyAction;
         }
     }
 

@@ -26,6 +26,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -53,6 +54,9 @@ public final class IslandOverlayService extends Service {
     private ImageView islandArt;
     private LinearLayout islandControls;
     private ImageView islandPlayPause, islandPrev, islandNext;
+    private ImageView islandReply, islandDismiss;
+    private LinearLayout islandReplyRow;
+    private EditText islandReplyText;
     private boolean islandExpanded;
     private ValueAnimator islandHeightAnimator;
     private int islandAnimGeneration;
@@ -268,7 +272,35 @@ public final class IslandOverlayService extends Service {
             restartIslandCollapse();
             render();
         }));
+        islandReply = islandControlButton(R.drawable.ic_reply, "Reply", () -> showIslandReply());
+        islandDismiss = islandControlButton(R.drawable.ic_win_close, "Dismiss notification", () -> {
+            DynamicIslandService.dismissLatestNotification();
+            restartIslandCollapse();
+            render();
+        });
+        ((LinearLayout) islandControls).addView(islandReply);
+        ((LinearLayout) islandControls).addView(islandDismiss);
         island.addView(islandControls);
+
+        islandReplyRow = new LinearLayout(this);
+        islandReplyRow.setOrientation(LinearLayout.HORIZONTAL);
+        islandReplyRow.setGravity(Gravity.CENTER_VERTICAL);
+        islandReplyRow.setPadding(0, dp(8), 0, 0);
+        islandReplyRow.setVisibility(View.GONE);
+        islandReplyText = new EditText(this);
+        islandReplyText.setHint("Write a reply");
+        islandReplyText.setHintTextColor(0xFF9AA3B2);
+        islandReplyText.setTextColor(0xFFFFFFFF);
+        islandReplyText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        islandReplyText.setSingleLine(true);
+        islandReplyText.setBackground(NovaTheme.pill(this, 18, 0x24FFFFFF, 0x1FFFFFFF));
+        islandReplyText.setPadding(dp(12), dp(8), dp(12), dp(8));
+        LinearLayout.LayoutParams replyLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        replyLp.rightMargin = dp(6);
+        islandReplyText.setLayoutParams(replyLp);
+        islandReplyRow.addView(islandReplyText);
+        islandReplyRow.addView(islandControlButton(R.drawable.ic_send, "Send reply", this::sendIslandReply));
+        island.addView(islandReplyRow);
 
         island.setOnClickListener(v -> {
             setIslandExpanded(!islandExpanded);
@@ -315,8 +347,54 @@ public final class IslandOverlayService extends Service {
                 Motion.pop(islandIcon, 0.85f, 0L, 260L);
             }
         } else {
+            hideIslandReply();
             animateIslandHeight(false);
         }
+    }
+
+    private void setIslandFocusable(boolean focusable) {
+        if (islandLp == null || wm == null || island == null) return;
+        if (focusable) {
+            islandLp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+            islandLp.flags |= WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
+        } else {
+            islandLp.flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+            islandLp.flags &= ~WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
+        }
+        try { wm.updateViewLayout(island, islandLp); } catch (RuntimeException ignored) { }
+    }
+
+    private void showIslandReply() {
+        if (islandReplyRow == null || islandReplyText == null) return;
+        islandReplyRow.setVisibility(View.VISIBLE);
+        Motion.pop(islandReplyRow, 0.95f, 0L, 200L);
+        restartIslandCollapse();
+        setIslandFocusable(true);
+        islandReplyText.requestFocus();
+        android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
+                getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) imm.showSoftInput(islandReplyText, 0);
+    }
+
+    private void hideIslandReply() {
+        if (islandReplyRow != null) islandReplyRow.setVisibility(View.GONE);
+        if (islandReplyText != null) {
+            islandReplyText.setText("");
+            android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
+                    getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(islandReplyText.getWindowToken(), 0);
+        }
+        setIslandFocusable(false);
+    }
+
+    private void sendIslandReply() {
+        String text = islandReplyText == null ? ""
+                : islandReplyText.getText().toString().trim();
+        boolean ok = DynamicIslandService.replyToLatest(text);
+        hideIslandReply();
+        restartIslandCollapse();
+        render();
+        Toast.makeText(this, ok ? "Reply sent" : "Couldn't send reply", Toast.LENGTH_SHORT).show();
     }
 
     /** Smoothly grows/shrinks the floating window to fit the controls row instead of jumping. */
@@ -417,6 +495,18 @@ public final class IslandOverlayService extends Service {
                 islandPlayPause.setVisibility(music ? View.VISIBLE : View.GONE);
                 if (music) islandPlayPause.setImageResource(
                         state.musicPlaying ? R.drawable.ic_pause : R.drawable.ic_play);
+            }
+            boolean notif = "notification".equals(islandKind);
+            if (islandReply != null) {
+                islandReply.setVisibility(notif && state.notificationCanReply ? View.VISIBLE : View.GONE);
+            }
+            if (islandDismiss != null) {
+                islandDismiss.setVisibility(notif ? View.VISIBLE : View.GONE);
+            }
+            if (!notif && islandReplyRow != null
+                    && islandReplyRow.getVisibility() == View.VISIBLE) {
+                islandReplyRow.setVisibility(View.GONE);
+                setIslandFocusable(false);
             }
         }
     }

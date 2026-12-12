@@ -129,6 +129,9 @@ public class HomeActivity extends Activity {
     private ImageView dynamicIslandArt;
     private LinearLayout dynamicIslandControls;
     private ImageView dynamicIslandPlayPause, dynamicIslandPrev, dynamicIslandNext;
+    private ImageView dynamicIslandReply, dynamicIslandDismiss;
+    private LinearLayout dynamicIslandReplyRow;
+    private EditText dynamicIslandReplyText;
     private boolean islandExpanded;
     private ValueAnimator islandHeightAnimator;
     private int islandAnimGeneration;
@@ -1210,7 +1213,35 @@ public class HomeActivity extends Activity {
             restartIslandCollapse();
             renderDynamicIsland();
         }));
+        dynamicIslandReply = islandControlButton(R.drawable.ic_reply, "Reply", () -> showIslandReply());
+        dynamicIslandDismiss = islandControlButton(R.drawable.ic_win_close, "Dismiss notification", () -> {
+            DynamicIslandService.dismissLatestNotification();
+            restartIslandCollapse();
+            renderDynamicIsland();
+        });
+        ((LinearLayout) dynamicIslandControls).addView(dynamicIslandReply);
+        ((LinearLayout) dynamicIslandControls).addView(dynamicIslandDismiss);
         dynamicIsland.addView(dynamicIslandControls);
+
+        dynamicIslandReplyRow = new LinearLayout(this);
+        dynamicIslandReplyRow.setOrientation(LinearLayout.HORIZONTAL);
+        dynamicIslandReplyRow.setGravity(Gravity.CENTER_VERTICAL);
+        dynamicIslandReplyRow.setPadding(0, dp(8), 0, 0);
+        dynamicIslandReplyRow.setVisibility(View.GONE);
+        dynamicIslandReplyText = new EditText(this);
+        dynamicIslandReplyText.setHint("Write a reply");
+        dynamicIslandReplyText.setHintTextColor(DIM);
+        dynamicIslandReplyText.setTextColor(TEXT);
+        dynamicIslandReplyText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        dynamicIslandReplyText.setSingleLine(true);
+        dynamicIslandReplyText.setBackground(NovaTheme.pill(this, 18, 0x24FFFFFF, 0x1FFFFFFF));
+        dynamicIslandReplyText.setPadding(dp(12), dp(8), dp(12), dp(8));
+        LinearLayout.LayoutParams replyLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        replyLp.rightMargin = dp(6);
+        dynamicIslandReplyText.setLayoutParams(replyLp);
+        dynamicIslandReplyRow.addView(dynamicIslandReplyText);
+        dynamicIslandReplyRow.addView(islandControlButton(R.drawable.ic_send, "Send reply", this::sendIslandReply));
+        dynamicIsland.addView(dynamicIslandReplyRow);
 
         dynamicIsland.setOnClickListener(v -> {
             setIslandExpanded(!islandExpanded);
@@ -1266,8 +1297,40 @@ public class HomeActivity extends Activity {
                 Motion.pop(dynamicIslandIcon, 0.85f, 0L, 260L);
             }
         } else {
+            hideIslandReply();
             animateIslandHeight(false);
         }
+    }
+
+    private void showIslandReply() {
+        if (dynamicIslandReplyRow == null || dynamicIslandReplyText == null) return;
+        dynamicIslandReplyRow.setVisibility(View.VISIBLE);
+        Motion.pop(dynamicIslandReplyRow, 0.95f, 0L, 200L);
+        restartIslandCollapse();
+        dynamicIslandReplyText.requestFocus();
+        android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
+                getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) imm.showSoftInput(dynamicIslandReplyText, 0);
+    }
+
+    private void hideIslandReply() {
+        if (dynamicIslandReplyRow != null) dynamicIslandReplyRow.setVisibility(View.GONE);
+        if (dynamicIslandReplyText != null) {
+            dynamicIslandReplyText.setText("");
+            android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
+                    getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(dynamicIslandReplyText.getWindowToken(), 0);
+        }
+    }
+
+    private void sendIslandReply() {
+        String text = dynamicIslandReplyText == null ? ""
+                : dynamicIslandReplyText.getText().toString().trim();
+        boolean ok = DynamicIslandService.replyToLatest(text);
+        hideIslandReply();
+        restartIslandCollapse();
+        renderDynamicIsland();
+        Toast.makeText(this, ok ? "Reply sent" : "Couldn't send reply", Toast.LENGTH_SHORT).show();
     }
 
     /** Smoothly grows/shrinks the island to fit the controls row instead of jumping height. */
@@ -1371,6 +1434,17 @@ public class HomeActivity extends Activity {
                 dynamicIslandPlayPause.setVisibility(music ? View.VISIBLE : View.GONE);
                 if (music) dynamicIslandPlayPause.setImageResource(
                         state.musicPlaying ? R.drawable.ic_pause : R.drawable.ic_play);
+            }
+            boolean notif = "notification".equals(islandKind);
+            if (dynamicIslandReply != null) {
+                dynamicIslandReply.setVisibility(notif && state.notificationCanReply ? View.VISIBLE : View.GONE);
+            }
+            if (dynamicIslandDismiss != null) {
+                dynamicIslandDismiss.setVisibility(notif ? View.VISIBLE : View.GONE);
+            }
+            if (!notif && dynamicIslandReplyRow != null
+                    && dynamicIslandReplyRow.getVisibility() == View.VISIBLE) {
+                dynamicIslandReplyRow.setVisibility(View.GONE);
             }
         }
     }

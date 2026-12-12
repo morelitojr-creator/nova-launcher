@@ -65,6 +65,8 @@ final class NovaWorkspace extends FrameLayout {
         int gx, gy, gw, gh;                        // gx.. = gesture start values
         boolean maximized;
         ValueAnimator boundsAnimator;
+        View bubble;
+        Drawable appIcon;
         Window(String id, FrameLayout frame, int x, int y, int w, int h) {
             this.id = id; this.frame = frame; this.x = x; this.y = y; this.w = w; this.h = h;
         }
@@ -270,6 +272,10 @@ final class NovaWorkspace extends FrameLayout {
     private void restore(String id) {
         Window old = windows.get(id);
         if (old != null) {
+            if (old.bubble != null) {
+                desktop.removeView(old.bubble);
+                old.bubble = null;
+            }
             if (old.frame.getVisibility() != VISIBLE) {
                 old.frame.setVisibility(VISIBLE);
                 Motion.enter(old.frame, px(8), 0.96f, 0L, ANIM_MS);
@@ -466,6 +472,7 @@ final class NovaWorkspace extends FrameLayout {
         int x = px(10) + offset;
         int y = px(12) + offset;
         final Window record = new Window(id, win, x, y, width, height);
+        record.appIcon = icon;
         windows.put(id, record);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(width, height, Gravity.TOP | Gravity.LEFT);
         lp.leftMargin = x; lp.topMargin = y;
@@ -473,20 +480,88 @@ final class NovaWorkspace extends FrameLayout {
         titleView.setOnTouchListener((v, event) -> drag(record, event));
         titleIcon.setOnTouchListener((v, event) -> drag(record, event));
         maximize.setOnClickListener(v -> maximize(record));
-        minimize.setOnClickListener(v -> {
-            cancelBoundsAnimation(record);
-            Motion.exit(win, px(8), 0.96f, ANIM_MS, () -> {
-                win.setVisibility(GONE); win.setAlpha(1f); win.setTranslationY(0f); win.setScaleX(1f); win.setScaleY(1f);
-            });
-        });
+        minimize.setOnClickListener(v -> minimizeToBubble(record));
         close.setOnClickListener(v -> {
             cancelBoundsAnimation(record);
+            if (record.bubble != null) {
+                desktop.removeView(record.bubble);
+                record.bubble = null;
+            }
             Motion.exit(win, px(8), 0.94f, ANIM_MS, () -> { desktop.removeView(win); windows.remove(id); });
         });
         win.setOnClickListener(v -> focus(record));
         grip.setOnTouchListener((v, event) -> resize(record, event));
         focus(record);
         Motion.pop(win, 0.94f, 0L, 250L);
+    }
+
+    /** Shrinks a converted app window into a draggable bubble; tap the bubble to restore it. */
+    private void minimizeToBubble(Window record) {
+        cancelBoundsAnimation(record);
+        if (record.bubble != null) return;
+        final int bubbleSize = px(54);
+        FrameLayout bubble = new FrameLayout(context);
+        bubble.setBackground(NovaTheme.pill(context, 27, 0xE6222F45, 0x66D7E8FF));
+        bubble.setElevation(px(18));
+        bubble.setContentDescription("Minimized NOVA window — tap to restore");
+        ImageView icon = new ImageView(context);
+        icon.setImageDrawable(record.appIcon);
+        icon.setContentDescription(record.id);
+        bubble.addView(icon, new FrameLayout.LayoutParams(px(34), px(34), Gravity.CENTER));
+        int bx = clampBubble(record.x + record.w - bubbleSize, desktop.getWidth() - bubbleSize);
+        int by = clampBubble(record.y, desktop.getHeight() - bubbleSize - px(70));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                bubbleSize, bubbleSize, Gravity.TOP | Gravity.LEFT);
+        lp.leftMargin = bx;
+        lp.topMargin = by;
+        record.bubble = bubble;
+        desktop.addView(bubble, lp);
+        record.frame.setVisibility(GONE);
+        record.frame.setAlpha(1f);
+        record.frame.setTranslationY(0f);
+        record.frame.setScaleX(1f);
+        record.frame.setScaleY(1f);
+        bubble.bringToFront();
+        Motion.pop(bubble, 0.6f, 0L, 260L);
+        bubble.setOnTouchListener((v, event) -> {
+            FrameLayout.LayoutParams blp = (FrameLayout.LayoutParams) v.getLayoutParams();
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    record.gx = (int) event.getRawX() - blp.leftMargin;
+                    record.gy = (int) event.getRawY() - blp.topMargin;
+                    record.gw = (int) event.getRawX();
+                    record.gh = (int) event.getRawY();
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    blp.leftMargin = clampBubble((int) event.getRawX() - record.gx,
+                            desktop.getWidth() - bubbleSize);
+                    blp.topMargin = clampBubble((int) event.getRawY() - record.gy,
+                            desktop.getHeight() - bubbleSize - px(70));
+                    v.setLayoutParams(blp);
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    if (Math.hypot(event.getRawX() - record.gw, event.getRawY() - record.gh) < px(12)) {
+                        restoreFromBubble(record);
+                    }
+                    return true;
+                default:
+                    return true;
+            }
+        });
+    }
+
+    private int clampBubble(int value, int max) {
+        return Math.max(0, Math.min(value, Math.max(0, max)));
+    }
+
+    private void restoreFromBubble(Window record) {
+        if (record.bubble != null) {
+            desktop.removeView(record.bubble);
+            record.bubble = null;
+        }
+        record.frame.setVisibility(VISIBLE);
+        focus(record);
+        Motion.pop(record.frame, 0.9f, 0L, 240L);
     }
 
     private boolean drag(Window record, MotionEvent e) {

@@ -295,14 +295,17 @@ public class NavService extends AccessibilityService {
         int buttonY = bottomMargin + padY;
         boolean ok = true;
         ok &= addDockedButton(startX + buttonW * 0, buttonY, buttonW, buttonH,
-                R.drawable.ic_nav_back, "Back", () -> performGlobalAction(GLOBAL_ACTION_BACK));
+                R.drawable.ic_nav_back, "Back (hold to lock screen)",
+                () -> performGlobalAction(GLOBAL_ACTION_BACK), this::lockScreen);
         ok &= addDockedButton(startX + buttonW * 1, buttonY, buttonW, buttonH,
-                R.drawable.ic_nav_home, "Home", () -> performGlobalAction(GLOBAL_ACTION_HOME));
+                R.drawable.ic_nav_home, "Home (hold for screenshot)",
+                () -> performGlobalAction(GLOBAL_ACTION_HOME), this::takeScreenshot);
         ok &= addDockedButton(startX + buttonW * 2, buttonY, buttonW, buttonH,
-                R.drawable.ic_nav_recents, "Recent apps", this::toggleRecents);
+                R.drawable.ic_nav_recents, "Recent apps (hold to clear history)",
+                this::toggleRecents, this::clearRecentsHistory);
         ok &= addDockedButton(startX + buttonW * 3, buttonY, buttonW, buttonH,
                 R.drawable.ic_nav_controls, "Notifications and quick settings",
-                () -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS));
+                () -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS), null);
         if (!ok) {
             // Never leave a half-built bar behind; the watchdog will retry cleanly.
             removeBarButtons();
@@ -315,7 +318,7 @@ public class NavService extends AccessibilityService {
 
     /** Adds one bottom-docked navigation button in its own small touchable window. */
     private boolean addDockedButton(int x, int y, int width, int height,
-                                    int iconRes, String description, Runnable action) {
+                                    int iconRes, String description, Runnable action, Runnable longAction) {
         ImageView button = new ImageView(this);
         button.setImageResource(iconRes);
         button.setColorFilter(0xFFEAF7FF);
@@ -327,6 +330,13 @@ public class NavService extends AccessibilityService {
             resetAutoHideTimer();
             action.run();
         });
+        if (longAction != null) {
+            button.setOnLongClickListener(v -> {
+                resetAutoHideTimer();
+                longAction.run();
+                return true;
+            });
+        }
         WindowManager.LayoutParams lp = overlayParams(width, height);
         lp.gravity = Gravity.BOTTOM | Gravity.LEFT;
         lp.x = x;
@@ -468,6 +478,10 @@ public class NavService extends AccessibilityService {
     }
 
     private void add(LinearLayout pill, int iconRes, String description, Runnable action) {
+        add(pill, iconRes, description, action, null);
+    }
+
+    private void add(LinearLayout pill, int iconRes, String description, Runnable action, Runnable longAction) {
         ImageView b = new ImageView(this);
         b.setImageResource(iconRes);
         b.setColorFilter(0xFFEAF7FF);
@@ -477,6 +491,13 @@ public class NavService extends AccessibilityService {
             resetAutoHideTimer();
             action.run();
         });
+        if (longAction != null) {
+            b.setOnLongClickListener(v -> {
+                resetAutoHideTimer();
+                longAction.run();
+                return true;
+            });
+        }
         b.setOnTouchListener((v, ev) -> {
             int a = ev.getActionMasked();
             if (a == MotionEvent.ACTION_DOWN) Motion.pressDown(v);
@@ -485,6 +506,28 @@ public class NavService extends AccessibilityService {
             return false;
         });
         pill.addView(b, new LinearLayout.LayoutParams(dp(52), dp(48)));
+    }
+
+    private void lockScreen() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
+        } else {
+            Toast.makeText(this, "Lock screen needs Android 9 or newer", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void takeScreenshot() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT);
+        } else {
+            Toast.makeText(this, "Screenshot needs Android 9 or newer", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void clearRecentsHistory() {
+        RecentApps.clear(this);
+        if (recentsOverlay != null) refreshRecentList();
+        Toast.makeText(this, "Recent apps cleared", Toast.LENGTH_SHORT).show();
     }
 
     private void toggleRecents() {
@@ -558,12 +601,12 @@ public class NavService extends AccessibilityService {
         panelNav.setPadding(dp(6), dp(4), dp(6), dp(4));
         panelNav.setBackground(glassBackground());
         panelNav.setElevation(dp(14));
-        add(panelNav, R.drawable.ic_nav_back, "Close Recents", this::removeRecents);
-        add(panelNav, R.drawable.ic_nav_home, "Home", () -> {
+        add(panelNav, R.drawable.ic_nav_back, "Close Recents (hold to lock)", this::removeRecents, this::lockScreen);
+        add(panelNav, R.drawable.ic_nav_home, "Home (hold for screenshot)", () -> {
             removeRecents();
             performGlobalAction(GLOBAL_ACTION_HOME);
-        });
-        add(panelNav, R.drawable.ic_nav_recents, "Close Recents", this::removeRecents);
+        }, this::takeScreenshot);
+        add(panelNav, R.drawable.ic_nav_recents, "Close Recents (hold to clear)", this::removeRecents, this::clearRecentsHistory);
         add(panelNav, R.drawable.ic_nav_controls, "Notifications and quick settings", () -> {
             removeRecents();
             performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
