@@ -2,7 +2,7 @@
 
 A minimal Android home screen for the NOVA OS project. It is a normal app: it does **not** replace or modify Android, and you can switch back or uninstall it at any time.
 
-**Status:** builds successfully in GitHub Actions. It has not been tested on the Vivo phone yet.
+**Status:** APKs have built in GitHub Actions. The owner's Vivo 1904 runs Android 11 / Funtouch OS 9. Installed apps can open in floating tasks, but the owner reports that their content/background can appear black. Immersive behavior still needs on-device checking after this change.
 
 ## What it does
 - A button-only home screen for **Apps**, **NOVA tools**, **Controls**, **Set up navigation**, and **Home settings**.
@@ -19,9 +19,9 @@ Android 10+ does not let apps switch Wi-Fi, Bluetooth or mobile data on and off.
 ## NOVA navigation bar (optional)
 A floating pill with **Back, Home, Recent apps, Notifications/quick settings**, drawn with the same line icons as the web preview. It is an Android *accessibility service*, so you turn it on yourself: tap **Set up navigation** on the home screen (or Settings → Accessibility → NOVA Navigation). Back, Home and Notifications use Android's supported accessibility actions. Recents is NOVA's own list of up to 12 apps opened from the Apps window; tap one to open it, × removes it from NOVA's list, and **Clear all** clears that list. Android does not let a regular launcher inspect or close every system task, so this is a launch history rather than a copy of Android's task cards.
 
-While enabled, the service reapplies immersive mode when apps or windows change so NOVA's controls can cover the system status and navigation bars. The draggable glass-style navigation pill hides after 10 seconds without selected accessibility activity events and reappears when activity is detected. The service requests immersive mode again as apps/windows change, but Android or Vivo may still reveal or override system bars. The button-only home screen also requests immersive mode. Back, Home and Notifications remain Android accessibility actions; a normal launcher cannot replace Android's privileged system navigation service. Turn NOVA Navigation off in Settings → Accessibility at any time. The service does not read screen contents or typing, and the app has no internet permission.
+While enabled, NOVA requests immersive mode for its accessibility overlays and retries shortly after accessibility activity and app/window transitions. The home screen also reapplies immersive mode after it resumes or regains focus, and NOVA-owned windows can extend into the display cutout on supported Android versions. The draggable glass-style navigation pill hides after 10 seconds without accessibility activity and reappears when activity is detected. Android and Vivo may still reveal or override system bars. A normal launcher cannot set immersive flags directly on every third-party app window or replace Android's privileged System UI; this is best effort. Back, Home and Notifications use Android accessibility actions. Turn NOVA Navigation off in Settings → Accessibility at any time. The service does not inspect event text or window content, and the app has no internet permission.
 
-The Android UI is a functional first pass and still needs visual polish, especially button hierarchy, spacing, and the bottom-left app window. Freeform app launches and immersive mode need checking on the actual Vivo phone.
+The Android UI is a functional first pass and still needs visual polish, especially button hierarchy, spacing, and the bottom-left app window. The current freeform bug is that some installed apps open in floating tasks with black content/background. Check immersive mode on the actual Vivo because OEM behavior can differ from the emulator.
 
 ## Get the APK (no computer tools needed)
 1. On GitHub open this repo, then the **Actions** tab, then **Build APK**.
@@ -33,7 +33,7 @@ The Android UI is a functional first pass and still needs visual polish, especia
 ## Updating
 Every build is signed with the same key (kept in this repo; it is a personal debug key), so a newer APK installs **over** the old one with no uninstall and keeps your settings. The one exception is a copy installed from a build made before this key was added (version 0.2.x or older): uninstall that one once.
 
-The home screen and accessibility overlay request immersive mode. Android may reveal system bars temporarily after an edge swipe or may ignore immersive/freeform requests on some Vivo builds.
+NOVA reapplies immersive requests on its home screen and accessibility overlays. Android may still reveal system bars temporarily or ignore requests on some Vivo builds.
 
 ## Go back
 Press Home, pick your old launcher, or go to Settings → Apps → Default apps → Home app. To remove NOVA Launcher: Settings → Apps → NOVA Launcher → Uninstall.
