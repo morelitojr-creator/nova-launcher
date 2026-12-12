@@ -3,7 +3,7 @@ package com.novaos.launcher;
 import android.app.Notification;
 import android.content.ComponentName;
 import android.media.MediaMetadata;
-import android.media.MediaSessionManager;
+import android.media.session.MediaSessionManager;
 import android.media.session.MediaController;
 import android.media.session.PlaybackState;
 import android.os.Bundle;
