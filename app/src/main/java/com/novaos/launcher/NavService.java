@@ -69,15 +69,16 @@ public class NavService extends AccessibilityService {
     }
 
     private void requestImmersive(View view) {
+        if (view == null) return;
+        // Keep sticky flags as a fallback even when WindowInsetsController is available.
+        view.setSystemUiVisibility(immersiveFlags());
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
             WindowInsetsController controller = view.getWindowInsetsController();
             if (controller != null) {
                 controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
                 controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
-                return;
             }
         }
-        view.setSystemUiVisibility(immersiveFlags());
     }
 
     private GradientDrawable glassBackground() {
@@ -87,6 +88,24 @@ public class NavService extends AccessibilityService {
         bg.setCornerRadius(dp(26));
         bg.setStroke(dp(1), 0x99D7F2FF);
         return bg;
+    }
+
+    private final Runnable reapplyImmersive = () -> {
+        if (bar != null) {
+            if (barParams != null && wm != null) {
+                barParams.systemUiVisibility = immersiveFlags();
+                try { wm.updateViewLayout(bar, barParams); } catch (RuntimeException ignored) { }
+            }
+            requestImmersive(bar);
+        }
+        if (recentsOverlay != null) requestImmersive(recentsOverlay);
+    };
+
+    // Retry after app/window transitions because the foreground app can replace system-bar flags.
+    private void scheduleImmersiveReapply() {
+        handler.removeCallbacks(reapplyImmersive);
+        handler.postDelayed(reapplyImmersive, 180L);
+        handler.postDelayed(reapplyImmersive, 700L);
     }
 
     private void resetAutoHideTimer() {
@@ -170,9 +189,13 @@ public class NavService extends AccessibilityService {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                        | WindowManager.LayoutParams.FLAG_FULLSCREEN,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.LEFT;
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
         lp.systemUiVisibility = immersiveFlags();
         int savedX = getSharedPreferences("nova-navigation", MODE_PRIVATE).getInt("x", (screenWidth - dp(220)) / 2);
         int savedY = getSharedPreferences("nova-navigation", MODE_PRIVATE).getInt("y", screenHeight - dp(78));
@@ -183,6 +206,7 @@ public class NavService extends AccessibilityService {
             wm.addView(pill, lp);
             bar = pill;
             requestImmersive(pill);
+            scheduleImmersiveReapply();
             resetAutoHideTimer();
         } catch (RuntimeException ignored) {
             bar = null;
@@ -301,14 +325,19 @@ public class NavService extends AccessibilityService {
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                        | WindowManager.LayoutParams.FLAG_FULLSCREEN,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.START;
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
         lp.systemUiVisibility = immersiveFlags();
         try {
             wm.addView(overlay, lp);
             recentsOverlay = overlay;
             requestImmersive(overlay);
+            scheduleImmersiveReapply();
             refreshRecentList();
         } catch (RuntimeException ex) {
             recentsOverlay = null;
@@ -403,6 +432,7 @@ public class NavService extends AccessibilityService {
         }
         recentsOverlay = null;
         recentList = null;
+        scheduleImmersiveReapply();
     }
 
     private void removeBar() {
@@ -413,13 +443,25 @@ public class NavService extends AccessibilityService {
         bar = null;
     }
 
-    @Override public boolean onUnbind(Intent intent) { removeBar(); return super.onUnbind(intent); }
-    @Override public void onDestroy() { handler.removeCallbacks(hideBar); removeBar(); super.onDestroy(); }
+    @Override public boolean onUnbind(Intent intent) {
+        removeBar();
+        handler.removeCallbacks(reapplyImmersive);
+        return super.onUnbind(intent);
+    }
+    @Override public void onDestroy() {
+        handler.removeCallbacks(hideBar);
+        removeBar();
+        handler.removeCallbacks(reapplyImmersive);
+        super.onDestroy();
+    }
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null) return;
-        // Reapply immersive mode when apps/windows change, without reading view text or content.
-        if (bar != null) requestImmersive(bar);
+        // Accessibility callbacks are activity signals only; event text/content is not inspected.
+        scheduleImmersiveReapply();
         resetAutoHideTimer();
     }
-    @Override public void onInterrupt() { handler.removeCallbacks(hideBar); }
+    @Override public void onInterrupt() {
+        handler.removeCallbacks(hideBar);
+        handler.removeCallbacks(reapplyImmersive);
+    }
 }
