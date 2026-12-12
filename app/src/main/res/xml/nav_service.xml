@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Minimal accessibility service: it draws NOVA navigation and presses its buttons.
-     It does not listen to accessibility events or read window contents. -->
+<!-- NOVA navigation receives window, click, scroll, and focus events to reapply immersive mode and reveal the bar after activity. It does not retrieve window content. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowsChanged|typeViewClicked|typeViewLongClicked|typeViewScrolled|typeViewFocused|typeViewSelected|typeViewTextChanged"
     android:canRetrieveWindowContent="false"
     android:description="@string/nav_service_desc"
     android:notificationTimeout="100" />

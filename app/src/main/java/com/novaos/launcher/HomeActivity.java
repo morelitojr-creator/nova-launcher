@@ -89,6 +89,8 @@ public class HomeActivity extends Activity {
     private TextView navLink;
     private AppAdapter adapter;
     private NovaWorkspace novaWorkspace;
+    private FrameLayout appDrawer;
+    private FrameLayout appDrawerCard;
     private boolean receiversRegistered;
 
     // control panel
@@ -185,13 +187,21 @@ public class HomeActivity extends Activity {
         navLink.setPadding(0, dp(6), 0, dp(6));
         navLink.setOnClickListener(v -> openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS));
         TextView miniApps = new TextView(this);
-        miniApps.setText("NOVA apps");
+        miniApps.setText("NOVA tools");
         miniApps.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         miniApps.setTextColor(ACCENT);
         miniApps.setGravity(Gravity.END);
         miniApps.setPadding(0, dp(6), 0, dp(6));
         miniApps.setOnClickListener(v -> novaWorkspace.showWorkspace());
         right.addView(miniApps);
+        TextView appsLink = new TextView(this);
+        appsLink.setText("Apps");
+        appsLink.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        appsLink.setTextColor(ACCENT);
+        appsLink.setGravity(Gravity.END);
+        appsLink.setPadding(0, dp(6), 0, dp(6));
+        appsLink.setOnClickListener(v -> openAppDrawer());
+        right.addView(appsLink);
         right.addView(controls);
         right.addView(navLink);
         right.addView(settings);
@@ -224,7 +234,6 @@ public class HomeActivity extends Activity {
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sp.topMargin = dp(8);
         sp.bottomMargin = dp(8);
-        root.addView(search, sp);
 
         // ---- app list ----
         adapter = new AppAdapter();
@@ -235,12 +244,12 @@ public class HomeActivity extends Activity {
         listView.setSelector(android.R.color.transparent);
         listView.setVerticalScrollBarEnabled(false);
         listView.setAdapter(adapter);
-        listView.setOnItemClickListener((p, v, pos, id) -> launch(shown.get(pos)));
+        listView.setOnItemClickListener((p, v, pos, id) -> launchFloating(shown.get(pos)));
         listView.setOnItemLongClickListener((p, v, pos, id) -> { showAppActions(shown.get(pos)); return true; });
-        root.addView(listView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         FrameLayout frame = new FrameLayout(this);
         frame.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        buildAppDrawer(frame, sp);
         novaWorkspace = new NovaWorkspace(this, this::dp);
         frame.addView(novaWorkspace, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         buildPanel(frame);
@@ -324,6 +333,7 @@ public class HomeActivity extends Activity {
         super.onNewIntent(intent);
         closePanel();
         novaWorkspace.hideWorkspace();
+        closeAppDrawer();
         search.setText("");
         search.clearFocus();
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -334,6 +344,7 @@ public class HomeActivity extends Activity {
     /** A home screen has nowhere to go "back" to. Back only clears the search box. */
     @Override
     public void onBackPressed() {
+        if (appDrawer != null && appDrawer.getVisibility() == View.VISIBLE) { closeAppDrawer(); return; }
         if (novaWorkspace != null && novaWorkspace.getVisibility() == View.VISIBLE) { novaWorkspace.hideWorkspace(); return; }
         if (panel.getVisibility() == View.VISIBLE) { closePanel(); return; }
         if (search.length() > 0) search.setText("");
@@ -404,6 +415,112 @@ public class HomeActivity extends Activity {
         } catch (ActivityNotFoundException | SecurityException ex) {
             Toast.makeText(this, "Can't open " + e.label, Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private void buildAppDrawer(FrameLayout host, LinearLayout.LayoutParams searchParams) {
+        appDrawer = new FrameLayout(this);
+        appDrawer.setVisibility(View.GONE);
+        appDrawer.setBackgroundColor(0x66070A10);
+        appDrawer.setOnClickListener(v -> closeAppDrawer());
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(12), dp(10), dp(12), dp(12));
+        card.setBackground(makeCardBackground());
+        card.setElevation(dp(18));
+        card.setClickable(true);
+        card.setOnClickListener(v -> { });
+
+        LinearLayout titlebar = new LinearLayout(this);
+        titlebar.setOrientation(LinearLayout.HORIZONTAL);
+        titlebar.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = new TextView(this);
+        title.setText("Installed apps");
+        title.setTextColor(TEXT);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        titlebar.addView(title, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        TextView close = new TextView(this);
+        close.setText("×");
+        close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 27);
+        close.setTextColor(TEXT);
+        close.setGravity(Gravity.CENTER);
+        close.setContentDescription("Close installed apps");
+        titlebar.addView(close, new LinearLayout.LayoutParams(dp(42), dp(44)));
+        close.setOnClickListener(v -> closeAppDrawer());
+        card.addView(titlebar);
+
+        searchParams.topMargin = dp(6);
+        searchParams.bottomMargin = dp(8);
+        card.addView(search, searchParams);
+        card.addView(listView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+        int width = Math.max(dp(280), Math.min(dp(360), metrics.widthPixels - dp(28)));
+        int height = Math.max(dp(280), Math.min(dp(480), metrics.heightPixels - dp(150)));
+        appDrawerCard = new FrameLayout(this);
+        appDrawerCard.addView(card, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        FrameLayout.LayoutParams cardParams = new FrameLayout.LayoutParams(width, height, Gravity.TOP | Gravity.LEFT);
+        cardParams.leftMargin = dp(14);
+        cardParams.topMargin = Math.max(dp(40), metrics.heightPixels - height - dp(84));
+        appDrawer.addView(appDrawerCard, cardParams);
+
+        title.setOnTouchListener(new View.OnTouchListener() {
+            private float startX, startY;
+            private int left, top;
+            private boolean moved;
+            @Override public boolean onTouch(View view, MotionEvent event) {
+                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) appDrawerCard.getLayoutParams();
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        startX = event.getRawX(); startY = event.getRawY();
+                        left = lp.leftMargin; top = lp.topMargin; moved = false;
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        int dx = Math.round(event.getRawX() - startX);
+                        int dy = Math.round(event.getRawY() - startY);
+                        if (Math.abs(dx) + Math.abs(dy) > dp(5)) moved = true;
+                        if (moved) {
+                            lp.leftMargin = Math.max(0, Math.min(left + dx, appDrawer.getWidth() - appDrawerCard.getWidth()));
+                            lp.topMargin = Math.max(0, Math.min(top + dy, appDrawer.getHeight() - appDrawerCard.getHeight()));
+                            appDrawerCard.setLayoutParams(lp);
+                        }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        return true;
+                    default:
+                        return true;
+                }
+            }
+        });
+        host.addView(appDrawer, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private GradientDrawable makeCardBackground() {
+        GradientDrawable background = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xEE263246, 0xEA111722});
+        background.setCornerRadius(dp(20));
+        background.setStroke(dp(1), 0x88D7F2FF);
+        return background;
+    }
+
+    private void openAppDrawer() {
+        if (novaWorkspace != null) novaWorkspace.hideWorkspace();
+        if (panel != null) closePanel();
+        if (appDrawer != null) {
+            appDrawer.setVisibility(View.VISIBLE);
+            appDrawer.bringToFront();
+            applyFilter();
+        }
+    }
+
+    private void closeAppDrawer() {
+        if (appDrawer != null) appDrawer.setVisibility(View.GONE);
+        if (search != null) search.clearFocus();
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null && search != null) imm.hideSoftInputFromWindow(search.getWindowToken(), 0);
     }
 
     private void showAppActions(AppEntry e) {

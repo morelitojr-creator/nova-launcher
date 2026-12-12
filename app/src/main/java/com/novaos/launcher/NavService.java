@@ -6,11 +6,15 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.PixelFormat;
+import android.graphics.Point;
+import android.os.Handler;
+import android.os.Looper;
 import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.ViewGroup;
@@ -40,6 +44,16 @@ public class NavService extends AccessibilityService {
     private View bar;
     private View recentsOverlay;
     private LinearLayout recentList;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private static final long AUTO_HIDE_MS = 10_000L;
+    private WindowManager.LayoutParams barParams;
+    private int screenWidth, screenHeight, touchSlop;
+    private float touchStartX, touchStartY;
+    private int positionStartX, positionStartY;
+    private boolean dragging;
+    private final Runnable hideBar = () -> {
+        if (bar != null && recentsOverlay == null) bar.setVisibility(View.INVISIBLE);
+    };
 
     private int dp(int v) {
         return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()));
@@ -66,26 +80,89 @@ public class NavService extends AccessibilityService {
         view.setSystemUiVisibility(immersiveFlags());
     }
 
+    private GradientDrawable glassBackground() {
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xD82D3B50, 0xB8101520});
+        bg.setCornerRadius(dp(26));
+        bg.setStroke(dp(1), 0x99D7F2FF);
+        return bg;
+    }
+
+    private void resetAutoHideTimer() {
+        if (bar == null) return;
+        handler.removeCallbacks(hideBar);
+        bar.setVisibility(View.VISIBLE);
+        handler.postDelayed(hideBar, AUTO_HIDE_MS);
+    }
+
+    private boolean handleBarTouch(View target, MotionEvent event) {
+        if (barParams == null || bar == null) return false;
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                target.setAlpha(0.58f);
+                touchStartX = event.getRawX();
+                touchStartY = event.getRawY();
+                positionStartX = barParams.x;
+                positionStartY = barParams.y;
+                dragging = false;
+                handler.removeCallbacks(hideBar);
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                float dx = event.getRawX() - touchStartX;
+                float dy = event.getRawY() - touchStartY;
+                if (!dragging && Math.hypot(dx, dy) > touchSlop) dragging = true;
+                if (dragging) {
+                    barParams.x = clamp(positionStartX + Math.round(dx), 0, screenWidth - bar.getWidth());
+                    barParams.y = clamp(positionStartY + Math.round(dy), 0, screenHeight - bar.getHeight());
+                    try { wm.updateViewLayout(bar, barParams); } catch (RuntimeException ignored) { }
+                }
+                return true;
+            case MotionEvent.ACTION_UP:
+                target.setAlpha(1f);
+                if (dragging) saveBarPosition();
+                else target.performClick();
+                resetAutoHideTimer();
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                target.setAlpha(1f);
+                resetAutoHideTimer();
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    private int clamp(int value, int min, int max) {
+        return Math.max(min, Math.min(value, Math.max(min, max)));
+    }
+
+    private void saveBarPosition() {
+        getSharedPreferences("nova-navigation", MODE_PRIVATE).edit()
+                .putInt("x", barParams.x).putInt("y", barParams.y).apply();
+    }
+
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         if (wm == null || bar != null) return;
+        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+        screenWidth = metrics.widthPixels;
+        screenHeight = metrics.heightPixels;
+        touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
 
         LinearLayout pill = new LinearLayout(this);
         pill.setOrientation(LinearLayout.HORIZONTAL);
         pill.setGravity(Gravity.CENTER);
         pill.setPadding(dp(6), dp(4), dp(6), dp(4));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xEE141821);
-        bg.setCornerRadius(dp(24));
-        bg.setStroke(dp(1), 0x33FFFFFF);
-        pill.setBackground(bg);
+        pill.setBackground(glassBackground());
+        pill.setElevation(dp(14));
 
-        add(pill, R.drawable.ic_nav_back, "Back", () -> performGlobalAction(GLOBAL_ACTION_BACK));
-        add(pill, R.drawable.ic_nav_home, "Home", () -> performGlobalAction(GLOBAL_ACTION_HOME));
-        add(pill, R.drawable.ic_nav_recents, "Recent apps", this::toggleRecents);
-        add(pill, R.drawable.ic_nav_controls, "Notifications and quick settings", () -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS));
+        add(pill, R.drawable.ic_nav_back, "Back", () -> performGlobalAction(GLOBAL_ACTION_BACK), true);
+        add(pill, R.drawable.ic_nav_home, "Home", () -> performGlobalAction(GLOBAL_ACTION_HOME), true);
+        add(pill, R.drawable.ic_nav_recents, "Recent apps", this::toggleRecents, true);
+        add(pill, R.drawable.ic_nav_controls, "Notifications and quick settings", () -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS), true);
 
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
@@ -95,28 +172,39 @@ public class NavService extends AccessibilityService {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
-        lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        lp.y = dp(14);
+        lp.gravity = Gravity.TOP | Gravity.LEFT;
         lp.systemUiVisibility = immersiveFlags();
+        int savedX = getSharedPreferences("nova-navigation", MODE_PRIVATE).getInt("x", (screenWidth - dp(220)) / 2);
+        int savedY = getSharedPreferences("nova-navigation", MODE_PRIVATE).getInt("y", screenHeight - dp(78));
+        lp.x = clamp(savedX, 0, screenWidth - dp(220));
+        lp.y = clamp(savedY, 0, screenHeight - dp(56));
+        barParams = lp;
         try {
             wm.addView(pill, lp);
             bar = pill;
             requestImmersive(pill);
+            resetAutoHideTimer();
         } catch (RuntimeException ignored) {
             bar = null;
         }
     }
 
-    private void add(LinearLayout pill, int iconRes, String description, Runnable action) {
+    private void add(LinearLayout pill, int iconRes, String description, Runnable action, boolean draggableBar) {
         ImageView b = new ImageView(this);
         b.setImageResource(iconRes);
+        b.setColorFilter(0xFFEAF7FF);
         b.setContentDescription(description);
         b.setPadding(dp(12), dp(12), dp(12), dp(12));
-        b.setOnClickListener(v -> action.run());
+        b.setOnClickListener(v -> {
+            resetAutoHideTimer();
+            action.run();
+        });
         b.setOnTouchListener((v, ev) -> {
             int a = ev.getActionMasked();
-            if (a == MotionEvent.ACTION_DOWN) v.setAlpha(0.5f);
+            if (a == MotionEvent.ACTION_DOWN) v.setAlpha(0.58f);
             else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) v.setAlpha(1f);
+            if (draggableBar) return handleBarTouch(v, ev);
+            if (a == MotionEvent.ACTION_UP) resetAutoHideTimer();
             return false;
         });
         pill.addView(b, new LinearLayout.LayoutParams(dp(52), dp(48)));
@@ -190,20 +278,18 @@ public class NavService extends AccessibilityService {
         panelNav.setGravity(Gravity.CENTER);
         panelNav.setPadding(dp(6), dp(4), dp(6), dp(4));
         GradientDrawable panelNavBg = new GradientDrawable();
-        panelNavBg.setColor(0xEE141821);
-        panelNavBg.setCornerRadius(dp(24));
-        panelNavBg.setStroke(dp(1), 0x33FFFFFF);
-        panelNav.setBackground(panelNavBg);
-        add(panelNav, R.drawable.ic_nav_back, "Close Recents", this::removeRecents);
+        panelNav.setBackground(glassBackground());
+        panelNav.setElevation(dp(14));
+        add(panelNav, R.drawable.ic_nav_back, "Close Recents", this::removeRecents, false);
         add(panelNav, R.drawable.ic_nav_home, "Home", () -> {
             removeRecents();
             performGlobalAction(GLOBAL_ACTION_HOME);
-        });
-        add(panelNav, R.drawable.ic_nav_recents, "Close Recents", this::removeRecents);
+        }, false);
+        add(panelNav, R.drawable.ic_nav_recents, "Close Recents", this::removeRecents, false);
         add(panelNav, R.drawable.ic_nav_controls, "Notifications and quick settings", () -> {
             removeRecents();
             performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
-        });
+        }, false);
         FrameLayout.LayoutParams panelNavParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
@@ -328,7 +414,12 @@ public class NavService extends AccessibilityService {
     }
 
     @Override public boolean onUnbind(Intent intent) { removeBar(); return super.onUnbind(intent); }
-    @Override public void onDestroy() { removeBar(); super.onDestroy(); }
-    @Override public void onAccessibilityEvent(AccessibilityEvent event) { }
-    @Override public void onInterrupt() { }
+    @Override public void onDestroy() { handler.removeCallbacks(hideBar); removeBar(); super.onDestroy(); }
+    @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (event == null) return;
+        // Reapply immersive mode when apps/windows change, without reading view text or content.
+        if (bar != null) requestImmersive(bar);
+        resetAutoHideTimer();
+    }
+    @Override public void onInterrupt() { handler.removeCallbacks(hideBar); }
 }
