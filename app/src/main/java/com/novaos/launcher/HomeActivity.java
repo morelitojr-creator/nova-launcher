@@ -189,8 +189,9 @@ public class HomeActivity extends Activity {
         search.setImeOptions(EditorInfo.IME_ACTION_GO);
         search.setPadding(dp(16), dp(12), dp(16), dp(12));
         GradientDrawable box = new GradientDrawable();
-        box.setColor(SURFACE);
-        box.setCornerRadius(dp(14));
+        box.setColor(0x26FFFFFF);
+        box.setCornerRadius(dp(16));
+        box.setStroke(dp(1), 0x33D7F2FF);
         search.setBackground(box);
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
@@ -210,7 +211,8 @@ public class HomeActivity extends Activity {
         listView = new GridView(this);
         float widthDp = getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density;
         listView.setNumColumns(Math.max(3, (int) (widthDp / 88)));   // more columns in landscape
-        listView.setVerticalSpacing(dp(6));
+        listView.setVerticalSpacing(dp(8));
+        listView.setHorizontalSpacing(dp(8));
         listView.setSelector(android.R.color.transparent);
         listView.setVerticalScrollBarEnabled(false);
         listView.setAdapter(adapter);
@@ -439,7 +441,7 @@ public class HomeActivity extends Activity {
         titlebar.setOrientation(LinearLayout.HORIZONTAL);
         titlebar.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(this);
-        title.setText("Installed apps");
+        title.setText("Apps");
         title.setTextColor(TEXT);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -454,7 +456,7 @@ public class HomeActivity extends Activity {
         close.setOnClickListener(v -> closeAppDrawer());
         card.addView(titlebar);
         TextView hint = new TextView(this);
-        hint.setText("Tap for medium · long-press for size options");
+        hint.setText("Tap to open floating · hold for sizes");
         hint.setTextColor(DIM);
         hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         hint.setPadding(dp(2), dp(2), dp(2), dp(4));
@@ -611,7 +613,7 @@ public class HomeActivity extends Activity {
 
     private void buildPanel(FrameLayout frame) {
         panel = new FrameLayout(this);
-        panel.setBackgroundColor(0x99000000);
+        panel.setBackgroundColor(0x80070A10);
         panel.setVisibility(View.GONE);
         panel.setFitsSystemWindows(true);
         panel.setOnClickListener(v -> closePanel());   // tap outside the card closes it
@@ -621,8 +623,10 @@ public class HomeActivity extends Activity {
         card.setPadding(dp(12), dp(14), dp(12), dp(6));
         card.setClickable(true);                        // taps inside the card must not close the panel
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(BG);
-        bg.setCornerRadii(new float[]{0, 0, 0, 0, dp(22), dp(22), dp(22), dp(22)});
+        bg.setColors(new int[]{0xF2263246, 0xF2111722});
+        bg.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
+        bg.setStroke(dp(1), 0x55D7F2FF);
+        bg.setCornerRadii(new float[]{0, 0, 0, 0, dp(26), dp(26), dp(26), dp(26)});
         card.setBackground(bg);
 
         tFlash = tile(this::toggleTorch);
@@ -702,8 +706,9 @@ public class HomeActivity extends Activity {
         t.setText(title + "\n" + sub);
         t.setTextColor(active ? BG : TEXT);
         GradientDrawable g = new GradientDrawable();
-        g.setColor(active ? ACCENT : SURFACE);
-        g.setCornerRadius(dp(16));
+        g.setColor(active ? 0xEE7AA2FF : 0x26FFFFFF);
+        g.setCornerRadius(dp(18));
+        g.setStroke(dp(1), active ? 0xAAD7F2FF : 0x33D7F2FF);
         t.setBackground(g);
     }
 
@@ -878,6 +883,10 @@ public class HomeActivity extends Activity {
                 row.setOrientation(LinearLayout.VERTICAL);
                 row.setGravity(Gravity.CENTER_HORIZONTAL);
                 row.setPadding(dp(2), dp(10), dp(2), dp(10));
+                GradientDrawable cell = new GradientDrawable();
+                cell.setColor(0x14FFFFFF);
+                cell.setCornerRadius(dp(16));
+                row.setBackground(cell);
                 h = new Holder();
                 h.icon = new ImageView(HomeActivity.this);
                 row.addView(h.icon, new LinearLayout.LayoutParams(dp(48), dp(48)));
