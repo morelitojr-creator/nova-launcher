@@ -46,6 +46,10 @@ public final class IslandOverlayService extends Service {
     private ImageView islandIcon;
     private TextView islandTitle, islandDetail;
     private ImageView islandArt;
+    private View islandControls;
+    private ImageView islandPlayPause, islandPrev, islandNext;
+    private boolean islandExpanded;
+    private final Runnable collapseIsland = () -> setIslandExpanded(false);
     private int batteryPercent = -1;
     private boolean charging;
     private int islandCycle;
@@ -134,6 +138,7 @@ public final class IslandOverlayService extends Service {
     public void onDestroy() {
         running = false;
         handler.removeCallbacks(watchdog);
+        handler.removeCallbacks(collapseIsland);
         if (receiversRegistered) {
             try { unregisterReceiver(batteryReceiver); } catch (RuntimeException ignored) { }
             try { unregisterReceiver(islandReceiver); } catch (RuntimeException ignored) { }
@@ -175,20 +180,24 @@ public final class IslandOverlayService extends Service {
 
     private void buildIsland() {
         island = new LinearLayout(this);
-        island.setOrientation(LinearLayout.HORIZONTAL);
-        island.setGravity(Gravity.CENTER_VERTICAL);
+        island.setOrientation(LinearLayout.VERTICAL);
         island.setPadding(dp(14), dp(8), dp(16), dp(8));
         island.setBackground(NovaTheme.glassStrong(this, 26));
         NovaTheme.elevate(island, this, 16);
         island.setClickable(true);
-        island.setContentDescription("NOVA Dynamic Island. Tap to cycle live information; long press to open its app.");
+        island.setContentDescription("NOVA Dynamic Island. Tap to expand controls; long press to open its app.");
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        island.addView(row);
 
         islandIcon = new ImageView(this);
         islandIcon.setImageResource(R.drawable.ic_sparkle);
         islandIcon.setColorFilter(0xFF9BC2FF);
         islandIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         islandIcon.setContentDescription("NOVA status");
-        island.addView(islandIcon, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        row.addView(islandIcon, new LinearLayout.LayoutParams(dp(26), dp(26)));
 
         islandArt = new ImageView(this);
         islandArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -198,7 +207,7 @@ public final class IslandOverlayService extends Service {
         artBg.setCornerRadius(dp(10));
         islandArt.setBackground(artBg);
         islandArt.setClipToOutline(true);
-        island.addView(islandArt, new LinearLayout.LayoutParams(dp(30), dp(30)));
+        row.addView(islandArt, new LinearLayout.LayoutParams(dp(30), dp(30)));
 
         LinearLayout labels = new LinearLayout(this);
         labels.setOrientation(LinearLayout.VERTICAL);
@@ -216,11 +225,83 @@ public final class IslandOverlayService extends Service {
         islandDetail.setEllipsize(TextUtils.TruncateAt.END);
         labels.addView(islandTitle, new LinearLayout.LayoutParams(dp(206), ViewGroup.LayoutParams.WRAP_CONTENT));
         labels.addView(islandDetail, new LinearLayout.LayoutParams(dp(206), ViewGroup.LayoutParams.WRAP_CONTENT));
-        island.addView(labels);
+        row.addView(labels);
 
-        island.setOnClickListener(v -> { islandCycle++; render(); });
+        islandControls = new LinearLayout(this);
+        islandControls.setOrientation(LinearLayout.HORIZONTAL);
+        islandControls.setGravity(Gravity.CENTER);
+        islandControls.setPadding(0, dp(6), 0, 0);
+        islandControls.setVisibility(View.GONE);
+        islandPrev = islandControlButton(R.drawable.ic_prev, "Previous track", () -> {
+            DynamicIslandService.skipPrevious();
+            restartIslandCollapse();
+            render();
+        });
+        islandPlayPause = islandControlButton(R.drawable.ic_pause, "Play or pause", () -> {
+            DynamicIslandService.playPause();
+            restartIslandCollapse();
+            render();
+        });
+        islandNext = islandControlButton(R.drawable.ic_next, "Next track", () -> {
+            DynamicIslandService.skipNext();
+            restartIslandCollapse();
+            render();
+        });
+        ((LinearLayout) islandControls).addView(islandPrev);
+        ((LinearLayout) islandControls).addView(islandPlayPause);
+        ((LinearLayout) islandControls).addView(islandNext);
+        ((LinearLayout) islandControls).addView(islandControlButton(R.drawable.ic_open, "Open app", () -> {
+            restartIslandCollapse();
+            openTarget();
+        }));
+        ((LinearLayout) islandControls).addView(islandControlButton(R.drawable.ic_sparkle, "Show next update", () -> {
+            islandCycle++;
+            restartIslandCollapse();
+            render();
+        }));
+        island.addView(islandControls);
+
+        island.setOnClickListener(v -> {
+            setIslandExpanded(!islandExpanded);
+            render();
+        });
         island.setOnLongClickListener(v -> { openTarget(); return true; });
         Motion.applyPress(island);
+    }
+
+    private ImageView islandControlButton(int iconRes, String description, Runnable action) {
+        ImageView button = new ImageView(this);
+        button.setImageResource(iconRes);
+        button.setColorFilter(0xFFFFFFFF);
+        button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        button.setPadding(dp(9), dp(9), dp(9), dp(9));
+        button.setContentDescription(description);
+        button.setBackground(NovaTheme.pill(this, 19, 0x24FFFFFF, 0x1FFFFFFF));
+        button.setClickable(true);
+        Motion.applyPress(button);
+        button.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(38), dp(38));
+        lp.leftMargin = dp(3);
+        lp.rightMargin = dp(3);
+        button.setLayoutParams(lp);
+        return button;
+    }
+
+    /** Expands the floating island in place; it stays open while used, collapsing after 10s idle. */
+    private void setIslandExpanded(boolean expanded) {
+        islandExpanded = expanded;
+        if (islandControls != null) {
+            islandControls.setVisibility(expanded ? View.VISIBLE : View.GONE);
+            if (expanded) Motion.pop(islandControls, 0.92f, 0L, 220L);
+        }
+        handler.removeCallbacks(collapseIsland);
+        if (expanded) handler.postDelayed(collapseIsland, 10000L);
+    }
+
+    private void restartIslandCollapse() {
+        if (!islandExpanded) return;
+        handler.removeCallbacks(collapseIsland);
+        handler.postDelayed(collapseIsland, 10000L);
     }
 
     private void render() {
@@ -232,7 +313,9 @@ public final class IslandOverlayService extends Service {
         if (charging) options.add("charging");
         if (!TextUtils.isEmpty(state.notificationTitle)) options.add("notification");
         if (options.isEmpty()) options.add("battery");
-        islandKind = options.get(islandCycle % options.size());
+        if (!(islandExpanded && options.contains(islandKind))) {
+            islandKind = options.get(islandCycle % options.size());
+        }
         islandPackage = null;
         showArt(null);
 
@@ -268,6 +351,18 @@ public final class IslandOverlayService extends Service {
             islandDetail.setText(batteryPercent >= 0
                     ? batteryPercent + "%" + (charging ? " · charging" : " remaining")
                     : "Tap for live updates");
+        }
+
+        if (islandControls != null) {
+            boolean music = "music".equals(islandKind);
+            islandControls.setVisibility(islandExpanded ? View.VISIBLE : View.GONE);
+            if (islandPrev != null) islandPrev.setVisibility(music ? View.VISIBLE : View.GONE);
+            if (islandNext != null) islandNext.setVisibility(music ? View.VISIBLE : View.GONE);
+            if (islandPlayPause != null) {
+                islandPlayPause.setVisibility(music ? View.VISIBLE : View.GONE);
+                if (music) islandPlayPause.setImageResource(
+                        state.musicPlaying ? R.drawable.ic_pause : R.drawable.ic_play);
+            }
         }
     }
 

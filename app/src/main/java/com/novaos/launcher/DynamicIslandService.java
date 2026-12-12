@@ -37,6 +37,7 @@ public final class DynamicIslandService extends NotificationListenerService {
     private final Map<MediaController, MediaController.Callback> mediaCallbacks = new LinkedHashMap<>();
     private boolean connected;
     private static volatile boolean serviceConnected;
+    private static volatile MediaController activeController;
 
     private final MediaSessionManager.OnActiveSessionsChangedListener mediaListener = controllers -> {
         updateControllerCallbacks(controllers);
@@ -68,6 +69,43 @@ public final class DynamicIslandService extends NotificationListenerService {
 
     public static Snapshot snapshot() {
         return latest;
+    }
+
+    /** Transport controls for the expanded island; false when no session is active. */
+    public static boolean playPause() {
+        MediaController controller = activeController;
+        if (controller == null) return false;
+        try {
+            PlaybackState playback = controller.getPlaybackState();
+            boolean playing = playback != null && playback.getState() == PlaybackState.STATE_PLAYING;
+            if (playing) controller.getTransportControls().pause();
+            else controller.getTransportControls().play();
+            return true;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    public static boolean skipNext() {
+        MediaController controller = activeController;
+        if (controller == null) return false;
+        try {
+            controller.getTransportControls().skipToNext();
+            return true;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    public static boolean skipPrevious() {
+        MediaController controller = activeController;
+        if (controller == null) return false;
+        try {
+            controller.getTransportControls().skipToPrevious();
+            return true;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
     }
 
     @Override
@@ -195,7 +233,10 @@ public final class DynamicIslandService extends NotificationListenerService {
     }
 
     private MediaInfo findMedia() {
-        if (mediaSessionManager == null) return MediaInfo.empty();
+        if (mediaSessionManager == null) {
+            activeController = null;
+            return MediaInfo.empty();
+        }
         try {
             List<MediaController> sessions = mediaSessionManager.getActiveSessions(
                     new ComponentName(this, DynamicIslandService.class));
@@ -218,9 +259,11 @@ public final class DynamicIslandService extends NotificationListenerService {
                 String artist = clean(metadata.getText(MediaMetadata.METADATA_KEY_ARTIST));
                 if (TextUtils.isEmpty(artist)) artist = clean(metadata.getText(MediaMetadata.METADATA_KEY_ALBUM));
                 Bitmap art = albumArt(metadata, title + "|" + artist + "|" + controller.getPackageName());
+                activeController = controller;
                 return new MediaInfo(title, artist, controller.getPackageName(), playing, art);
             }
         } catch (RuntimeException ignored) { }
+        activeController = null;
         return MediaInfo.empty();
     }
 

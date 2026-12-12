@@ -119,6 +119,10 @@ public class HomeActivity extends Activity {
     private ImageView dynamicIslandIcon;
     private TextView dynamicIslandTitle, dynamicIslandDetail;
     private ImageView dynamicIslandArt;
+    private View dynamicIslandControls;
+    private ImageView dynamicIslandPlayPause, dynamicIslandPrev, dynamicIslandNext;
+    private boolean islandExpanded;
+    private final Runnable collapseIsland = () -> setIslandExpanded(false);
     private Dialog movieDialog;
 
     // control panel
@@ -282,6 +286,7 @@ public class HomeActivity extends Activity {
 
     private void scheduleImmersiveRetry() {
         main.removeCallbacks(immersiveRetry);
+        main.removeCallbacks(collapseIsland);
         main.postDelayed(immersiveRetry, 250L);
     }
 
@@ -932,20 +937,24 @@ public class HomeActivity extends Activity {
 
     private void buildDynamicIsland(FrameLayout host) {
         dynamicIsland = new LinearLayout(this);
-        dynamicIsland.setOrientation(LinearLayout.HORIZONTAL);
-        dynamicIsland.setGravity(Gravity.CENTER_VERTICAL);
+        dynamicIsland.setOrientation(LinearLayout.VERTICAL);
         dynamicIsland.setPadding(dp(14), dp(8), dp(16), dp(8));
         dynamicIsland.setBackground(NovaTheme.glassStrong(this, 26));
         NovaTheme.elevate(dynamicIsland, this, 16);
         dynamicIsland.setClickable(true);
-        dynamicIsland.setContentDescription("NOVA Dynamic Island. Tap to cycle live information; long press to open its app.");
+        dynamicIsland.setContentDescription("NOVA Dynamic Island. Tap to expand controls; long press to open its app.");
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        dynamicIsland.addView(row);
 
         dynamicIslandIcon = new ImageView(this);
         dynamicIslandIcon.setImageResource(R.drawable.ic_sparkle);
         dynamicIslandIcon.setColorFilter(0xFF9BC2FF);
         dynamicIslandIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         dynamicIslandIcon.setContentDescription("NOVA status");
-        dynamicIsland.addView(dynamicIslandIcon, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        row.addView(dynamicIslandIcon, new LinearLayout.LayoutParams(dp(26), dp(26)));
 
         dynamicIslandArt = new ImageView(this);
         dynamicIslandArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -955,7 +964,7 @@ public class HomeActivity extends Activity {
         artBg.setCornerRadius(dp(10));
         dynamicIslandArt.setBackground(artBg);
         dynamicIslandArt.setClipToOutline(true);
-        dynamicIsland.addView(dynamicIslandArt, new LinearLayout.LayoutParams(dp(30), dp(30)));
+        row.addView(dynamicIslandArt, new LinearLayout.LayoutParams(dp(30), dp(30)));
 
         LinearLayout labels = new LinearLayout(this);
         labels.setOrientation(LinearLayout.VERTICAL);
@@ -973,10 +982,44 @@ public class HomeActivity extends Activity {
         dynamicIslandDetail.setEllipsize(TextUtils.TruncateAt.END);
         labels.addView(dynamicIslandTitle, new LinearLayout.LayoutParams(dp(206), ViewGroup.LayoutParams.WRAP_CONTENT));
         labels.addView(dynamicIslandDetail, new LinearLayout.LayoutParams(dp(206), ViewGroup.LayoutParams.WRAP_CONTENT));
-        dynamicIsland.addView(labels);
+        row.addView(labels);
+
+        dynamicIslandControls = new LinearLayout(this);
+        dynamicIslandControls.setOrientation(LinearLayout.HORIZONTAL);
+        dynamicIslandControls.setGravity(Gravity.CENTER);
+        dynamicIslandControls.setPadding(0, dp(6), 0, 0);
+        dynamicIslandControls.setVisibility(View.GONE);
+        dynamicIslandPrev = islandControlButton(R.drawable.ic_prev, "Previous track", () -> {
+            DynamicIslandService.skipPrevious();
+            restartIslandCollapse();
+            renderDynamicIsland();
+        });
+        dynamicIslandPlayPause = islandControlButton(R.drawable.ic_pause, "Play or pause", () -> {
+            DynamicIslandService.playPause();
+            restartIslandCollapse();
+            renderDynamicIsland();
+        });
+        dynamicIslandNext = islandControlButton(R.drawable.ic_next, "Next track", () -> {
+            DynamicIslandService.skipNext();
+            restartIslandCollapse();
+            renderDynamicIsland();
+        });
+        ((LinearLayout) dynamicIslandControls).addView(dynamicIslandPrev);
+        ((LinearLayout) dynamicIslandControls).addView(dynamicIslandPlayPause);
+        ((LinearLayout) dynamicIslandControls).addView(dynamicIslandNext);
+        ((LinearLayout) dynamicIslandControls).addView(islandControlButton(R.drawable.ic_open, "Open app", () -> {
+            restartIslandCollapse();
+            openDynamicIslandTarget();
+        }));
+        ((LinearLayout) dynamicIslandControls).addView(islandControlButton(R.drawable.ic_sparkle, "Show next update", () -> {
+            islandCycle++;
+            restartIslandCollapse();
+            renderDynamicIsland();
+        }));
+        dynamicIsland.addView(dynamicIslandControls);
 
         dynamicIsland.setOnClickListener(v -> {
-            islandCycle++;
+            setIslandExpanded(!islandExpanded);
             renderDynamicIsland();
         });
         dynamicIsland.setOnLongClickListener(v -> {
@@ -992,6 +1035,41 @@ public class HomeActivity extends Activity {
         renderDynamicIsland();
     }
 
+    private ImageView islandControlButton(int iconRes, String description, Runnable action) {
+        ImageView button = new ImageView(this);
+        button.setImageResource(iconRes);
+        button.setColorFilter(TEXT);
+        button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        button.setPadding(dp(9), dp(9), dp(9), dp(9));
+        button.setContentDescription(description);
+        button.setBackground(NovaTheme.pill(this, 19, 0x24FFFFFF, 0x1FFFFFFF));
+        button.setClickable(true);
+        Motion.applyPress(button);
+        button.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(38), dp(38));
+        lp.leftMargin = dp(3);
+        lp.rightMargin = dp(3);
+        button.setLayoutParams(lp);
+        return button;
+    }
+
+    /** Expands the island in place; it stays open while used and collapses after 10s idle. */
+    private void setIslandExpanded(boolean expanded) {
+        islandExpanded = expanded;
+        if (dynamicIslandControls != null) {
+            dynamicIslandControls.setVisibility(expanded ? View.VISIBLE : View.GONE);
+            if (expanded) Motion.pop(dynamicIslandControls, 0.92f, 0L, 220L);
+        }
+        main.removeCallbacks(collapseIsland);
+        if (expanded) main.postDelayed(collapseIsland, 10000L);
+    }
+
+    private void restartIslandCollapse() {
+        if (!islandExpanded) return;
+        main.removeCallbacks(collapseIsland);
+        main.postDelayed(collapseIsland, 10000L);
+    }
+
     private void renderDynamicIsland() {
         if (dynamicIsland == null) return;
         DynamicIslandService.Snapshot state = DynamicIslandService.snapshot();
@@ -1000,7 +1078,9 @@ public class HomeActivity extends Activity {
         if (charging) options.add("charging");
         if (!TextUtils.isEmpty(state.notificationTitle)) options.add("notification");
         if (options.isEmpty()) options.add("battery");
-        islandKind = options.get(islandCycle % options.size());
+        if (!(islandExpanded && options.contains(islandKind))) {
+            islandKind = options.get(islandCycle % options.size());
+        }
         islandPackage = null;
         showIslandArt(null); // art only replaces the glyph for a track with cover art
 
@@ -1035,6 +1115,18 @@ public class HomeActivity extends Activity {
             dynamicIslandIcon.setColorFilter(0xFF9BC2FF);
             dynamicIslandTitle.setText(batteryPercent >= 0 ? "Battery" : "NOVA");
             dynamicIslandDetail.setText(batteryPercent >= 0 ? batteryPercent + "%" + (charging ? " · charging" : " remaining") : "Tap for live updates");
+        }
+
+        if (dynamicIslandControls != null) {
+            boolean music = "music".equals(islandKind);
+            dynamicIslandControls.setVisibility(islandExpanded ? View.VISIBLE : View.GONE);
+            if (dynamicIslandPrev != null) dynamicIslandPrev.setVisibility(music ? View.VISIBLE : View.GONE);
+            if (dynamicIslandNext != null) dynamicIslandNext.setVisibility(music ? View.VISIBLE : View.GONE);
+            if (dynamicIslandPlayPause != null) {
+                dynamicIslandPlayPause.setVisibility(music ? View.VISIBLE : View.GONE);
+                if (music) dynamicIslandPlayPause.setImageResource(
+                        state.musicPlaying ? R.drawable.ic_pause : R.drawable.ic_play);
+            }
         }
     }
 
