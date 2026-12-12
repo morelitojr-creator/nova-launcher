@@ -1,0 +1,85 @@
+package com.novaos.launcher;
+
+import android.animation.AnimatorSet;
+import android.animation.ObjectAnimator;
+import android.animation.StateListAnimator;
+import android.animation.ValueAnimator;
+import android.view.View;
+import android.view.animation.DecelerateInterpolator;
+
+/** Small shared motion helpers. ViewPropertyAnimator follows Android's animator-duration scale. */
+final class Motion {
+    private static final DecelerateInterpolator EASE_OUT = new DecelerateInterpolator(1.6f);
+
+    private Motion() { }
+
+    static void enter(View view, float offsetY, float startScale, long delayMs, long durationMs) {
+        if (view == null) return;
+        view.animate().cancel();
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            view.setAlpha(1f);
+            view.setTranslationY(0f);
+            view.setScaleX(1f);
+            view.setScaleY(1f);
+            return;
+        }
+        view.setAlpha(0f);
+        view.setTranslationY(offsetY);
+        view.setScaleX(startScale);
+        view.setScaleY(startScale);
+        view.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+                .setStartDelay(delayMs).setDuration(durationMs).setInterpolator(EASE_OUT).start();
+    }
+
+    static void exit(View view, float offsetY, float endScale, long durationMs, Runnable endAction) {
+        if (view == null) { if (endAction != null) endAction.run(); return; }
+        view.animate().cancel();
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            view.setAlpha(0f);
+            view.setTranslationY(offsetY);
+            view.setScaleX(endScale);
+            view.setScaleY(endScale);
+            if (endAction != null) endAction.run();
+            return;
+        }
+        view.animate().alpha(0f).translationY(offsetY).scaleX(endScale).scaleY(endScale)
+                .setDuration(durationMs).setInterpolator(EASE_OUT).withEndAction(endAction).start();
+    }
+
+    /** Soft scale feedback for ordinary clickable views. */
+    static void applyPress(View view) {
+        if (view == null || !ValueAnimator.areAnimatorsEnabled()) return;
+        StateListAnimator states = new StateListAnimator();
+        AnimatorSet pressed = new AnimatorSet();
+        pressed.playTogether(
+                ObjectAnimator.ofFloat(view, View.SCALE_X, 0.975f),
+                ObjectAnimator.ofFloat(view, View.SCALE_Y, 0.975f),
+                ObjectAnimator.ofFloat(view, View.TRANSLATION_Z, 0f, 2f));
+        pressed.setDuration(90L);
+        AnimatorSet released = new AnimatorSet();
+        released.playTogether(
+                ObjectAnimator.ofFloat(view, View.SCALE_X, 1f),
+                ObjectAnimator.ofFloat(view, View.SCALE_Y, 1f),
+                ObjectAnimator.ofFloat(view, View.TRANSLATION_Z, 2f, 0f));
+        released.setDuration(170L);
+        released.setInterpolator(EASE_OUT);
+        states.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        states.addState(new int[]{}, released);
+        view.setStateListAnimator(states);
+    }
+
+    /** Press feedback for controls that consume their own touch events. */
+    static void pressDown(View view) {
+        if (view == null || !ValueAnimator.areAnimatorsEnabled()) return;
+        view.animate().cancel();
+        view.animate().scaleX(0.94f).scaleY(0.94f).alpha(0.72f)
+                .setDuration(90L).setInterpolator(EASE_OUT).start();
+    }
+
+    static void pressUp(View view) {
+        if (view == null || !ValueAnimator.areAnimatorsEnabled()) return;
+        view.animate().cancel();
+        view.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                .setDuration(170L).setInterpolator(EASE_OUT).start();
+    }
+}
