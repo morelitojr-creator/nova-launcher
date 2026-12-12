@@ -1,5 +1,8 @@
 package com.novaos.launcher;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Color;
@@ -12,6 +15,7 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -33,7 +37,7 @@ final class NovaWorkspace extends FrameLayout {
     private static final int GLASS_BOTTOM = 0xF2111722;
     private static final int GLASS_EDGE = 0x55D7F2FF;
     private static final int CELL = 0x26FFFFFF;
-    private static final long ANIM_MS = 140L;
+    private static final long ANIM_MS = 220L;
 
     private final Context context;
     private final Dp dp;
@@ -50,6 +54,7 @@ final class NovaWorkspace extends FrameLayout {
         int x, y, w, h, oldX, oldY, oldW, oldH;   // old* = size before maximize
         int gx, gy, gw, gh;                        // gx.. = gesture start values
         boolean maximized;
+        ValueAnimator boundsAnimator;
         Window(String id, FrameLayout frame, int x, int y, int w, int h) {
             this.id = id; this.frame = frame; this.x = x; this.y = y; this.w = w; this.h = h;
         }
@@ -148,26 +153,28 @@ final class NovaWorkspace extends FrameLayout {
         b.setPadding(px(padDp), px(padDp), px(padDp), px(padDp));
         b.setOnTouchListener((v, e) -> {
             int a = e.getActionMasked();
-            if (a == MotionEvent.ACTION_DOWN) v.setAlpha(0.55f);
-            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) v.setAlpha(1f);
+            if (a == MotionEvent.ACTION_DOWN) Motion.pressDown(v);
+            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) Motion.pressUp(v);
             return false;
         });
         return b;
     }
 
     void showWorkspace() {
-        setAlpha(0f);
         setVisibility(VISIBLE);
         bringToFront();
         requestFocus();
-        animate().alpha(1f).setDuration(ANIM_MS).start();
+        Motion.enter(this, px(12), 0.99f, 0L, 250L);
     }
 
     void hideWorkspace() {
         if (picker != null) { removeView(picker); picker = null; }
-        animate().cancel();
-        setVisibility(GONE);
-        setAlpha(1f);
+        Motion.exit(this, px(8), 0.99f, 170L, () -> {
+            setVisibility(GONE);
+            setAlpha(1f);
+            setTranslationY(0f);
+            setScaleX(1f); setScaleY(1f);
+        });
     }
 
     private void addDock(LinearLayout dock, String label, int iconRes, String id, Runnable action) {
@@ -189,10 +196,11 @@ final class NovaWorkspace extends FrameLayout {
         dock.addView(button, lp);
         button.setOnTouchListener((v, e) -> {
             int a = e.getActionMasked();
-            if (a == MotionEvent.ACTION_DOWN) v.setAlpha(0.6f);
-            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) v.setAlpha(1f);
+            if (a == MotionEvent.ACTION_DOWN) Motion.pressDown(v);
+            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) Motion.pressUp(v);
             return false;
         });
+        Motion.applyPress(button);
         button.setOnClickListener(v -> {
             if (!"apps".equals(id)) restore(id);
             action.run();
@@ -200,7 +208,11 @@ final class NovaWorkspace extends FrameLayout {
     }
 
     private void togglePicker() {
-        if (picker != null) { removeView(picker); picker = null; return; }
+        if (picker != null) {
+            LinearLayout old = picker; picker = null;
+            Motion.exit(old, px(12), 0.99f, 160L, () -> removeView(old));
+            return;
+        }
         picker = new LinearLayout(context);
         picker.setOrientation(LinearLayout.VERTICAL);
         picker.setPadding(px(14), px(14), px(14), px(10));
@@ -231,26 +243,26 @@ final class NovaWorkspace extends FrameLayout {
             rowLp.bottomMargin = px(6);
             picker.addView(row, rowLp);
             final String toolId = (String) item[1];
-            row.setOnClickListener(v -> { removeView(picker); picker = null; openTool(toolId); });
+            Motion.applyPress(row);
+            Motion.enter(row, px(6), 0.98f, picker.getChildCount() * 25L, 210L);
+            row.setOnClickListener(v -> {
+                LinearLayout old = picker; picker = null;
+                Motion.exit(old, px(8), 0.99f, 140L, () -> { removeView(old); openTool(toolId); });
+            });
         }
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
         lp.leftMargin = px(12); lp.rightMargin = px(12); lp.bottomMargin = px(74);
         addView(picker, lp);
         picker.bringToFront();
-        picker.setAlpha(0f);
-        picker.setTranslationY(px(20));
-        picker.animate().alpha(1f).translationY(0f).setDuration(ANIM_MS).start();
+        Motion.enter(picker, px(18), 0.985f, 0L, 240L);
     }
 
     private void restore(String id) {
         Window old = windows.get(id);
         if (old != null) {
             if (old.frame.getVisibility() != VISIBLE) {
-                old.frame.setAlpha(0f);
-                old.frame.setScaleX(0.94f);
-                old.frame.setScaleY(0.94f);
                 old.frame.setVisibility(VISIBLE);
-                old.frame.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(ANIM_MS).start();
+                Motion.enter(old.frame, px(8), 0.96f, 0L, ANIM_MS);
             }
             focus(old);
         }
@@ -323,24 +335,27 @@ final class NovaWorkspace extends FrameLayout {
         titleView.setOnTouchListener((v, event) -> drag(record, event));
         titleIcon.setOnTouchListener((v, event) -> drag(record, event));
         maximize.setOnClickListener(v -> maximize(record));
-        minimize.setOnClickListener(v -> win.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f)
-                .setDuration(ANIM_MS).withEndAction(() -> win.setVisibility(GONE)).start());
-        close.setOnClickListener(v -> win.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f)
-                .setDuration(ANIM_MS).withEndAction(() -> { desktop.removeView(win); windows.remove(id); }).start());
+        minimize.setOnClickListener(v -> {
+            cancelBoundsAnimation(record);
+            Motion.exit(win, px(8), 0.96f, ANIM_MS, () -> {
+                win.setVisibility(GONE); win.setAlpha(1f); win.setTranslationY(0f); win.setScaleX(1f); win.setScaleY(1f);
+            });
+        });
+        close.setOnClickListener(v -> {
+            cancelBoundsAnimation(record);
+            Motion.exit(win, px(8), 0.94f, ANIM_MS, () -> { desktop.removeView(win); windows.remove(id); });
+        });
         win.setOnClickListener(v -> focus(record));
         grip.setOnTouchListener((v, event) -> resize(record, event));
         focus(record);
 
-        // gentle open animation
-        win.setAlpha(0f);
-        win.setScaleX(0.94f);
-        win.setScaleY(0.94f);
-        win.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(ANIM_MS).start();
+        Motion.enter(win, px(10), 0.94f, 0L, 250L);
     }
 
     private boolean drag(Window record, MotionEvent e) {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                cancelBoundsAnimation(record);
                 focus(record);
                 record.gx = (int) e.getRawX() - record.x;
                 record.gy = (int) e.getRawY() - record.y;
@@ -357,6 +372,7 @@ final class NovaWorkspace extends FrameLayout {
     private boolean resize(Window record, MotionEvent e) {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                cancelBoundsAnimation(record);
                 focus(record);
                 record.gx = (int) e.getRawX(); record.gy = (int) e.getRawY();
                 record.gw = record.w; record.gh = record.h;
@@ -384,16 +400,53 @@ final class NovaWorkspace extends FrameLayout {
         r.frame.setLayoutParams(lp);
     }
 
+    private void cancelBoundsAnimation(Window r) {
+        ValueAnimator running = r.boundsAnimator;
+        r.boundsAnimator = null;
+        if (running != null) running.cancel();
+    }
+
+    private void animateBounds(Window r, int x, int y, int w, int h) {
+        cancelBoundsAnimation(r);
+        final int sx = r.x, sy = r.y, sw = r.w, sh = r.h;
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            r.x = x; r.y = y; r.w = w; r.h = h;
+            applyBounds(r);
+            return;
+        }
+        ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+        r.boundsAnimator = animator;
+        animator.setDuration(260L);
+        animator.setInterpolator(new DecelerateInterpolator(1.6f));
+        animator.addUpdateListener(value -> {
+            float f = (float) value.getAnimatedValue();
+            r.x = Math.round(sx + (x - sx) * f);
+            r.y = Math.round(sy + (y - sy) * f);
+            r.w = Math.round(sw + (w - sw) * f);
+            r.h = Math.round(sh + (h - sh) * f);
+            applyBounds(r);
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                if (r.boundsAnimator != animator) return;
+                r.x = x; r.y = y; r.w = w; r.h = h;
+                applyBounds(r);
+                r.boundsAnimator = null;
+            }
+        });
+        animator.start();
+    }
+
     private void maximize(Window r) {
         if (r.maximized) {
-            r.x = r.oldX; r.y = r.oldY; r.w = r.oldW; r.h = r.oldH;
-            r.maximized = false; applyBounds(r);
+            r.maximized = false;
+            animateBounds(r, r.oldX, r.oldY, r.oldW, r.oldH);
             return;
         }
         // remember the normal size in separate fields so dragging first never corrupts it
         r.oldX = r.x; r.oldY = r.y; r.oldW = r.w; r.oldH = r.h;
-        r.x = 0; r.y = 0; r.w = desktop.getWidth(); r.h = desktop.getHeight();
-        r.maximized = true; applyBounds(r);
+        r.maximized = true;
+        animateBounds(r, 0, 0, desktop.getWidth(), desktop.getHeight());
     }
 
     private void buildToolBody(String id, FrameLayout body) {
@@ -429,6 +482,7 @@ final class NovaWorkspace extends FrameLayout {
                     boolean op = "÷×−+=".contains(key);
                     TextView b = text(key, 19, op ? ACCENT : TEXT); b.setGravity(Gravity.CENTER);
                     b.setBackground(shape(op ? 0x337AA2FF : CELL, 14, 0));
+                    Motion.applyPress(b);
                     LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0, -1, 4f / keys.length);
                     bp.setMargins(px(3), px(3), px(3), px(3)); row.addView(b, bp);
                     b.setOnClickListener(v -> {
@@ -489,3 +543,4 @@ final class NovaWorkspace extends FrameLayout {
         } catch (NumberFormatException ex) { return "Error"; }
     }
 }
+
