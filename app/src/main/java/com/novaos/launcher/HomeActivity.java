@@ -1,6 +1,8 @@
 package com.novaos.launcher;
 
 import android.app.Activity;
+import android.app.ActivityOptions;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.bluetooth.BluetoothAdapter;
@@ -11,6 +13,7 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Typeface;
+import android.graphics.Rect;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
@@ -85,6 +88,7 @@ public class HomeActivity extends Activity {
     private GridView listView;
     private TextView navLink;
     private AppAdapter adapter;
+    private NovaWorkspace novaWorkspace;
     private boolean receiversRegistered;
 
     // control panel
@@ -122,8 +126,7 @@ public class HomeActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
-        root.setFitsSystemWindows(true);
-        root.setPadding(dp(20), dp(24), dp(20), 0);
+        root.setPadding(dp(20), dp(12), dp(20), 0);
 
         // ---- header: clock/date on the left, battery and settings on the right ----
         LinearLayout header = new LinearLayout(this);
@@ -181,6 +184,14 @@ public class HomeActivity extends Activity {
         navLink.setGravity(Gravity.END);
         navLink.setPadding(0, dp(6), 0, dp(6));
         navLink.setOnClickListener(v -> openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        TextView miniApps = new TextView(this);
+        miniApps.setText("NOVA apps");
+        miniApps.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        miniApps.setTextColor(ACCENT);
+        miniApps.setGravity(Gravity.END);
+        miniApps.setPadding(0, dp(6), 0, dp(6));
+        miniApps.setOnClickListener(v -> novaWorkspace.showWorkspace());
+        right.addView(miniApps);
         right.addView(controls);
         right.addView(navLink);
         right.addView(settings);
@@ -225,11 +236,13 @@ public class HomeActivity extends Activity {
         listView.setVerticalScrollBarEnabled(false);
         listView.setAdapter(adapter);
         listView.setOnItemClickListener((p, v, pos, id) -> launch(shown.get(pos)));
-        listView.setOnItemLongClickListener((p, v, pos, id) -> { openAppInfo(shown.get(pos)); return true; });
+        listView.setOnItemLongClickListener((p, v, pos, id) -> { showAppActions(shown.get(pos)); return true; });
         root.addView(listView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         FrameLayout frame = new FrameLayout(this);
         frame.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        novaWorkspace = new NovaWorkspace(this, this::dp);
+        frame.addView(novaWorkspace, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         buildPanel(frame);
         setContentView(frame);
         findTorch();
@@ -238,6 +251,7 @@ public class HomeActivity extends Activity {
     /** Hides Android's status and navigation bars while NOVA is the home screen. Edge swipes can reveal them temporarily. */
     private void hideSystemBars() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            getWindow().setDecorFitsSystemWindows(false);
             WindowInsetsController controller = getWindow().getInsetsController();
             if (controller != null) {
                 controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
@@ -248,7 +262,10 @@ public class HomeActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_FULLSCREEN
                         | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                        | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
     }
 
     @Override
@@ -306,6 +323,7 @@ public class HomeActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         closePanel();
+        novaWorkspace.hideWorkspace();
         search.setText("");
         search.clearFocus();
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -316,6 +334,7 @@ public class HomeActivity extends Activity {
     /** A home screen has nowhere to go "back" to. Back only clears the search box. */
     @Override
     public void onBackPressed() {
+        if (novaWorkspace != null && novaWorkspace.getVisibility() == View.VISIBLE) { novaWorkspace.hideWorkspace(); return; }
         if (panel.getVisibility() == View.VISIBLE) { closePanel(); return; }
         if (search.length() > 0) search.setText("");
     }
@@ -384,6 +403,44 @@ public class HomeActivity extends Activity {
             RecentApps.record(this, e.pkg);
         } catch (ActivityNotFoundException | SecurityException ex) {
             Toast.makeText(this, "Can't open " + e.label, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showAppActions(AppEntry e) {
+        new AlertDialog.Builder(this)
+                .setTitle(e.label)
+                .setItems(new CharSequence[]{"Open normally", "Try floating window", "App info"}, (dialog, which) -> {
+                    if (which == 0) launch(e);
+                    else if (which == 1) launchFloating(e);
+                    else openAppInfo(e);
+                })
+                .show();
+    }
+
+    /**
+     * Requests bounds from Android. Android 11 and Vivo may ignore them unless freeform
+     * windowing is enabled by the device, so ordinary full-screen launch remains the fallback.
+     */
+    private void launchFloating(AppEntry e) {
+        Intent i = new Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .setClassName(e.pkg, e.cls)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        try {
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            int width = Math.min(dp(360), dm.widthPixels - dp(32));
+            int height = Math.min(dp(520), dm.heightPixels - dp(96));
+            int left = Math.max(dp(12), (dm.widthPixels - width) / 2);
+            int top = Math.max(dp(36), (dm.heightPixels - height) / 3);
+            ActivityOptions options = ActivityOptions.makeBasic();
+            options.setLaunchBounds(new Rect(left, top, left + width, top + height));
+            startActivity(i, options.toBundle());
+            RecentApps.record(this, e.pkg);
+        } catch (ActivityNotFoundException | SecurityException ex) {
+            Toast.makeText(this, "This app could not be opened as a floating window", Toast.LENGTH_LONG).show();
+        } catch (RuntimeException ex) {
+            Toast.makeText(this, "Your phone may not support floating app windows; opening normally", Toast.LENGTH_LONG).show();
+            launch(e);
         }
     }
 
