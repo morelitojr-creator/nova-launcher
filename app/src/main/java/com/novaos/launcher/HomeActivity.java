@@ -531,13 +531,19 @@ public class HomeActivity extends Activity {
             int top = Math.max(dp(24), dm.heightPixels - height - dp(88));
             ActivityOptions options = ActivityOptions.makeBasic();
             options.setLaunchBounds(new Rect(left, top, left + width, top + height));
-            Toast.makeText(this, "Requesting " + sizeName + " freeform window. Android may ignore the size.", Toast.LENGTH_SHORT).show();
-            startActivity(i, options.toBundle());
+            android.os.Bundle launchOptions = options.toBundle();
+            if (Build.VERSION.SDK_INT == Build.VERSION_CODES.R) {
+                // Android 11's hidden ActivityOptions key requests WINDOWING_MODE_FREEFORM (5).
+                // This is best-effort; Vivo may ignore it or reject it.
+                launchOptions.putInt("android.activity.windowingMode", 5);
+            }
+            Toast.makeText(this, "Requesting " + sizeName + " freeform window.", Toast.LENGTH_SHORT).show();
+            startActivity(i, launchOptions);
             RecentApps.record(this, e.pkg);
-        } catch (ActivityNotFoundException | SecurityException ex) {
-            Toast.makeText(this, "This app could not be opened as a floating window", Toast.LENGTH_LONG).show();
+        } catch (ActivityNotFoundException ex) {
+            Toast.makeText(this, "This app could not be opened", Toast.LENGTH_LONG).show();
         } catch (RuntimeException ex) {
-            Toast.makeText(this, "Freeform was unavailable; opening normally", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Freeform was rejected; opening normally", Toast.LENGTH_LONG).show();
             launch(e);
         }
     }
