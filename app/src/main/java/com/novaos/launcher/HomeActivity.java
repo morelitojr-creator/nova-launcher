@@ -941,8 +941,8 @@ public class HomeActivity extends Activity {
         dynamicIslandDetail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         dynamicIslandDetail.setSingleLine(true);
         dynamicIslandDetail.setEllipsize(TextUtils.TruncateAt.END);
-        labels.addView(dynamicIslandTitle, new LinearLayout.LayoutParams(dp(238), ViewGroup.LayoutParams.WRAP_CONTENT));
-        labels.addView(dynamicIslandDetail, new LinearLayout.LayoutParams(dp(238), ViewGroup.LayoutParams.WRAP_CONTENT));
+        labels.addView(dynamicIslandTitle, new LinearLayout.LayoutParams(dp(206), ViewGroup.LayoutParams.WRAP_CONTENT));
+        labels.addView(dynamicIslandDetail, new LinearLayout.LayoutParams(dp(206), ViewGroup.LayoutParams.WRAP_CONTENT));
         dynamicIsland.addView(labels);
 
         dynamicIsland.setOnClickListener(v -> {

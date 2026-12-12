@@ -197,8 +197,8 @@ public final class IslandOverlayService extends Service {
         islandDetail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         islandDetail.setSingleLine(true);
         islandDetail.setEllipsize(TextUtils.TruncateAt.END);
-        labels.addView(islandTitle, new LinearLayout.LayoutParams(dp(238), ViewGroup.LayoutParams.WRAP_CONTENT));
-        labels.addView(islandDetail, new LinearLayout.LayoutParams(dp(238), ViewGroup.LayoutParams.WRAP_CONTENT));
+        labels.addView(islandTitle, new LinearLayout.LayoutParams(dp(206), ViewGroup.LayoutParams.WRAP_CONTENT));
+        labels.addView(islandDetail, new LinearLayout.LayoutParams(dp(206), ViewGroup.LayoutParams.WRAP_CONTENT));
         island.addView(labels);
 
         island.setOnClickListener(v -> { islandCycle++; render(); });

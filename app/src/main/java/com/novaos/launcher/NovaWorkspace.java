@@ -70,6 +70,8 @@ final class NovaWorkspace extends FrameLayout {
 
         LinearLayout shell = new LinearLayout(context);
         shell.setOrientation(LinearLayout.VERTICAL);
+        // Leave the top strip to the Dynamic Island so its glass/shadow never covers the header.
+        shell.setPadding(0, px(54), 0, 0);
         addView(shell, new FrameLayout.LayoutParams(-1, -1));
 
         // ---- top bar ----
