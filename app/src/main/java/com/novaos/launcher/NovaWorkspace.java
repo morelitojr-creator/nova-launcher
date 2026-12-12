@@ -138,7 +138,7 @@ final class NovaWorkspace extends FrameLayout {
         return d;
     }
 
-    private GradientDrawable glass(int radius) {
+    private android.graphics.drawable.Drawable glass(int radius) {
         return NovaTheme.glassStrong(context, radius);
     }
 

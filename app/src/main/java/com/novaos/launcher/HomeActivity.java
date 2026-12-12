@@ -720,7 +720,7 @@ public class HomeActivity extends Activity {
     private void buildAppDrawer(FrameLayout host, LinearLayout.LayoutParams searchParams) {
         appDrawer = new FrameLayout(this);
         appDrawer.setVisibility(View.GONE);
-        appDrawer.setBackgroundColor(0x99040911);
+        appDrawer.setBackgroundColor(0x73040911);
         appDrawer.setOnClickListener(v -> closeAppDrawer());
 
         LinearLayout card = new LinearLayout(this);
@@ -804,7 +804,7 @@ public class HomeActivity extends Activity {
         host.addView(appDrawer, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-    private GradientDrawable makeCardBackground() {
+    private android.graphics.drawable.Drawable makeCardBackground() {
         return NovaTheme.glass(this, 22);
     }
 
@@ -1316,7 +1316,7 @@ public class HomeActivity extends Activity {
 
     private void buildPanel(FrameLayout frame) {
         panel = new FrameLayout(this);
-        panel.setBackgroundColor(0x99040911);
+        panel.setBackgroundColor(0x73040911);
         panel.setVisibility(View.GONE);
         panel.setFitsSystemWindows(true);
         panel.setOnClickListener(v -> closePanel());   // tap outside the card closes it

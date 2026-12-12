@@ -107,7 +107,7 @@ public class NavService extends AccessibilityService {
         }
     }
 
-    private GradientDrawable glassBackground() {
+    private android.graphics.drawable.Drawable glassBackground() {
         return NovaTheme.glassStrong(this, 28);
     }
 
