@@ -1,11 +1,17 @@
 package com.novaos.launcher;
 
 import android.animation.Animator;
+import android.app.ActivityManager;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.net.Uri;
+import android.os.BatteryManager;
+import android.provider.Settings;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -25,8 +31,11 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextClock;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /** A NOVA-styled in-launcher workspace for NOVA mini apps (not Android app surfaces). */
@@ -116,6 +125,7 @@ final class NovaWorkspace extends FrameLayout {
         addDock(dock, "Notes", R.drawable.ic_app_notes, "notes", () -> openTool("notes"));
         addDock(dock, "Calc", R.drawable.ic_app_calc, "calculator", () -> openTool("calculator"));
         addDock(dock, "Files", R.drawable.ic_app_files, "files", () -> openTool("files"));
+        addDock(dock, "Optimizer", R.drawable.ic_app_optimizer, "optimizer", () -> openTool("optimizer"));
         addDock(dock, "Help", R.drawable.ic_app_help, "help", () -> openTool("help"));
         scroller.addView(dock, new FrameLayout.LayoutParams(-2, -1));
         shell.addView(scroller, new LinearLayout.LayoutParams(-1, px(64)));
@@ -226,6 +236,7 @@ final class NovaWorkspace extends FrameLayout {
                 {"Notes", "notes", R.drawable.ic_app_notes},
                 {"Calculator", "calculator", R.drawable.ic_app_calc},
                 {"Files", "files", R.drawable.ic_app_files},
+                {"Optimizer", "optimizer", R.drawable.ic_app_optimizer},
                 {"NOVA Help", "help", R.drawable.ic_app_help}};
         for (Object[] item : items) {
             LinearLayout row = new LinearLayout(context);
@@ -280,6 +291,7 @@ final class NovaWorkspace extends FrameLayout {
         if ("notes".equals(id)) { title = "Notes"; iconRes = R.drawable.ic_app_notes; }
         else if ("calculator".equals(id)) { title = "Calculator"; iconRes = R.drawable.ic_app_calc; }
         else if ("files".equals(id)) { title = "Files"; iconRes = R.drawable.ic_app_files; }
+        else if ("optimizer".equals(id)) { title = "Optimizer"; iconRes = R.drawable.ic_app_optimizer; }
         else { title = "NOVA Help"; iconRes = R.drawable.ic_app_help; }
 
         android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
@@ -627,6 +639,8 @@ final class NovaWorkspace extends FrameLayout {
                 calc.addView(row, new LinearLayout.LayoutParams(-1, 0, 1f));
             }
             body.addView(calc, new FrameLayout.LayoutParams(-1, -1));
+        } else if ("optimizer".equals(id)) {
+            buildOptimizerBody(body);
         } else {
             LinearLayout page = new LinearLayout(context);
             page.setOrientation(LinearLayout.VERTICAL); page.setPadding(px(16), px(14), px(16), px(40));
@@ -645,11 +659,155 @@ final class NovaWorkspace extends FrameLayout {
                 page.addView(note);
             } else {
                 TextView title = text("NOVA mini apps", 18, TEXT); title.setTypeface(Typeface.DEFAULT_BOLD); page.addView(title);
-                TextView note = text("Move windows by dragging the title. Resize from the lower corner. These tools run inside NOVA. Long-press any app in the drawer and choose \u201cConvert to NOVA window\u201d to get a movable NOVA window for it; its Open floating button then requests a true Android freeform task.", 14, DIM);
+                TextView note = text("Move windows by dragging the title. Resize from the lower corner. These tools run inside NOVA. Long-press any app in the drawer and choose \u201cConvert to NOVA window\u201d to get a movable NOVA window for it; its Open floating button then requests a true Android freeform task. The Optimizer tool shows RAM and battery and tidies NOVA windows in one tap.", 14, DIM);
                 note.setPadding(0, px(10), 0, 0); page.addView(note);
             }
             ScrollView scroll = new ScrollView(context); scroll.addView(page); body.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
         }
+    }
+
+    /** Optimizer mini app: honest status plus one-tap tidy actions NOVA can actually perform. */
+    private void buildOptimizerBody(FrameLayout body) {
+        ScrollView scroll = new ScrollView(context);
+        LinearLayout page = new LinearLayout(context);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(px(16), px(14), px(16), px(44));
+        body.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        scroll.addView(page);
+
+        TextView title = text("Optimizer", 18, TEXT);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        page.addView(title);
+
+        TextView ram = text("", 14, TEXT);
+        ram.setPadding(0, px(12), 0, 0);
+        page.addView(ram);
+        TextView battery = text("", 13, DIM);
+        battery.setPadding(0, px(4), 0, 0);
+        page.addView(battery);
+        TextView timeoutState = text("", 13, DIM);
+        timeoutState.setPadding(0, px(4), 0, 0);
+        page.addView(timeoutState);
+
+        Runnable refreshStats = () -> {
+            ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+            if (am != null) {
+                ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
+                am.getMemoryInfo(info);
+                ram.setText(String.format(Locale.US, "Available RAM %,d MB of %,d MB",
+                        info.availMem / (1024 * 1024), info.totalMem / (1024 * 1024)));
+            }
+            Intent sticky = context.registerReceiver(null,
+                    new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (sticky != null) {
+                int level = sticky.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+                int scale = sticky.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+                int status = sticky.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+                boolean charging = status == BatteryManager.BATTERY_STATUS_CHARGING
+                        || status == BatteryManager.BATTERY_STATUS_FULL;
+                battery.setText(level >= 0
+                        ? "Battery " + Math.round(level * 100f / Math.max(1, scale)) + "%"
+                                + (charging ? " · charging" : " · unplugged")
+                        : "Battery level unavailable");
+            }
+            try {
+                int timeout = Settings.System.getInt(context.getContentResolver(),
+                        Settings.System.SCREEN_OFF_TIMEOUT, 60000);
+                timeoutState.setText(timeout <= 30000
+                        ? "Screen timeout: 30 seconds (Optimizer saver on)"
+                        : "Screen timeout: " + (timeout / 1000) + " seconds");
+            } catch (RuntimeException ignored) { }
+        };
+        refreshStats.run();
+
+        TextView boost = text("Boost now", 14, NovaTheme.BG);
+        boost.setTypeface(Typeface.DEFAULT_BOLD);
+        boost.setGravity(Gravity.CENTER);
+        boost.setBackground(shape(0xFF7AA2FF, 12, 0));
+        Motion.applyPress(boost);
+        LinearLayout.LayoutParams boostLp = new LinearLayout.LayoutParams(-1, px(46));
+        boostLp.topMargin = px(16);
+        page.addView(boost, boostLp);
+        boost.setOnClickListener(v -> {
+            for (String key : new ArrayList<>(windows.keySet())) {
+                if (!"optimizer".equals(key)) {
+                    Window other = windows.remove(key);
+                    if (other != null) desktop.removeView(other.frame);
+                }
+            }
+            Runtime.getRuntime().gc();
+            SharedPreferences islandPrefs = context.getSharedPreferences(
+                    IslandOverlayService.PREFS, Context.MODE_PRIVATE);
+            if (islandPrefs.getBoolean(IslandOverlayService.KEY_OVERLAY_ON, false)
+                    && Settings.canDrawOverlays(context)) {
+                IslandOverlayService.stop(context);
+                IslandOverlayService.start(context);
+            }
+            refreshStats.run();
+            Toast.makeText(context, "NOVA tidied — other windows closed, island refreshed",
+                    Toast.LENGTH_SHORT).show();
+        });
+
+        TextView saver = text("Battery saver settings", 13, TEXT);
+        saver.setGravity(Gravity.CENTER);
+        saver.setBackground(shape(CELL, 12, 0));
+        Motion.applyPress(saver);
+        LinearLayout.LayoutParams saverLp = new LinearLayout.LayoutParams(-1, px(44));
+        saverLp.topMargin = px(10);
+        page.addView(saver, saverLp);
+        saver.setOnClickListener(v -> {
+            try {
+                context.startActivity(new Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS));
+            } catch (RuntimeException ex) {
+                try {
+                    context.startActivity(new Intent(Settings.ACTION_POWER_USAGE_SUMMARY));
+                } catch (RuntimeException ignored) { }
+            }
+        });
+
+        TextView timeoutBtn = text("Toggle 30-second screen timeout", 13, TEXT);
+        timeoutBtn.setGravity(Gravity.CENTER);
+        timeoutBtn.setBackground(shape(CELL, 12, 0));
+        Motion.applyPress(timeoutBtn);
+        LinearLayout.LayoutParams timeoutLp = new LinearLayout.LayoutParams(-1, px(44));
+        timeoutLp.topMargin = px(10);
+        page.addView(timeoutBtn, timeoutLp);
+        timeoutBtn.setOnClickListener(v -> {
+            SharedPreferences prefs = context.getSharedPreferences(
+                    "nova-mini-apps", Context.MODE_PRIVATE);
+            if (!Settings.System.canWrite(context)) {
+                Toast.makeText(context, "Allow NOVA to modify system settings first",
+                        Toast.LENGTH_SHORT).show();
+                try {
+                    context.startActivity(new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                            Uri.fromParts("package", context.getPackageName(), null)));
+                } catch (RuntimeException ignored) { }
+                return;
+            }
+            try {
+                int current = Settings.System.getInt(context.getContentResolver(),
+                        Settings.System.SCREEN_OFF_TIMEOUT, 60000);
+                if (current <= 30000) {
+                    int previous = prefs.getInt("optimizer_timeout", 60000);
+                    Settings.System.putInt(context.getContentResolver(),
+                            Settings.System.SCREEN_OFF_TIMEOUT, previous);
+                    Toast.makeText(context, "Screen timeout restored", Toast.LENGTH_SHORT).show();
+                } else {
+                    prefs.edit().putInt("optimizer_timeout", current).apply();
+                    Settings.System.putInt(context.getContentResolver(),
+                            Settings.System.SCREEN_OFF_TIMEOUT, 30000);
+                    Toast.makeText(context, "Screen will turn off after 30 seconds",
+                            Toast.LENGTH_SHORT).show();
+                }
+            } catch (RuntimeException ex) {
+                Toast.makeText(context, "Couldn't change screen timeout", Toast.LENGTH_SHORT).show();
+            }
+            refreshStats.run();
+        });
+
+        TextView note = text("Boost closes your other NOVA windows and refreshes the island service. Android does not let NOVA kill other apps or fake RAM gains, so the numbers above stay honest.", 12, DIM);
+        note.setPadding(0, px(14), 0, 0);
+        page.addView(note);
     }
 
     private String calculate(String value) {
