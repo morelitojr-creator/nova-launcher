@@ -323,6 +323,8 @@ public class HomeActivity extends Activity {
         // Over-other-apps island: hide our copy here to avoid a duplicate, and
         // re-start the overlay if the system killed it while we were away.
         IslandOverlayService.setHomeVisible(true);
+        getSharedPreferences("nova-navigation", MODE_PRIVATE).edit()
+                .putBoolean("home_visible", true).apply();
         if (getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE)
                 .getBoolean(IslandOverlayService.KEY_OVERLAY_ON, false)
                 && Settings.canDrawOverlays(this)) {
@@ -340,6 +342,8 @@ public class HomeActivity extends Activity {
     @Override
     protected void onStop() {
         IslandOverlayService.setHomeVisible(false);
+        getSharedPreferences("nova-navigation", MODE_PRIVATE).edit()
+                .putBoolean("home_visible", false).apply();
         main.removeCallbacks(immersiveRetry);
         if (glowWallpaper != null) glowWallpaper.setActive(false);
         if (receiversRegistered) {

@@ -61,7 +61,16 @@ public class NavService extends AccessibilityService {
     private long gestureDownTime;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final SharedPreferences.OnSharedPreferenceChangeListener navigationStyleListener = (prefs, key) -> {
-        if ("style".equals(key)) handler.post(this::rebuildNavigationUi);
+        if ("style".equals(key)) {
+            handler.post(this::rebuildNavigationUi);
+        } else if ("home_visible".equals(key)) {
+            // While NOVA home is in front, keep the docked bar hidden so it never
+            // covers the home dock buttons; it reappears over other apps.
+            handler.post(() -> {
+                if (prefs.getBoolean("home_visible", false)) hideBarWindows();
+                else resetAutoHideTimer();
+            });
+        }
     };
     private static final long AUTO_HIDE_MS = 10_000L;
     private static final int GESTURE_BOTTOM = 0;
@@ -164,9 +173,22 @@ public class NavService extends AccessibilityService {
         handler.postDelayed(reapplyImmersive, 700L);
     }
 
+    private void hideBarWindows() {
+        handler.removeCallbacks(hideBar);
+        for (View window : barWindows()) {
+            window.animate().cancel();
+            window.setVisibility(View.INVISIBLE);
+            window.setAlpha(1f); window.setScaleX(1f); window.setScaleY(1f);
+        }
+    }
+
     private void resetAutoHideTimer() {
         List<View> windows = barWindows();
         if (windows.isEmpty()) return;
+        if (navigationPrefs != null && navigationPrefs.getBoolean("home_visible", false)) {
+            hideBarWindows();
+            return;
+        }
         handler.removeCallbacks(hideBar);
         boolean hidden = false;
         for (View window : windows) if (window.getVisibility() != View.VISIBLE) hidden = true;
