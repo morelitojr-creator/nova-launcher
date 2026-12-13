@@ -158,9 +158,13 @@ public class HomeActivity extends Activity {
     private String lastCustomKey = "";
     private boolean islandExpanded;
     private boolean islandMerged;
+    private boolean mergePending;
     private ValueAnimator islandMergeAnimator;
     private int islandMergeGeneration;
-    private final Runnable mergeIsland = () -> setIslandMerged(true);
+    private final Runnable mergeIsland = () -> {
+        mergePending = false;
+        setIslandMerged(true);
+    };
     private ValueAnimator islandHeightAnimator;
     private int islandAnimGeneration;
     private final Runnable collapseIsland = () -> setIslandExpanded(false);
@@ -1689,7 +1693,13 @@ public class HomeActivity extends Activity {
     private void setIslandExpanded(boolean expanded) {
         islandExpanded = expanded;
         main.removeCallbacks(collapseIsland);
-        if (expanded) main.postDelayed(collapseIsland, 10000L);
+        if (expanded) {
+            main.postDelayed(collapseIsland, 10000L);
+            main.removeCallbacks(mergeIsland);
+            mergePending = false;
+        } else {
+            scheduleIslandMerge();
+        }
         if (dynamicIsland == null || dynamicIslandControls == null) return;
         if (!expanded) hideIslandReply();
         animateIslandHeight(expanded);
@@ -1852,12 +1862,17 @@ public class HomeActivity extends Activity {
         main.postDelayed(collapseIsland, 10000L);
     }
 
-    /** After 5 idle seconds the island shrinks up into the camera bezel; updates wake it. */
+    /** After 5 idle seconds the island shrinks up into the camera bezel. */
     private void scheduleIslandMerge() {
-        main.removeCallbacks(mergeIsland);
-        if (!islandExpanded && !islandMerged && dynamicIsland != null) {
-            main.postDelayed(mergeIsland, 5000L);
+        if (islandExpanded || islandMerged || dynamicIsland == null) {
+            main.removeCallbacks(mergeIsland);
+            mergePending = false;
+            return;
         }
+        // Snapshot renders happen every few seconds; they must not postpone the merge.
+        if (mergePending) return;
+        mergePending = true;
+        main.postDelayed(mergeIsland, 5000L);
     }
 
     private void setIslandMerged(boolean merged) {
@@ -1868,6 +1883,7 @@ public class HomeActivity extends Activity {
         }
         islandMerged = merged;
         main.removeCallbacks(mergeIsland);
+        mergePending = false;
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) dynamicIsland.getLayoutParams();
         if (lp == null) return;
         int mergedHeight = dp(44);

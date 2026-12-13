@@ -84,9 +84,17 @@ public final class IslandOverlayService extends Service {
     private String lastCustomKey = "";
     private boolean islandExpanded;
     private boolean islandMerged;
+    private boolean mergePending;
+    private String mergedNotificationKey = "";
+    private String mergedMusicKey = "";
+    private int mergedBattery = -1;
+    private boolean mergedCharging;
     private ValueAnimator islandMergeAnimator;
     private int islandMergeGeneration;
-    private final Runnable mergeIsland = () -> setIslandMerged(true);
+    private final Runnable mergeIsland = () -> {
+        mergePending = false;
+        setIslandMerged(true);
+    };
     private ValueAnimator islandHeightAnimator;
     private int islandAnimGeneration;
     private WindowManager.LayoutParams islandLp;
@@ -119,13 +127,15 @@ public final class IslandOverlayService extends Service {
     private final BroadcastReceiver batteryReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             updateBattery(i);
-            if (islandMerged) setIslandMerged(false);
+            if (islandMerged && (batteryPercent != mergedBattery || charging != mergedCharging)) {
+                setIslandMerged(false);
+            }
             render();
         }
     };
     private final BroadcastReceiver islandReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
-            if (islandMerged) setIslandMerged(false);
+            if (islandMerged && mergedContentChanged()) setIslandMerged(false);
             render();
         }
     };
@@ -613,7 +623,13 @@ public final class IslandOverlayService extends Service {
     private void setIslandExpanded(boolean expanded) {
         islandExpanded = expanded;
         handler.removeCallbacks(collapseIsland);
-        if (expanded) handler.postDelayed(collapseIsland, 10000L);
+        if (expanded) {
+            handler.postDelayed(collapseIsland, 10000L);
+            handler.removeCallbacks(mergeIsland);
+            mergePending = false;
+        } else {
+            scheduleIslandMerge();
+        }
         if (island == null || islandControls == null) return;
         if (!expanded) hideIslandReply();
         animateIslandHeight(expanded);
@@ -813,10 +829,31 @@ public final class IslandOverlayService extends Service {
 
     /** After ~5 idle seconds the floating island shrinks up into the camera bezel. */
     private void scheduleIslandMerge() {
-        handler.removeCallbacks(mergeIsland);
-        if (!islandExpanded && !islandMerged && island != null) {
-            handler.postDelayed(mergeIsland, 4500L);
+        if (islandExpanded || islandMerged || island == null) {
+            handler.removeCallbacks(mergeIsland);
+            mergePending = false;
+            return;
         }
+        // Content renders happen every few seconds; they must not postpone the merge.
+        if (mergePending) return;
+        mergePending = true;
+        handler.postDelayed(mergeIsland, 4500L);
+    }
+
+    /** Stable identity of what the merged pill is showing; seek ticks are not identity changes. */
+    private static String notificationKey(DynamicIslandService.Snapshot s) {
+        return s.notificationTitle + "|" + s.notificationPackage + "|" + s.notificationCount;
+    }
+
+    private static String musicKey(DynamicIslandService.Snapshot s) {
+        return s.musicTitle + "|" + s.musicDetail + "|" + s.musicPackage + "|" + s.musicPlaying;
+    }
+
+    private boolean mergedContentChanged() {
+        DynamicIslandService.Snapshot s = DynamicIslandService.snapshot();
+        return batteryPercent != mergedBattery || charging != mergedCharging
+                || !notificationKey(s).equals(mergedNotificationKey)
+                || !musicKey(s).equals(mergedMusicKey);
     }
 
     private void setIslandMerged(boolean merged) {
@@ -827,6 +864,14 @@ public final class IslandOverlayService extends Service {
         }
         islandMerged = merged;
         handler.removeCallbacks(mergeIsland);
+        mergePending = false;
+        if (merged) {
+            DynamicIslandService.Snapshot s = DynamicIslandService.snapshot();
+            mergedNotificationKey = notificationKey(s);
+            mergedMusicKey = musicKey(s);
+            mergedBattery = batteryPercent;
+            mergedCharging = charging;
+        }
         int mergedHeight = dp(44);
         int mergedY = Math.max(0, (cutoutTop() - mergedHeight) / 2);
         int normalY = cutoutTop() + dp(6);
