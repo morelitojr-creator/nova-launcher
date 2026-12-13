@@ -1256,10 +1256,7 @@ public class HomeActivity extends Activity {
                 split.setLaunchBounds(new Rect(dp(12), splitTop,
                         dm.widthPixels - dp(12), splitTop + splitHeight));
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    try {
-                        split.setLaunchWindowingMode(
-                                1 /* WINDOWING_MODE_SPLIT_SCREEN_PRIMARY */);
-                    } catch (RuntimeException ignored) { }
+                    setWindowingModeReflective(split, 1);
                 }
                 android.os.Bundle splitOptions = split.toBundle();
                 if (Build.VERSION.SDK_INT == Build.VERSION_CODES.R) {
