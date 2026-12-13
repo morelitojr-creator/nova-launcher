@@ -242,25 +242,26 @@ public final class IslandOverlayService extends Service {
         island.addView(row);
 
         islandMusicRow = new LinearLayout(this);
-        islandMusicRow.setOrientation(LinearLayout.HORIZONTAL);
-        islandMusicRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.CENTER_HORIZONTAL);
-        islandMusicRow.setPadding(0, dp(8), 0, 0);
+        islandMusicRow.setOrientation(LinearLayout.VERTICAL);
+        islandMusicRow.setGravity(Gravity.CENTER_HORIZONTAL);
+        islandMusicRow.setPadding(0, dp(10), 0, dp(2));
         islandMusicRow.setVisibility(View.GONE);
 
         FrameLayout heroTile = new FrameLayout(this);
-        heroTile.setBackground(NovaTheme.pill(this, 14, 0x26FFFFFF, 0x2AFFFFFF));
+        heroTile.setBackground(NovaTheme.pill(this, 16, 0x26FFFFFF, 0x2AFFFFFF));
         heroTile.setClickable(true);
         heroTile.setContentDescription("Open music app");
         heroTile.setOnClickListener(v -> openTarget());
-        LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(dp(64), dp(64));
-        tileLp.rightMargin = dp(10);
+        LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(dp(72), dp(72));
+        tileLp.gravity = Gravity.CENTER_HORIZONTAL;
+        tileLp.bottomMargin = dp(6);
         islandMusicRow.addView(heroTile, tileLp);
 
         islandHeroArt = new ImageView(this);
         islandHeroArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
         GradientDrawable heroArtBg = new GradientDrawable();
         heroArtBg.setColor(0x00000000);
-        heroArtBg.setCornerRadius(dp(14));
+        heroArtBg.setCornerRadius(dp(16));
         islandHeroArt.setBackground(heroArtBg);
         islandHeroArt.setClipToOutline(true);
         islandHeroArt.setVisibility(View.GONE);
@@ -271,33 +272,40 @@ public final class IslandOverlayService extends Service {
         islandHeroIcon.setImageResource(R.drawable.ic_note);
         islandHeroIcon.setColorFilter(0xFF9BC2FF);
         islandHeroIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        islandHeroIcon.setPadding(dp(18), dp(18), dp(18), dp(18));
+        islandHeroIcon.setPadding(dp(22), dp(22), dp(22), dp(22));
         heroTile.addView(islandHeroIcon, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        LinearLayout heroTexts = new LinearLayout(this);
-        heroTexts.setOrientation(LinearLayout.VERTICAL);
         islandHeroTitle = new TextView(this);
         islandHeroTitle.setTextColor(0xFFFFFFFF);
-        islandHeroTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        islandHeroTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         islandHeroTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        islandHeroTitle.setGravity(Gravity.CENTER);
         islandHeroTitle.setMaxLines(2);
         islandHeroTitle.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams heroTitleLp = new LinearLayout.LayoutParams(
+                dp(230), ViewGroup.LayoutParams.WRAP_CONTENT);
+        heroTitleLp.gravity = Gravity.CENTER_HORIZONTAL;
+        islandMusicRow.addView(islandHeroTitle, heroTitleLp);
+
         islandHeroLine = new TextView(this);
         islandHeroLine.setTextColor(0xFF9AA3B2);
-        islandHeroLine.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-        islandHeroLine.setMaxLines(2);
+        islandHeroLine.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        islandHeroLine.setGravity(Gravity.CENTER);
+        islandHeroLine.setMaxLines(1);
         islandHeroLine.setEllipsize(TextUtils.TruncateAt.END);
-        heroTexts.addView(islandHeroTitle);
-        heroTexts.addView(islandHeroLine);
-        islandMusicRow.addView(heroTexts, new LinearLayout.LayoutParams(dp(168), ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams heroLineLp = new LinearLayout.LayoutParams(
+                dp(230), ViewGroup.LayoutParams.WRAP_CONTENT);
+        heroLineLp.gravity = Gravity.CENTER_HORIZONTAL;
+        islandMusicRow.addView(islandHeroLine, heroLineLp);
 
         LinearLayout eq = new LinearLayout(this);
         eq.setOrientation(LinearLayout.HORIZONTAL);
         eq.setGravity(Gravity.BOTTOM);
         LinearLayout.LayoutParams eqLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(16));
-        eqLp.leftMargin = dp(8);
+        eqLp.gravity = Gravity.CENTER_HORIZONTAL;
+        eqLp.topMargin = dp(5);
         islandEqBars = new View[4];
         for (int i = 0; i < islandEqBars.length; i++) {
             View bar = new View(this);
@@ -312,9 +320,9 @@ public final class IslandOverlayService extends Service {
             islandEqBars[i] = bar;
         }
         islandMusicRow.addView(eq, eqLp);
+
         LinearLayout.LayoutParams musicRowLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        musicRowLp.gravity = Gravity.CENTER_HORIZONTAL;
         island.addView(islandMusicRow, musicRowLp);
 
         islandIcon = new ImageView(this);
@@ -473,16 +481,16 @@ public final class IslandOverlayService extends Service {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         View fadeRight = makeCustomFade(true);
         islandCustomWrap.addView(fadeRight, new FrameLayout.LayoutParams(dp(28),
-                ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
+                dp(32), Gravity.END | Gravity.CENTER_VERTICAL));
         islandCustomFadeL = makeCustomFade(false);
         islandCustomWrap.addView(islandCustomFadeL, new FrameLayout.LayoutParams(dp(28),
-                ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+                dp(32), Gravity.START | Gravity.CENTER_VERTICAL));
         islandCustomFadeL.setAlpha(0f);
         islandCustomScroll.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) ->
                 islandCustomFadeL.setAlpha(scrollX > 0 ? 1f : 0f));
         this.islandCustomWrap = islandCustomWrap;
         LinearLayout.LayoutParams customWrapLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         island.addView(islandCustomWrap, customWrapLp);
 
         island.setOnClickListener(v -> {
@@ -565,8 +573,8 @@ public final class IslandOverlayService extends Service {
     private View makeCustomFade(boolean rightEdge) {
         View fade = new View(this);
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                rightEdge ? new int[]{0x00000000, 0xF205070C}
-                        : new int[]{0xF205070C, 0x00000000});
+                rightEdge ? new int[]{0x00000000, 0xE6142033}
+                        : new int[]{0xE6142033, 0x00000000});
         fade.setBackground(g);
         return fade;
     }
