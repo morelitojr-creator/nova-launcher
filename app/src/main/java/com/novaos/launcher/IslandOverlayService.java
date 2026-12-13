@@ -480,10 +480,10 @@ public final class IslandOverlayService extends Service {
         islandCustomWrap.addView(islandCustomScroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         View fadeRight = makeCustomFade(true);
-        islandCustomWrap.addView(fadeRight, new FrameLayout.LayoutParams(dp(28),
+        islandCustomWrap.addView(fadeRight, new FrameLayout.LayoutParams(dp(36),
                 dp(32), Gravity.END | Gravity.CENTER_VERTICAL));
         islandCustomFadeL = makeCustomFade(false);
-        islandCustomWrap.addView(islandCustomFadeL, new FrameLayout.LayoutParams(dp(28),
+        islandCustomWrap.addView(islandCustomFadeL, new FrameLayout.LayoutParams(dp(36),
                 dp(32), Gravity.START | Gravity.CENTER_VERTICAL));
         islandCustomFadeL.setAlpha(0f);
         islandCustomScroll.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) ->
@@ -573,8 +573,8 @@ public final class IslandOverlayService extends Service {
     private View makeCustomFade(boolean rightEdge) {
         View fade = new View(this);
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                rightEdge ? new int[]{0x00000000, 0xE6142033}
-                        : new int[]{0xE6142033, 0x00000000});
+                rightEdge ? new int[]{0x00000000, 0x80141E30, 0xF0141E30}
+                        : new int[]{0xF0141E30, 0x80141E30, 0x00000000});
         fade.setBackground(g);
         return fade;
     }

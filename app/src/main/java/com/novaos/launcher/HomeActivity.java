@@ -1557,10 +1557,10 @@ public class HomeActivity extends Activity {
         dynamicIslandCustomWrap.addView(dynamicIslandCustomScroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         View fadeRight = makeCustomFade(true);
-        dynamicIslandCustomWrap.addView(fadeRight, new FrameLayout.LayoutParams(dp(28),
+        dynamicIslandCustomWrap.addView(fadeRight, new FrameLayout.LayoutParams(dp(36),
                 dp(32), Gravity.END | Gravity.CENTER_VERTICAL));
         dynamicIslandCustomFadeL = makeCustomFade(false);
-        dynamicIslandCustomWrap.addView(dynamicIslandCustomFadeL, new FrameLayout.LayoutParams(dp(28),
+        dynamicIslandCustomWrap.addView(dynamicIslandCustomFadeL, new FrameLayout.LayoutParams(dp(36),
                 dp(32), Gravity.START | Gravity.CENTER_VERTICAL));
         dynamicIslandCustomFadeL.setAlpha(0f);
         dynamicIslandCustomScroll.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) ->
@@ -1659,8 +1659,8 @@ public class HomeActivity extends Activity {
     private View makeCustomFade(boolean rightEdge) {
         View fade = new View(this);
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                rightEdge ? new int[]{0x00000000, 0xE6142033}
-                        : new int[]{0xE6142033, 0x00000000});
+                rightEdge ? new int[]{0x00000000, 0x80141E30, 0xF0141E30}
+                        : new int[]{0xF0141E30, 0x80141E30, 0x00000000});
         fade.setBackground(g);
         return fade;
     }
