@@ -391,11 +391,7 @@ final class QuickControls {
         brightness.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 if (!fromUser || updatingSlider) return;
-                if (!Settings.System.canWrite(activity)) {
-                    actions.requestWriteSettings();
-                    refreshBrightness();
-                    return;
-                }
+                if (!Settings.System.canWrite(activity)) return;
                 try {
                     Settings.System.putInt(activity.getContentResolver(),
                             Settings.System.SCREEN_BRIGHTNESS_MODE,
@@ -407,7 +403,12 @@ final class QuickControls {
                 }
             }
             @Override public void onStartTrackingTouch(SeekBar bar) { }
-            @Override public void onStopTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                if (!Settings.System.canWrite(activity)) {
+                    refreshBrightness();
+                    actions.requestWriteSettings();
+                }
+            }
         });
         column.addView(brightness, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
