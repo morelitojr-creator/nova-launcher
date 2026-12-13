@@ -243,7 +243,7 @@ public final class IslandOverlayService extends Service {
 
         islandMusicRow = new LinearLayout(this);
         islandMusicRow.setOrientation(LinearLayout.HORIZONTAL);
-        islandMusicRow.setGravity(Gravity.CENTER_VERTICAL);
+        islandMusicRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.CENTER_HORIZONTAL);
         islandMusicRow.setPadding(0, dp(8), 0, 0);
         islandMusicRow.setVisibility(View.GONE);
 
@@ -312,7 +312,10 @@ public final class IslandOverlayService extends Service {
             islandEqBars[i] = bar;
         }
         islandMusicRow.addView(eq, eqLp);
-        island.addView(islandMusicRow);
+        LinearLayout.LayoutParams musicRowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        musicRowLp.gravity = Gravity.CENTER_HORIZONTAL;
+        island.addView(islandMusicRow, musicRowLp);
 
         islandIcon = new ImageView(this);
         islandIcon.setImageResource(R.drawable.ic_sparkle);
@@ -560,8 +563,8 @@ public final class IslandOverlayService extends Service {
     private View makeCustomFade(boolean rightEdge) {
         View fade = new View(this);
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                rightEdge ? new int[]{0x00000000, 0xF01A2436}
-                        : new int[]{0xF01A2436, 0x00000000});
+                rightEdge ? new int[]{0x00000000, 0xF205070C}
+                        : new int[]{0xF205070C, 0x00000000});
         fade.setBackground(g);
         return fade;
     }

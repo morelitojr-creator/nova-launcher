@@ -1320,7 +1320,7 @@ public class HomeActivity extends Activity {
 
         dynamicIslandMusicRow = new LinearLayout(this);
         dynamicIslandMusicRow.setOrientation(LinearLayout.HORIZONTAL);
-        dynamicIslandMusicRow.setGravity(Gravity.CENTER_VERTICAL);
+        dynamicIslandMusicRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.CENTER_HORIZONTAL);
         dynamicIslandMusicRow.setPadding(0, dp(8), 0, 0);
         dynamicIslandMusicRow.setVisibility(View.GONE);
 
@@ -1389,7 +1389,10 @@ public class HomeActivity extends Activity {
             dynamicIslandEqBars[i] = bar;
         }
         dynamicIslandMusicRow.addView(eq, eqLp);
-        dynamicIsland.addView(dynamicIslandMusicRow);
+        LinearLayout.LayoutParams musicRowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        musicRowLp.gravity = Gravity.CENTER_HORIZONTAL;
+        dynamicIsland.addView(dynamicIslandMusicRow, musicRowLp);
 
         dynamicIslandIcon = new ImageView(this);
         dynamicIslandIcon.setImageResource(R.drawable.ic_sparkle);
@@ -1646,8 +1649,8 @@ public class HomeActivity extends Activity {
     private View makeCustomFade(boolean rightEdge) {
         View fade = new View(this);
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                rightEdge ? new int[]{0x00000000, 0xF01A2436}
-                        : new int[]{0xF01A2436, 0x00000000});
+                rightEdge ? new int[]{0x00000000, 0xF205070C}
+                        : new int[]{0xF205070C, 0x00000000});
         fade.setBackground(g);
         return fade;
     }
@@ -2278,6 +2281,26 @@ public class HomeActivity extends Activity {
                     if (dialogRef[0] != null) dialogRef[0].dismiss();
                     openSettings(Settings.ACTION_INPUT_METHOD_SETTINGS);
                 });
+        boolean micGranted = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        addSettingsOption(content, "Keyboard voice typing",
+                micGranted ? "Allowed · the microphone button in NOVA Keys works."
+                        : "Off · tap to allow the microphone for NOVA Keys voice typing.",
+                micGranted, () -> {
+                    if (dialogRef[0] != null) dialogRef[0].dismiss();
+                    if (micGranted) {
+                        try {
+                            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.fromParts("package", getPackageName(), null))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                        } catch (RuntimeException ignored) { }
+                    } else {
+                        requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 7707);
+                        Toast.makeText(this, "Allow microphone, then use the mic button in NOVA Keys",
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
+
         content.addView(settingsSection("APP DRAWER"));
         boolean showAppNames = getSharedPreferences("nova_launcher", MODE_PRIVATE).getBoolean("show_app_names", true);
         addSettingsOption(content, "Icons with app names", "Show the app label under every icon.",

@@ -1,57 +1,51 @@
 package com.novaos.launcher;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Intent;
-import android.content.ActivityNotFoundException;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
-import android.speech.RecognizerIntent;
 import android.widget.Toast;
 
-import java.util.ArrayList;
-import java.util.Locale;
-
 /**
- * Thin trampoline for voice typing: hands off to the system speech screen
- * (which owns the microphone permission itself) and forwards the recognised
- * text to {@link NovaImeService}, so no RECORD_AUDIO permission is needed
- * and nothing is recorded by NOVA itself.
+ * Microphone-permission trampoline for NOVA Keys voice typing. The keyboard
+ * itself does the listening (system SpeechRecognizer, results typed in place);
+ * this activity only exists because an InputMethodService cannot show the
+ * runtime permission dialog. It asks once, broadcasts the outcome to the IME,
+ * and finishes immediately.
  */
 public final class VoiceActivity extends Activity {
-    public static final String ACTION_RESULT = "com.novaos.launcher.VOICE_RESULT";
-    public static final String EXTRA_TEXT = "text";
-    private static final int REQUEST_VOICE = 9101;
+    public static final String ACTION_START_LISTENING = "com.novaos.launcher.VOICE_START";
+    private static final int REQUEST_MIC = 7708;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        try {
-            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag());
-            intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak now");
-            intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
-            startActivityForResult(intent, REQUEST_VOICE);
-        } catch (ActivityNotFoundException e) {
-            Toast.makeText(this, "Voice typing unavailable on this phone", Toast.LENGTH_SHORT).show();
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            broadcastStart();
             finish();
+            return;
         }
+        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQUEST_MIC);
     }
 
     @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQUEST_VOICE && resultCode == RESULT_OK && data != null) {
-            ArrayList<String> matches = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-            if (matches != null && !matches.isEmpty() && matches.get(0) != null
-                    && !matches.get(0).trim().isEmpty()) {
-                Intent out = new Intent(ACTION_RESULT);
-                out.setComponent(new ComponentName(this, NovaImeService.class));
-                out.putExtra(EXTRA_TEXT, matches.get(0));
-                sendBroadcast(out);
-            }
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_MIC && grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            broadcastStart();
+        } else {
+            Toast.makeText(this, "Microphone permission needed for voice typing",
+                    Toast.LENGTH_LONG).show();
         }
         finish();
+    }
+
+    private void broadcastStart() {
+        Intent out = new Intent(ACTION_START_LISTENING);
+        out.setComponent(new ComponentName(this, NovaImeService.class));
+        sendBroadcast(out);
     }
 }
