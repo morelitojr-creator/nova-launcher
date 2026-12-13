@@ -470,10 +470,10 @@ public final class IslandOverlayService extends Service {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         View fadeRight = makeCustomFade(true);
         islandCustomWrap.addView(fadeRight, new FrameLayout.LayoutParams(dp(28),
-                ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
+                dp(48), Gravity.END | Gravity.CENTER_VERTICAL));
         islandCustomFadeL = makeCustomFade(false);
         islandCustomWrap.addView(islandCustomFadeL, new FrameLayout.LayoutParams(dp(28),
-                ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+                dp(48), Gravity.START | Gravity.CENTER_VERTICAL));
         islandCustomFadeL.setAlpha(0f);
         islandCustomScroll.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) ->
                 islandCustomFadeL.setAlpha(scrollX > 0 ? 1f : 0f));

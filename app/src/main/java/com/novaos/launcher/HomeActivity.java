@@ -1547,10 +1547,10 @@ public class HomeActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         View fadeRight = makeCustomFade(true);
         dynamicIslandCustomWrap.addView(fadeRight, new FrameLayout.LayoutParams(dp(28),
-                ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
+                dp(48), Gravity.END | Gravity.CENTER_VERTICAL));
         dynamicIslandCustomFadeL = makeCustomFade(false);
         dynamicIslandCustomWrap.addView(dynamicIslandCustomFadeL, new FrameLayout.LayoutParams(dp(28),
-                ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+                dp(48), Gravity.START | Gravity.CENTER_VERTICAL));
         dynamicIslandCustomFadeL.setAlpha(0f);
         dynamicIslandCustomScroll.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) ->
                 dynamicIslandCustomFadeL.setAlpha(scrollX > 0 ? 1f : 0f));
