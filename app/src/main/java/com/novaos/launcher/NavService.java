@@ -80,7 +80,8 @@ public class NavService extends AccessibilityService {
             });
         }
     };
-    private static final long AUTO_HIDE_MS = 10_000L;
+    private static final long AUTO_HIDE_MS = 8_000L;
+    private View navRevealStrip;
     private static final int GESTURE_BOTTOM = 0;
     private static final int GESTURE_LEFT_EDGE = 1;
     private static final int GESTURE_RIGHT_EDGE = 2;
@@ -97,6 +98,7 @@ public class NavService extends AccessibilityService {
                     }
                 });
             }
+            handler.postDelayed(this::installRevealStrip, 260L);
         }
     };
 
@@ -191,9 +193,21 @@ public class NavService extends AccessibilityService {
         }
     }
 
+    /** Delay before the bar hides itself, from Settings; 0 disables auto-hide. */
+    private long autoHideDelay() {
+        long value = navigationPrefs == null
+                ? AUTO_HIDE_MS : navigationPrefs.getLong("autohide_ms", AUTO_HIDE_MS);
+        if (value <= 0L) return 0L;
+        return Math.max(5_000L, Math.min(10_000L, value));
+    }
+
     private void resetAutoHideTimer() {
         List<View> windows = barWindows();
         if (windows.isEmpty()) return;
+        if (navRevealStrip != null && wm != null) {
+            try { wm.removeView(navRevealStrip); } catch (RuntimeException ignored) { }
+            navRevealStrip = null;
+        }
         if (navigationPrefs != null && navigationPrefs.getBoolean("home_visible", false)) {
             hideBarWindows();
             return;
@@ -210,7 +224,33 @@ public class NavService extends AccessibilityService {
                 window.setAlpha(1f); window.setScaleX(1f); window.setScaleY(1f);
             }
         }
-        handler.postDelayed(hideBar, AUTO_HIDE_MS);
+        long delay = autoHideDelay();
+        if (delay > 0L) handler.postDelayed(hideBar, delay);
+    }
+
+    /**
+     * A transparent strip at the bottom edge exists only while the bar is hidden, so the
+     * bar can always be swiped or tapped back instead of being unreachable.
+     */
+    private void installRevealStrip() {
+        if (navRevealStrip != null || wm == null) return;
+        View strip = new View(this);
+        strip.setBackgroundColor(0x01000000);
+        strip.setClickable(true);
+        strip.setContentDescription("Show NOVA navigation");
+        strip.setOnTouchListener((v, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                resetAutoHideTimer();
+            }
+            return true;
+        });
+        WindowManager.LayoutParams lp = overlayParams(
+                Math.max(screenWidth, dp(1)), dp(30));
+        lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        try {
+            wm.addView(strip, lp);
+            navRevealStrip = strip;
+        } catch (RuntimeException ignored) { }
     }
 
     @Override
@@ -953,6 +993,10 @@ public class NavService extends AccessibilityService {
 
     private void removeBar() {
         handler.removeCallbacks(hideBar);
+        if (navRevealStrip != null && wm != null) {
+            try { wm.removeView(navRevealStrip); } catch (RuntimeException ignored) { }
+            navRevealStrip = null;
+        }
         handler.removeCallbacks(hideGestureHint);
         barGeneration++;
         removeRecents();

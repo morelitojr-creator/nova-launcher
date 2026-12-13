@@ -2390,6 +2390,21 @@ public class HomeActivity extends Activity {
                     Toast.makeText(this, "Gesture navigation selected", Toast.LENGTH_SHORT).show();
                     rebuildSettings();
                 });
+        long autoHide = getSharedPreferences("nova-navigation", MODE_PRIVATE)
+                .getLong("autohide_ms", 8000L);
+        addSettingsOption(content, "Navigation auto-hide",
+                autoHide <= 0 ? "Off - the bar stays visible"
+                        : (autoHide / 1000) + " seconds - tap to change (5/8/10/off)",
+                false, () -> {
+                    long next = autoHide <= 0 ? 5000L : autoHide >= 10000L ? 0L : autoHide + 3000L;
+                    if (next > 10000L) next = 0L;
+                    getSharedPreferences("nova-navigation", MODE_PRIVATE).edit()
+                            .putLong("autohide_ms", next).apply();
+                    Toast.makeText(this, next <= 0 ? "Navigation stays visible"
+                            : "Navigation hides after " + (next / 1000) + " seconds",
+                            Toast.LENGTH_SHORT).show();
+                    rebuildSettings();
+                });
         addSettingsOption(content, "Set up NOVA navigation", isNavEnabled()
                         ? "NOVA’s navigation service is enabled. Change its Android accessibility permission."
                         : "Enable NOVA’s accessibility service so its Back, Home, Recents, and gesture controls can work.",
