@@ -169,6 +169,7 @@ final class NovaWorkspace extends FrameLayout {
                 () -> openTool("optimizer"));
         addDock(dock, "Timer", R.drawable.ic_timer, "timer", () -> openTool("timer"));
         addDock(dock, "Help", R.drawable.ic_app_help, "help", () -> openTool("help"));
+        addDock(dock, "Clear", R.drawable.ic_win_close, "clear", this::closeAllWindows);
         dockWrap.addView(scroller, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
@@ -633,6 +634,11 @@ final class NovaWorkspace extends FrameLayout {
             showWelcomeIfEmpty();
         });
         showWelcomeIfEmpty();
+    }
+
+    /** Closes every open window (the Clear dock button). */
+    void closeAllWindows() {
+        closeOtherWindows("");
     }
 
     private void closeOtherWindows(String keepId) {

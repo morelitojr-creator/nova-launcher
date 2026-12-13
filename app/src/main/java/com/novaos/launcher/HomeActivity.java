@@ -29,6 +29,7 @@ import android.os.Build;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.widget.MediaController;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Bundle;
@@ -177,8 +178,10 @@ public class HomeActivity extends Activity {
 
     // control panel
     private FrameLayout panel;
-    private TextView tFlash, tWifi, tBt, tData, tRotate, tAir;
+    private TextView tFlash, tWifi, tBt, tData, tRotate, tAir, tSettings, tBattery, tClock;
     private SeekBar brightness;
+    private SeekBar volume;
+    private TextView volumeNote;
     private TextView brightnessNote;
     private boolean updatingSlider;
     private float downY;
@@ -1213,6 +1216,8 @@ public class HomeActivity extends Activity {
         items.add("Try floating · medium");
         items.add("Try floating · large");
         items.add("App info");
+        items.add("Open in split screen");
+        items.add("Uninstall");
         final int shortcutHeader = shortcuts.isEmpty() ? -1 : items.size();
         if (!shortcuts.isEmpty()) {
             items.add("Shortcuts");
@@ -1237,6 +1242,22 @@ public class HomeActivity extends Activity {
                     else if (which == 3) launchFloating(e, 0.82f, 0.62f, "medium");
                     else if (which == 4) launchFloating(e, 0.94f, 0.76f, "large");
                     else if (which == 5) openAppInfo(e);
+                    else if (which == 6) {
+                        closeAppDrawer();
+                        android.graphics.Rect bounds = new android.graphics.Rect(0, 0,
+                                getResources().getDisplayMetrics().widthPixels,
+                                getResources().getDisplayMetrics().heightPixels);
+                        if (!tryLaunchWindowingMode(e, WINDOWING_MODE_SPLIT_PRIMARY, bounds)) launch(e);
+                    }
+                    else if (which == 7) {
+                        try {
+                            startActivity(new Intent(Intent.ACTION_DELETE,
+                                    Uri.parse("package:" + e.pkg)));
+                        } catch (RuntimeException ex) {
+                            Toast.makeText(this, "Can't uninstall " + e.label,
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                    }
                     else if (which == shortcutHeader) {
                         // Section header; not tappable action.
                     } else if (which > shortcutHeader) {
@@ -2798,8 +2819,13 @@ public class HomeActivity extends Activity {
         tData = tile(R.drawable.ic_data, this::openInternetPanel);
         tRotate = tile(R.drawable.ic_rotate, this::toggleRotation);
         tAir = tile(R.drawable.ic_airplane, () -> openSettings(Settings.ACTION_AIRPLANE_MODE_SETTINGS));
+        tSettings = tile(R.drawable.ic_settings, this::openHomeSettings);
+        tBattery = tile(R.drawable.ic_battery,
+                () -> openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS));
+        tClock = tile(R.drawable.ic_timer, () -> openSettings(Settings.ACTION_DATE_SETTINGS));
         card.addView(tileRow(tFlash, tWifi, tBt));
         card.addView(tileRow(tData, tRotate, tAir));
+        card.addView(tileRow(tSettings, tBattery, tClock));
 
         brightnessNote = new TextView(this);
         brightnessNote.setTextColor(DIM);
@@ -2825,6 +2851,34 @@ public class HomeActivity extends Activity {
             @Override public void onStopTrackingTouch(SeekBar bar) { }
         });
         card.addView(brightness, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        volumeNote = new TextView(this);
+        volumeNote.setTextColor(DIM);
+        volumeNote.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        volumeNote.setPadding(dp(6), dp(10), dp(6), 0);
+        card.addView(volumeNote);
+
+        volume = new SeekBar(this);
+        volume.setPadding(dp(14), dp(6), dp(14), dp(4));
+        volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (!fromUser) return;
+                AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+                try {
+                    if (am != null) am.setStreamVolume(AudioManager.STREAM_MUSIC, progress, 0);
+                    volumeNote.setText("Volume · " + Math.round(progress * 100f
+                            / Math.max(1, bar.getMax())) + "%");
+                } catch (RuntimeException ex) {
+                    Toast.makeText(HomeActivity.this, "Can't change volume",
+                            Toast.LENGTH_SHORT).show();
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        card.addView(volume, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
 
         // handle: tap it, or swipe up on it, to close
         TextView handle = new TextView(this);
@@ -2930,8 +2984,25 @@ public class HomeActivity extends Activity {
 
         boolean air = Settings.Global.getInt(getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, 0) == 1;
         styleTile(tAir, "Airplane mode", air ? "On" : "Off", air);
+        styleTile(tSettings, "NOVA settings", "Launcher", false);
+        styleTile(tBattery, "Battery saver", "Settings", false);
+        styleTile(tClock, "Date & time", "Settings", false);
 
         refreshBrightness();
+        refreshVolume();
+    }
+
+    private void refreshVolume() {
+        if (volume == null) return;
+        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+        if (am == null) { if (volumeNote != null) volumeNote.setText("Volume · unavailable"); return; }
+        int max = Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+        int cur = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+        volume.setMax(max);
+        volume.setProgress(cur);
+        if (volumeNote != null) {
+            volumeNote.setText("Volume · " + Math.round(cur * 100f / max) + "%");
+        }
     }
 
     private void refreshBrightness() {

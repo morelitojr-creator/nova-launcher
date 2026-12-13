@@ -26,6 +26,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- Timer-done vibration from the Dynamic Island timer. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Quick Controls volume slider (normal permission). -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Removing a card from NOVA Recents also stops that app's background work
          (normal permission; Shizuku uses am force-stop when it is available). -->
     <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
