@@ -745,7 +745,7 @@ public class NavService extends AccessibilityService {
                 CharSequence appLabel = pm.getApplicationLabel(info);
                 View card = recentCard(packageName, appLabel, pm.getApplicationIcon(info));
                 LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                        Math.min(dp(270), Math.max(dp(210),
+                        Math.min(dp(240), Math.max(dp(190),
                                 getResources().getDisplayMetrics().widthPixels - dp(64))),
                         ViewGroup.LayoutParams.MATCH_PARENT);
                 params.rightMargin = dp(10);
@@ -821,18 +821,22 @@ public class NavService extends AccessibilityService {
 
         // Real-recents feel: tap opens, drag up dismisses, slight scale while held.
         final float[] startY = {0f};
+        final float[] startX = {0f};
         final boolean[] swiping = {false};
         card.setOnTouchListener((view, event) -> {
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     startY[0] = event.getRawY();
+                    startX[0] = event.getRawX();
                     swiping[0] = false;
                     view.animate().cancel();
                     view.animate().scaleX(0.98f).scaleY(0.98f).setDuration(80L).start();
                     return true;
                 case MotionEvent.ACTION_MOVE: {
                     float drag = event.getRawY() - startY[0];
-                    if (drag < -dp(10)) swiping[0] = true;
+                    float side = Math.abs(event.getRawX() - startX[0]);
+                    // Horizontal drags belong to the card row's scroller, not to dismissal.
+                    if (Math.abs(drag) > side && drag < -dp(10)) swiping[0] = true;
                     if (swiping[0]) {
                         view.setTranslationY(Math.min(0f, drag));
                         view.setAlpha(Math.max(0.2f,

@@ -3195,11 +3195,11 @@ public class HomeActivity extends Activity {
                 NovaTheme.elevate(row, HomeActivity.this, 3);
                 h = new Holder();
                 h.icon = new ImageView(HomeActivity.this);
-                h.icon.setPadding(dp(6), dp(6), dp(6), dp(6));
+                h.icon.setPadding(dp(5), dp(5), dp(5), dp(5));
                 h.icon.setBackground(NovaTheme.pill(HomeActivity.this, 14, 0x14FFFFFF, 0x12FFFFFF));
-                row.addView(h.icon, new LinearLayout.LayoutParams(dp(50), dp(50)));
+                row.addView(h.icon, new LinearLayout.LayoutParams(dp(42), dp(42)));
                 h.label = new TextView(HomeActivity.this);
-                h.label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+                h.label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
                 h.label.setTextColor(TEXT);
                 h.label.setGravity(Gravity.CENTER);
                 h.label.setSingleLine(true);
