@@ -540,9 +540,9 @@ public final class DynamicIslandService extends NotificationListenerService {
 
                 // getPosition() is frozen at the last update time; roll it forward.
                 long position = playback.getPosition();
-                if (position >= 0 && playback.getSpeed() > 0) {
+                if (position >= 0 && playback.getPlaybackSpeed() > 0) {
                     long since = SystemClock.elapsedRealtime() - playback.getLastPositionUpdateTime();
-                    if (since > 0 && since < 30000) position += (long) (since * playback.getSpeed());
+                    if (since > 0 && since < 30000) position += (long) (since * playback.getPlaybackSpeed());
                 }
                 if (position < 0) position = -1;
                 if (duration > 0 && position > duration) position = duration;
@@ -599,7 +599,7 @@ public final class DynamicIslandService extends NotificationListenerService {
         if (state == PlaybackState.STATE_PLAYING) return true;
         if (state == PlaybackState.STATE_BUFFERING || state == PlaybackState.STATE_CONNECTING) {
             if (sessionKey.equals(stableSessionKey)) return stablePlaying;
-            return playback != null && playback.getSpeed() > 0;
+            return playback != null && playback.getPlaybackSpeed() > 0;
         }
         if (stablePlaying && lastSeekWasPlaying && sessionKey.equals(lastSeekKey)
                 && SystemClock.elapsedRealtime() - lastSeekAtMs < 2500) {
