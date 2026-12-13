@@ -140,6 +140,17 @@ public class HomeActivity extends Activity {
     private LinearLayout dynamicIslandSeekRow;
     private SeekBar dynamicIslandSeek;
     private LinearLayout dynamicIslandCustomRow;
+    private LinearLayout dynamicIslandMusicRow;
+    private ImageView dynamicIslandHeroArt, dynamicIslandHeroIcon;
+    private TextView dynamicIslandHeroTitle, dynamicIslandHeroLine;
+    private View[] dynamicIslandEqBars;
+    private ValueAnimator dynamicIslandEqAnimator;
+    private boolean dynamicIslandEqRunning;
+    private TextView dynamicIslandSeekCur, dynamicIslandSeekDur;
+    private android.graphics.Bitmap lastShownArt;
+    private boolean lastShownPlaying;
+    private boolean hasShownPlaying;
+    private long lastSeekDurationMs;
     private boolean islandSeeking;
     private String lastCustomKey = "";
     private boolean islandExpanded;
@@ -515,6 +526,7 @@ public class HomeActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (dynamicIslandEqAnimator != null) dynamicIslandEqAnimator.cancel();
         io.shutdown();
         super.onDestroy();
     }
@@ -1303,6 +1315,79 @@ public class HomeActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         dynamicIsland.addView(row);
 
+        dynamicIslandMusicRow = new LinearLayout(this);
+        dynamicIslandMusicRow.setOrientation(LinearLayout.HORIZONTAL);
+        dynamicIslandMusicRow.setGravity(Gravity.CENTER_VERTICAL);
+        dynamicIslandMusicRow.setPadding(0, dp(8), 0, 0);
+        dynamicIslandMusicRow.setVisibility(View.GONE);
+
+        FrameLayout heroTile = new FrameLayout(this);
+        heroTile.setBackground(NovaTheme.pill(this, 14, 0x26FFFFFF, 0x2AFFFFFF));
+        heroTile.setClickable(true);
+        heroTile.setContentDescription("Open music app");
+        heroTile.setOnClickListener(v -> openDynamicIslandTarget());
+        LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(dp(64), dp(64));
+        tileLp.rightMargin = dp(10);
+        dynamicIslandMusicRow.addView(heroTile, tileLp);
+
+        dynamicIslandHeroArt = new ImageView(this);
+        dynamicIslandHeroArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        GradientDrawable heroArtBg = new GradientDrawable();
+        heroArtBg.setColor(0x00000000);
+        heroArtBg.setCornerRadius(dp(14));
+        dynamicIslandHeroArt.setBackground(heroArtBg);
+        dynamicIslandHeroArt.setClipToOutline(true);
+        dynamicIslandHeroArt.setVisibility(View.GONE);
+        heroTile.addView(dynamicIslandHeroArt, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        dynamicIslandHeroIcon = new ImageView(this);
+        dynamicIslandHeroIcon.setImageResource(R.drawable.ic_note);
+        dynamicIslandHeroIcon.setColorFilter(0xFF9BC2FF);
+        dynamicIslandHeroIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        dynamicIslandHeroIcon.setPadding(dp(18), dp(18), dp(18), dp(18));
+        heroTile.addView(dynamicIslandHeroIcon, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout heroTexts = new LinearLayout(this);
+        heroTexts.setOrientation(LinearLayout.VERTICAL);
+        dynamicIslandHeroTitle = new TextView(this);
+        dynamicIslandHeroTitle.setTextColor(TEXT);
+        dynamicIslandHeroTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        dynamicIslandHeroTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        dynamicIslandHeroTitle.setMaxLines(2);
+        dynamicIslandHeroTitle.setEllipsize(TextUtils.TruncateAt.END);
+        dynamicIslandHeroLine = new TextView(this);
+        dynamicIslandHeroLine.setTextColor(DIM);
+        dynamicIslandHeroLine.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        dynamicIslandHeroLine.setMaxLines(2);
+        dynamicIslandHeroLine.setEllipsize(TextUtils.TruncateAt.END);
+        heroTexts.addView(dynamicIslandHeroTitle);
+        heroTexts.addView(dynamicIslandHeroLine);
+        dynamicIslandMusicRow.addView(heroTexts, new LinearLayout.LayoutParams(dp(168), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout eq = new LinearLayout(this);
+        eq.setOrientation(LinearLayout.HORIZONTAL);
+        eq.setGravity(Gravity.BOTTOM);
+        LinearLayout.LayoutParams eqLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(16));
+        eqLp.leftMargin = dp(8);
+        dynamicIslandEqBars = new View[4];
+        for (int i = 0; i < dynamicIslandEqBars.length; i++) {
+            View bar = new View(this);
+            bar.setBackground(NovaTheme.pill(this, 2, 0xFF7AA2FF, 0xFF7AA2FF));
+            LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(3), dp(16));
+            barLp.leftMargin = dp(1);
+            barLp.rightMargin = dp(1);
+            bar.setLayoutParams(barLp);
+            bar.setPivotY(dp(16));
+            bar.setScaleY(0.3f);
+            eq.addView(bar);
+            dynamicIslandEqBars[i] = bar;
+        }
+        dynamicIslandMusicRow.addView(eq, eqLp);
+        dynamicIsland.addView(dynamicIslandMusicRow);
+
         dynamicIslandIcon = new ImageView(this);
         dynamicIslandIcon.setImageResource(R.drawable.ic_sparkle);
         dynamicIslandIcon.setColorFilter(0xFF9BC2FF);
@@ -1422,16 +1507,27 @@ public class HomeActivity extends Activity {
         dynamicIslandSeek.setLayoutParams(new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         dynamicIslandSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) { }
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (fromUser && lastSeekDurationMs > 0) {
+                    setTextIfChanged(dynamicIslandSeekCur,
+                            fmtTime(Math.round(progress / 1000f * lastSeekDurationMs)));
+                }
+            }
             @Override public void onStartTrackingTouch(SeekBar bar) { islandSeeking = true; }
             @Override public void onStopTrackingTouch(SeekBar bar) {
                 islandSeeking = false;
                 DynamicIslandService.seekToFraction(bar.getProgress() / 1000f);
                 restartIslandCollapse();
                 renderDynamicIsland();
+                // Re-render once the player settles after the seek (buffering blip).
+                main.postDelayed(() -> { if (!islandSeeking) renderDynamicIsland(); }, 700L);
             }
         });
+        dynamicIslandSeekCur = dynamicIslandSeekTimeLabel();
+        dynamicIslandSeekRow.addView(dynamicIslandSeekCur);
         ((LinearLayout) dynamicIslandSeekRow).addView(dynamicIslandSeek);
+        dynamicIslandSeekDur = dynamicIslandSeekTimeLabel();
+        dynamicIslandSeekRow.addView(dynamicIslandSeekDur);
         dynamicIsland.addView(dynamicIslandSeekRow);
 
         dynamicIslandCustomRow = new LinearLayout(this);
@@ -1463,6 +1559,69 @@ public class HomeActivity extends Activity {
         renderDynamicIsland();
     }
 
+    private TextView dynamicIslandSeekTimeLabel() {
+        TextView label = new TextView(this);
+        label.setTextColor(DIM);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+        label.setGravity(Gravity.CENTER);
+        label.setLayoutParams(new LinearLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.WRAP_CONTENT));
+        return label;
+    }
+
+    private String fmtTime(long ms) {
+        if (ms < 0) ms = 0;
+        long secs = ms / 1000;
+        long hours = secs / 3600;
+        long mins = (secs % 3600) / 60;
+        long sec = secs % 60;
+        return hours > 0 ? String.format("%d:%02d:%02d", hours, mins, sec)
+                : String.format("%d:%02d", mins, sec);
+    }
+
+    // Render is called on every poll/broadcast; only touch views when something
+    // actually changed so icons/art/text never blink between identical renders.
+    private void setTextIfChanged(TextView view, String text) {
+        if (view == null) return;
+        if (text == null) text = "";
+        if (text.equals(view.getTag())) return;
+        view.setTag(text);
+        view.setText(text);
+    }
+
+    private void setIconIfChanged(ImageView view, int res) {
+        if (view == null) return;
+        Object tag = view.getTag();
+        if (tag instanceof Integer && ((Integer) tag) == res) return;
+        view.setTag(res);
+        view.setImageResource(res);
+    }
+
+    /** Tiny equalizer by the cover: bars breathe while playing, rest flat while paused. */
+    private void syncEqualizer(boolean playing) {
+        if (dynamicIslandEqBars == null) return;
+        if (playing && !dynamicIslandEqRunning) {
+            dynamicIslandEqRunning = true;
+            if (dynamicIslandEqAnimator == null) {
+                dynamicIslandEqAnimator = ValueAnimator.ofFloat(0f, 1f);
+                dynamicIslandEqAnimator.setDuration(440L);
+                dynamicIslandEqAnimator.setRepeatMode(ValueAnimator.REVERSE);
+                dynamicIslandEqAnimator.setRepeatCount(ValueAnimator.INFINITE);
+                dynamicIslandEqAnimator.addUpdateListener(a -> {
+                    float f = (Float) a.getAnimatedValue();
+                    for (int i = 0; i < dynamicIslandEqBars.length; i++) {
+                        double wave = Math.abs(Math.sin((f + i * 0.23f) * Math.PI));
+                        dynamicIslandEqBars[i].setScaleY(0.3f + 0.7f * (float) wave);
+                    }
+                });
+            }
+            dynamicIslandEqAnimator.start();
+        } else if (!playing && dynamicIslandEqRunning) {
+            dynamicIslandEqRunning = false;
+            if (dynamicIslandEqAnimator != null) dynamicIslandEqAnimator.cancel();
+            for (View bar : dynamicIslandEqBars) bar.setScaleY(0.3f);
+        }
+    }
+
     private ImageView islandControlButton(int iconRes, String description, Runnable action) {
         ImageView button = new ImageView(this);
         button.setImageResource(iconRes);
@@ -1487,21 +1646,21 @@ public class HomeActivity extends Activity {
         main.removeCallbacks(collapseIsland);
         if (expanded) main.postDelayed(collapseIsland, 10000L);
         if (dynamicIsland == null || dynamicIslandControls == null) return;
+        if (!expanded) hideIslandReply();
+        animateIslandHeight(expanded);
         if (expanded) {
-            dynamicIslandControls.setVisibility(View.VISIBLE);
-            animateIslandHeight(true);
             ViewGroup row = (ViewGroup) dynamicIslandControls;
             for (int i = 0; i < row.getChildCount(); i++) {
                 Motion.pop(row.getChildAt(i), 0.55f, i * 45L, 300L);
+            }
+            if (dynamicIslandMusicRow != null && dynamicIslandMusicRow.getVisibility() == View.VISIBLE) {
+                Motion.pop(dynamicIslandMusicRow, 0.96f, 60L, 260L);
             }
             if (dynamicIslandArt != null && dynamicIslandArt.getVisibility() == View.VISIBLE) {
                 Motion.pop(dynamicIslandArt, 0.9f, 0L, 260L);
             } else if (dynamicIslandIcon != null) {
                 Motion.pop(dynamicIslandIcon, 0.85f, 0L, 260L);
             }
-        } else {
-            hideIslandReply();
-            animateIslandHeight(false);
         }
     }
 
@@ -1536,30 +1695,71 @@ public class HomeActivity extends Activity {
         Toast.makeText(this, ok ? "Reply sent" : "Couldn't send reply", Toast.LENGTH_SHORT).show();
     }
 
-    /** Smoothly grows/shrinks the island to fit the controls row instead of jumping height. */
+    /** Kind the island will show for this snapshot (same rule render() uses). */
+    private String resolveIslandKind(DynamicIslandService.Snapshot state) {
+        ArrayList<String> options = new ArrayList<>();
+        if (!TextUtils.isEmpty(state.timerLabel)) options.add("timer");
+        if (!TextUtils.isEmpty(state.musicTitle)) options.add("music");
+        if (charging) options.add("charging");
+        if (!TextUtils.isEmpty(state.notificationTitle)) options.add("notification");
+        if (options.isEmpty()) options.add("battery");
+        if (!(islandExpanded && options.contains(islandKind))) {
+            islandKind = options.get(islandCycle % options.size());
+        }
+        return islandKind;
+    }
+
+    /** Single place that shows/hides the expanded rows, from the destination state. */
+    private void applyExpandedRows(boolean expanded) {
+        // While a collapse animation runs, keep the old rows up until it lands;
+        // render() calls during those 250ms must not yank them away early.
+        if (!expanded && islandHeightAnimator != null && islandHeightAnimator.isRunning()) return;
+        DynamicIslandService.Snapshot state = DynamicIslandService.snapshot();
+        String kind = resolveIslandKind(state);
+        boolean music = "music".equals(kind);
+        boolean musicSeek = music && state.seekFraction >= 0;
+        boolean showCustom = music && state.customActionLabels != null
+                && !state.customActionLabels.isEmpty();
+        if (dynamicIslandControls != null) dynamicIslandControls.setVisibility(expanded ? View.VISIBLE : View.GONE);
+        if (dynamicIslandMusicRow != null) dynamicIslandMusicRow.setVisibility(expanded && music ? View.VISIBLE : View.GONE);
+        if (dynamicIslandSeekRow != null) dynamicIslandSeekRow.setVisibility(expanded && musicSeek ? View.VISIBLE : View.GONE);
+        if (dynamicIslandCustomRow != null) dynamicIslandCustomRow.setVisibility(expanded && showCustom ? View.VISIBLE : View.GONE);
+    }
+
+    /** Smoothly grows/shrinks the island to the destination height (every expanded row). */
     private void animateIslandHeight(boolean expand) {
-        int widthSpec = View.MeasureSpec.makeMeasureSpec(
-                Math.max(0, dynamicIsland.getWidth()), View.MeasureSpec.AT_MOST);
-        dynamicIslandControls.measure(widthSpec,
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-        int controlsHeight = dynamicIslandControls.getMeasuredHeight();
-        int start = dynamicIsland.getHeight();
-        if (start <= 0 || controlsHeight <= 0) {
-            if (!expand) dynamicIslandControls.setVisibility(View.GONE);
-            return;
-        }
+        if (dynamicIsland == null) return;
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) dynamicIsland.getLayoutParams();
-        if (lp == null) {
-            if (!expand) dynamicIslandControls.setVisibility(View.GONE);
+        if (lp == null) return;
+        final int generation = ++islandAnimGeneration;
+        if (islandHeightAnimator != null) islandHeightAnimator.cancel();
+        int start = dynamicIsland.getHeight();
+        int visControls = dynamicIslandControls == null ? View.GONE : dynamicIslandControls.getVisibility();
+        int visMusic = dynamicIslandMusicRow == null ? View.GONE : dynamicIslandMusicRow.getVisibility();
+        int visSeek = dynamicIslandSeekRow == null ? View.GONE : dynamicIslandSeekRow.getVisibility();
+        int visCustom = dynamicIslandCustomRow == null ? View.GONE : dynamicIslandCustomRow.getVisibility();
+        applyExpandedRows(expand);
+        int width = getResources().getDisplayMetrics().widthPixels;
+        dynamicIsland.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int end = dynamicIsland.getMeasuredHeight();
+        if (start <= 0 || end <= 0) return;
+        if (start == end) {
+            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            dynamicIsland.setLayoutParams(lp);
             return;
         }
-        final int generation = ++islandAnimGeneration;
-        int end = expand ? start + controlsHeight : Math.max(dp(36), start - controlsHeight);
-        if (islandHeightAnimator != null) islandHeightAnimator.cancel();
+        if (!expand) {
+            // Keep the old rows on screen while the island shrinks; hide at the end.
+            if (dynamicIslandControls != null) dynamicIslandControls.setVisibility(visControls);
+            if (dynamicIslandMusicRow != null) dynamicIslandMusicRow.setVisibility(visMusic);
+            if (dynamicIslandSeekRow != null) dynamicIslandSeekRow.setVisibility(visSeek);
+            if (dynamicIslandCustomRow != null) dynamicIslandCustomRow.setVisibility(visCustom);
+        }
         islandHeightAnimator = ValueAnimator.ofInt(start, end);
-        islandHeightAnimator.setDuration(expand ? 320L : 230L);
+        islandHeightAnimator.setDuration(expand ? 340L : 250L);
         islandHeightAnimator.setInterpolator(expand
-                ? new OvershootInterpolator(0.85f) : new DecelerateInterpolator(1.6f));
+                ? new OvershootInterpolator(0.7f) : new DecelerateInterpolator(1.6f));
         islandHeightAnimator.addUpdateListener(a -> {
             lp.height = (Integer) a.getAnimatedValue();
             dynamicIsland.setLayoutParams(lp);
@@ -1568,8 +1768,8 @@ public class HomeActivity extends Activity {
             @Override public void onAnimationEnd(Animator animation) {
                 if (generation != islandAnimGeneration) return;
                 lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                if (!expand) applyExpandedRows(false);
                 dynamicIsland.setLayoutParams(lp);
-                if (!expand) dynamicIslandControls.setVisibility(View.GONE);
             }
         });
         islandHeightAnimator.start();
@@ -1681,58 +1881,66 @@ public class HomeActivity extends Activity {
     private void renderDynamicIsland() {
         if (dynamicIsland == null) return;
         DynamicIslandService.Snapshot state = DynamicIslandService.snapshot();
-        ArrayList<String> options = new ArrayList<>();
-        if (!TextUtils.isEmpty(state.timerLabel)) options.add("timer");
-        if (!TextUtils.isEmpty(state.musicTitle)) options.add("music");
-        if (charging) options.add("charging");
-        if (!TextUtils.isEmpty(state.notificationTitle)) options.add("notification");
-        if (options.isEmpty()) options.add("battery");
-        if (!(islandExpanded && options.contains(islandKind))) {
-            islandKind = options.get(islandCycle % options.size());
-        }
+        resolveIslandKind(state);
         islandPackage = null;
-        showIslandArt(null); // art only replaces the glyph for a track with cover art
+        android.graphics.Bitmap artToShow = null;
 
         String batteryStatus = batteryPercent < 0 ? ""
                 : (charging ? batteryPercent + "% · charging" : batteryPercent + "% battery");
 
+        // While the seek bar is held, freeze the displayed play state so a buffering
+        // blip mid-drag cannot flip the icon note <-> pause bars under the finger.
+        boolean shownPlaying = state.musicPlaying;
+        if (islandSeeking && hasShownPlaying) {
+            shownPlaying = lastShownPlaying;
+        } else {
+            lastShownPlaying = shownPlaying;
+            hasShownPlaying = true;
+        }
+
         if ("timer".equals(islandKind)) {
-            dynamicIslandIcon.setImageResource(R.drawable.ic_timer);
+            setIconIfChanged(dynamicIslandIcon, R.drawable.ic_timer);
             dynamicIslandIcon.setColorFilter(0xFF7AA2FF);
-            dynamicIslandTitle.setText(state.timerLabel);
+            setTextIfChanged(dynamicIslandTitle, state.timerLabel);
             String timerDetail = !TextUtils.isEmpty(state.pomodoroLabel)
                     ? state.pomodoroLabel + (state.timerRunning ? "" : " · paused")
                     : (state.timerRunning ? "Timer running" : "Timer paused");
-            dynamicIslandDetail.setText(appendStatus(timerDetail, batteryStatus));
+            setTextIfChanged(dynamicIslandDetail, appendStatus(timerDetail, batteryStatus));
         } else if ("music".equals(islandKind)) {
-            dynamicIslandIcon.setImageResource(state.musicPlaying ? R.drawable.ic_note : R.drawable.ic_pause);
+            setIconIfChanged(dynamicIslandIcon, shownPlaying ? R.drawable.ic_note : R.drawable.ic_pause);
             dynamicIslandIcon.setColorFilter(0xFF9BC2FF);
-            dynamicIslandTitle.setText(state.musicTitle);
+            setTextIfChanged(dynamicIslandTitle, state.musicTitle);
             String detail = state.musicDetail;
-            String line = (state.musicPlaying ? "Now playing" : "Paused")
+            String line = (shownPlaying ? "Now playing" : "Paused")
                     + (TextUtils.isEmpty(detail) ? "" : " · " + detail);
-            dynamicIslandDetail.setText(appendStatus(line, batteryStatus));
+            setTextIfChanged(dynamicIslandDetail, appendStatus(line, batteryStatus));
             islandPackage = state.musicPackage;
-            showIslandArt(state.musicArt);
+            artToShow = state.musicArt;
+            String heroLine = !TextUtils.isEmpty(state.musicLyrics) ? state.musicLyrics
+                    : !TextUtils.isEmpty(state.musicMeta) ? state.musicMeta : state.musicDetail;
+            setTextIfChanged(dynamicIslandHeroTitle, state.musicTitle);
+            setTextIfChanged(dynamicIslandHeroLine, heroLine);
         } else if ("charging".equals(islandKind)) {
-            dynamicIslandIcon.setImageResource(R.drawable.ic_bolt);
+            setIconIfChanged(dynamicIslandIcon, R.drawable.ic_bolt);
             dynamicIslandIcon.setColorFilter(0xFFFFD166);
-            dynamicIslandTitle.setText("Charging");
-            dynamicIslandDetail.setText(batteryPercent >= 0 ? batteryPercent + "% · plugged in" : "Power connected");
+            setTextIfChanged(dynamicIslandTitle, "Charging");
+            setTextIfChanged(dynamicIslandDetail, batteryPercent >= 0 ? batteryPercent + "% · plugged in" : "Power connected");
         } else if ("notification".equals(islandKind)) {
-            dynamicIslandIcon.setImageResource(R.drawable.ic_bell);
+            setIconIfChanged(dynamicIslandIcon, R.drawable.ic_bell);
             dynamicIslandIcon.setColorFilter(0xFFB98CFF);
-            dynamicIslandTitle.setText(state.notificationTitle);
+            setTextIfChanged(dynamicIslandTitle, state.notificationTitle);
             String detail = TextUtils.isEmpty(state.notificationDetail) ? "New notification" : state.notificationDetail;
             if (state.notificationCount > 1) detail += " · " + state.notificationCount + " notifications";
-            dynamicIslandDetail.setText(appendStatus(detail, batteryStatus));
+            setTextIfChanged(dynamicIslandDetail, appendStatus(detail, batteryStatus));
             islandPackage = state.notificationPackage;
         } else {
-            dynamicIslandIcon.setImageResource(batteryPercent >= 0 ? R.drawable.ic_battery : R.drawable.ic_sparkle);
+            setIconIfChanged(dynamicIslandIcon, batteryPercent >= 0 ? R.drawable.ic_battery : R.drawable.ic_sparkle);
             dynamicIslandIcon.setColorFilter(0xFF9BC2FF);
-            dynamicIslandTitle.setText(batteryPercent >= 0 ? "Battery" : "NOVA");
-            dynamicIslandDetail.setText(batteryPercent >= 0 ? batteryPercent + "%" + (charging ? " · charging" : " remaining") : "Tap for live updates");
+            setTextIfChanged(dynamicIslandTitle, batteryPercent >= 0 ? "Battery" : "NOVA");
+            setTextIfChanged(dynamicIslandDetail, batteryPercent >= 0 ? batteryPercent + "%" + (charging ? " · charging" : " remaining") : "Tap for live updates");
         }
+
+        applyIslandArt(artToShow);
 
         if (dynamicIslandControls != null) {
             boolean music = "music".equals(islandKind);
@@ -1743,10 +1951,10 @@ public class HomeActivity extends Activity {
             if (dynamicIslandPlayPause != null) {
                 dynamicIslandPlayPause.setVisibility(music || timer ? View.VISIBLE : View.GONE);
                 if (music) {
-                    dynamicIslandPlayPause.setImageResource(
-                            state.musicPlaying ? R.drawable.ic_pause : R.drawable.ic_play);
+                    setIconIfChanged(dynamicIslandPlayPause,
+                            shownPlaying ? R.drawable.ic_pause : R.drawable.ic_play);
                 } else if (timer) {
-                    dynamicIslandPlayPause.setImageResource(
+                    setIconIfChanged(dynamicIslandPlayPause,
                             state.timerRunning ? R.drawable.ic_pause : R.drawable.ic_play);
                 }
             }
@@ -1762,33 +1970,49 @@ public class HomeActivity extends Activity {
                 dynamicIslandReplyRow.setVisibility(View.GONE);
             }
             boolean musicSeek = music && state.seekFraction >= 0;
-            if (dynamicIslandSeekRow != null) {
-                dynamicIslandSeekRow.setVisibility(
-                        islandExpanded && musicSeek ? View.VISIBLE : View.GONE);
-            }
+            applyExpandedRows(islandExpanded);
             if (dynamicIslandSeek != null && musicSeek && !islandSeeking) {
                 dynamicIslandSeek.setProgress(Math.round(state.seekFraction * 1000));
+            }
+            if (musicSeek && state.musicDurationMs > 0) lastSeekDurationMs = state.musicDurationMs;
+            if (!islandSeeking) {
+                setTextIfChanged(dynamicIslandSeekCur, fmtTime(state.musicPositionMs));
+                setTextIfChanged(dynamicIslandSeekDur, fmtTime(state.musicDurationMs));
             }
             if (dynamicIslandCustomRow != null) {
                 boolean showCustom = islandExpanded && music
                         && state.customActionLabels != null && !state.customActionLabels.isEmpty();
-                dynamicIslandCustomRow.setVisibility(showCustom ? View.VISIBLE : View.GONE);
                 if (showCustom) refreshCustomActions(state.customActionLabels);
             }
         }
+        syncEqualizer(islandExpanded && "music".equals(islandKind) && shownPlaying);
         scheduleIslandMerge();
     }
 
-    /** Shows rounded album art in place of the music glyph; pass null for every non-art state. */
-    private void showIslandArt(android.graphics.Bitmap art) {
-        if (dynamicIslandArt == null) return;
-        if (art != null) {
-            dynamicIslandArt.setImageBitmap(art);
-            dynamicIslandArt.setVisibility(View.VISIBLE);
-            dynamicIslandIcon.setVisibility(View.GONE);
-        } else {
-            dynamicIslandArt.setVisibility(View.GONE);
-            dynamicIslandIcon.setVisibility(View.VISIBLE);
+    /** Applies cover art exactly once per change (no per-render visibility churn). */
+    private void applyIslandArt(android.graphics.Bitmap art) {
+        if (art == lastShownArt) return;
+        lastShownArt = art;
+        if (dynamicIslandArt != null) {
+            if (art != null) {
+                dynamicIslandArt.setImageBitmap(art);
+                dynamicIslandArt.setVisibility(View.VISIBLE);
+            } else {
+                dynamicIslandArt.setVisibility(View.GONE);
+            }
+        }
+        if (dynamicIslandIcon != null) {
+            dynamicIslandIcon.setVisibility(art != null ? View.GONE : View.VISIBLE);
+        }
+        if (dynamicIslandHeroArt != null && dynamicIslandHeroIcon != null) {
+            if (art != null) {
+                dynamicIslandHeroArt.setImageBitmap(art);
+                dynamicIslandHeroArt.setVisibility(View.VISIBLE);
+                dynamicIslandHeroIcon.setVisibility(View.GONE);
+            } else {
+                dynamicIslandHeroArt.setVisibility(View.GONE);
+                dynamicIslandHeroIcon.setVisibility(View.VISIBLE);
+            }
         }
     }
 

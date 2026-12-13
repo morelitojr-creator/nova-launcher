@@ -45,6 +45,14 @@ public final class DynamicIslandService extends NotificationListenerService {
     private static volatile MediaController activeController;
     private static volatile java.util.List<PlaybackState.CustomAction> activeCustomActions = new ArrayList<>();
     private static volatile long activeDurationMs;
+    // Anti-flicker: players briefly report BUFFERING (some report PAUSED right after
+    // a seek) while still playing. Holding the last stable state for the same track
+    // stops the island icon flipping note <-> pause bars during those transients.
+    private String stableSessionKey = "";
+    private boolean stablePlaying;
+    private static volatile long lastSeekAtMs;
+    private static volatile String lastSeekKey = "";
+    private static volatile boolean lastSeekWasPlaying;
     private static volatile DynamicIslandService instance;
     private static volatile Notification.Action replyAction;
     private static volatile String latestNoticeKey;
@@ -144,6 +152,10 @@ public final class DynamicIslandService extends NotificationListenerService {
         MediaController controller = activeController;
         if (controller == null || activeDurationMs <= 0) return false;
         float clamped = Math.max(0f, Math.min(1f, fraction));
+        lastSeekAtMs = SystemClock.elapsedRealtime();
+        lastSeekWasPlaying = latest.musicPlaying;
+        lastSeekKey = (controller.getPackageName() == null ? "" : controller.getPackageName())
+                + "|" + latest.musicTitle;
         try {
             controller.getTransportControls().seekTo((long) (clamped * activeDurationMs));
             return true;
@@ -479,7 +491,8 @@ public final class DynamicIslandService extends NotificationListenerService {
                 timerRunning(this),
                 pomoText,
                 media.seekFraction,
-                customLabels);
+                customLabels,
+                media.meta, media.lyrics, media.positionMs, media.durationMs);
         if (next.sameAs(latest)) return; // polling must not spam broadcasts
         latest = next;
         sendUpdate();
@@ -490,6 +503,17 @@ public final class DynamicIslandService extends NotificationListenerService {
             activeController = null;
             return MediaInfo.empty();
         }
+        // Prefer a playing session over a paused one: with several players open the
+        // first listed session is not always the live one, and picking a stale paused
+        // session made the island flip between tracks/states.
+        MediaController fallbackController = null;
+        MediaMetadata fallbackMetadata = null;
+        String fallbackTitle = "";
+        String fallbackArtist = "";
+        boolean fallbackPlaying = false;
+        long fallbackDuration = 0;
+        long fallbackPosition = -1;
+        java.util.List<PlaybackState.CustomAction> fallbackCustoms = null;
         try {
             List<MediaController> sessions = mediaSessionManager.getActiveSessions(
                     new ComponentName(this, DynamicIslandService.class));
@@ -497,37 +521,142 @@ public final class DynamicIslandService extends NotificationListenerService {
                 PlaybackState playback = controller.getPlaybackState();
                 if (playback == null) continue;
                 int state = playback.getState();
-                boolean playing = state == PlaybackState.STATE_PLAYING;
-                if (!playing && state != PlaybackState.STATE_PAUSED
+                if (state != PlaybackState.STATE_PLAYING && state != PlaybackState.STATE_PAUSED
                         && state != PlaybackState.STATE_BUFFERING
                         && state != PlaybackState.STATE_CONNECTING) continue;
                 MediaMetadata metadata = controller.getMetadata();
                 if (metadata == null) continue;
                 String title = clean(metadata.getText(MediaMetadata.METADATA_KEY_TITLE));
                 if (TextUtils.isEmpty(title)) {
-                    CharSequence description = controller.getPackageName();
-                    title = clean(description);
+                    title = clean(controller.getPackageName());
                 }
                 if (TextUtils.isEmpty(title)) continue;
                 String artist = clean(metadata.getText(MediaMetadata.METADATA_KEY_ARTIST));
                 if (TextUtils.isEmpty(artist)) artist = clean(metadata.getText(MediaMetadata.METADATA_KEY_ALBUM));
-                Bitmap art = albumArt(metadata, title + "|" + artist + "|" + controller.getPackageName());
-                activeController = controller;
                 long duration = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION);
-                activeDurationMs = duration;
                 java.util.List<PlaybackState.CustomAction> customs = playback.getCustomActions();
-                activeCustomActions = customs == null ? new ArrayList<>() : customs;
-                float fraction = duration > 0 && playback.getPosition() >= 0
-                        ? Math.max(0f, Math.min(1f, playback.getPosition() / (float) duration))
-                        : -1f;
-                return new MediaInfo(title, artist, controller.getPackageName(), playing, art,
-                        fraction, customs);
+                String sessionKey = controller.getPackageName() + "|" + title;
+                boolean playing = resolvePlaying(state, playback, sessionKey);
+
+                // getPosition() is frozen at the last update time; roll it forward.
+                long position = playback.getPosition();
+                if (position >= 0 && playback.getSpeed() > 0) {
+                    long since = SystemClock.elapsedRealtime() - playback.getLastPositionUpdateTime();
+                    if (since > 0 && since < 30000) position += (long) (since * playback.getSpeed());
+                }
+                if (position < 0) position = -1;
+                if (duration > 0 && position > duration) position = duration;
+
+                if (playing) {
+                    chooseController(controller, duration, customs, sessionKey, true);
+                    return buildInfo(controller, metadata, title, artist, true,
+                            duration, position, customs);
+                }
+                if (fallbackController == null) {
+                    fallbackController = controller;
+                    fallbackMetadata = metadata;
+                    fallbackTitle = title;
+                    fallbackArtist = artist;
+                    fallbackPlaying = playing;
+                    fallbackDuration = duration;
+                    fallbackPosition = position;
+                    fallbackCustoms = customs;
+                }
             }
         } catch (RuntimeException ignored) { }
+        if (fallbackController != null) {
+            chooseController(fallbackController, fallbackDuration, fallbackCustoms,
+                    fallbackController.getPackageName() + "|" + fallbackTitle, fallbackPlaying);
+            return buildInfo(fallbackController, fallbackMetadata, fallbackTitle, fallbackArtist,
+                    fallbackPlaying, fallbackDuration, fallbackPosition, fallbackCustoms);
+        }
         activeController = null;
         activeDurationMs = 0;
         activeCustomActions = new ArrayList<>();
         return MediaInfo.empty();
+    }
+
+    private MediaInfo buildInfo(MediaController controller, MediaMetadata metadata,
+                                String title, String artist, boolean playing,
+                                long duration, long position,
+                                java.util.List<PlaybackState.CustomAction> customs) {
+        Bitmap art = albumArt(metadata, title + "|" + artist + "|" + controller.getPackageName());
+        float fraction = duration > 0 && position >= 0
+                ? Math.max(0f, Math.min(1f, position / (float) duration))
+                : -1f;
+        return new MediaInfo(title, artist, controller.getPackageName(), playing, art,
+                fraction, customs, trackMeta(metadata), trackLyrics(metadata),
+                position, duration);
+    }
+
+    /**
+     * Players briefly report BUFFERING after a seek/track change (a few report PAUSED
+     * for a moment right after our own seek) while still playing. Holding the last
+     * stable state through those transients stops the island icon flicking between
+     * the music note and the pause bars.
+     */
+    private boolean resolvePlaying(int state, PlaybackState playback, String sessionKey) {
+        if (state == PlaybackState.STATE_PLAYING) return true;
+        if (state == PlaybackState.STATE_BUFFERING || state == PlaybackState.STATE_CONNECTING) {
+            if (sessionKey.equals(stableSessionKey)) return stablePlaying;
+            return playback != null && playback.getSpeed() > 0;
+        }
+        if (stablePlaying && lastSeekWasPlaying && sessionKey.equals(lastSeekKey)
+                && SystemClock.elapsedRealtime() - lastSeekAtMs < 2500) {
+            return true;
+        }
+        return false;
+    }
+
+    private void chooseController(MediaController controller, long duration,
+                                  java.util.List<PlaybackState.CustomAction> customs,
+                                  String sessionKey, boolean playing) {
+        activeController = controller;
+        activeDurationMs = duration;
+        activeCustomActions = customs == null ? new ArrayList<>() : customs;
+        stableSessionKey = sessionKey;
+        stablePlaying = playing;
+    }
+
+    /** "Album · year · genre" for the expanded island's second line, whichever exist. */
+    private String trackMeta(MediaMetadata metadata) {
+        StringBuilder sb = new StringBuilder();
+        appendMeta(sb, clean(metadata.getText(MediaMetadata.METADATA_KEY_ALBUM)));
+        String date = clean(metadata.getText(MediaMetadata.METADATA_KEY_DATE));
+        if (date.length() >= 4 && Character.isDigit(date.charAt(0))
+                && Character.isDigit(date.charAt(3))) {
+            appendMeta(sb, date.substring(0, 4));
+        }
+        appendMeta(sb, clean(metadata.getText(MediaMetadata.METADATA_KEY_GENRE)));
+        return sb.toString();
+    }
+
+    private void appendMeta(StringBuilder sb, String value) {
+        if (TextUtils.isEmpty(value)) return;
+        if (sb.length() > 0) sb.append(" · ");
+        sb.append(value);
+    }
+
+    /**
+     * Best-effort opening lyrics line. Media sessions rarely carry lyrics, so this
+     * only surfaces what the player itself published (lyrics key, then display
+     * description/subtitle); the island falls back to album meta when empty.
+     */
+    private String trackLyrics(MediaMetadata metadata) {
+        String[] keys = {"android.media.metadata.LYRICS", "lyrics",
+                MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION,
+                MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE};
+        for (String key : keys) {
+            CharSequence raw = metadata.getText(key);
+            if (raw == null) continue;
+            String value = raw.toString().trim();
+            if (value.isEmpty()) continue;
+            int nl = value.indexOf('\n');
+            if (nl >= 0) value = value.substring(0, nl).trim();
+            if (value.isEmpty()) continue;
+            return value.length() > 90 ? value.substring(0, 87) + "…" : value;
+        }
+        return "";
     }
 
     /** Decodes album art once per track; polls reuse the cached bitmap. */
@@ -573,11 +702,16 @@ public final class DynamicIslandService extends NotificationListenerService {
         public final String pomodoroLabel;
         public final float seekFraction;
         public final java.util.List<String> customActionLabels;
+        public final String musicMeta;
+        public final String musicLyrics;
+        public final long musicPositionMs;
+        public final long musicDurationMs;
 
         Snapshot(String musicTitle, String musicDetail, String musicPackage, boolean musicPlaying, Bitmap musicArt,
                  String notificationTitle, String notificationDetail, String notificationPackage, int notificationCount,
                  boolean notificationCanReply, String timerLabel, boolean timerRunning,
-                 String pomodoroLabel, float seekFraction, java.util.List<String> customActionLabels) {
+                 String pomodoroLabel, float seekFraction, java.util.List<String> customActionLabels,
+                 String musicMeta, String musicLyrics, long musicPositionMs, long musicDurationMs) {
             this.musicTitle = musicTitle;
             this.musicDetail = musicDetail;
             this.musicPackage = musicPackage;
@@ -593,10 +727,14 @@ public final class DynamicIslandService extends NotificationListenerService {
             this.pomodoroLabel = pomodoroLabel;
             this.seekFraction = seekFraction;
             this.customActionLabels = customActionLabels;
+            this.musicMeta = musicMeta;
+            this.musicLyrics = musicLyrics;
+            this.musicPositionMs = musicPositionMs;
+            this.musicDurationMs = musicDurationMs;
         }
 
         static Snapshot empty() {
-            return new Snapshot("", "", null, false, null, "", "", null, 0, false, "", false, "", -1f, new ArrayList<>());
+            return new Snapshot("", "", null, false, null, "", "", null, 0, false, "", false, "", -1f, new ArrayList<>(), "", "", -1, -1);
         }
 
         boolean sameAs(Snapshot other) {
@@ -615,7 +753,11 @@ public final class DynamicIslandService extends NotificationListenerService {
                     && timerRunning == other.timerRunning
                     && TextUtils.equals(pomodoroLabel, other.pomodoroLabel)
                     && seekFraction == other.seekFraction
-                    && customActionLabels.equals(other.customActionLabels);
+                    && customActionLabels.equals(other.customActionLabels)
+                    && TextUtils.equals(musicMeta, other.musicMeta)
+                    && TextUtils.equals(musicLyrics, other.musicLyrics)
+                    && musicPositionMs == other.musicPositionMs
+                    && musicDurationMs == other.musicDurationMs;
         }
     }
 
@@ -644,9 +786,14 @@ public final class DynamicIslandService extends NotificationListenerService {
         final Bitmap albumArt;
         final float seekFraction;
         final java.util.List<PlaybackState.CustomAction> customActions;
+        final String meta;
+        final String lyrics;
+        final long positionMs;
+        final long durationMs;
 
         MediaInfo(String title, String detail, String packageName, boolean playing, Bitmap albumArt,
-                  float seekFraction, java.util.List<PlaybackState.CustomAction> customActions) {
+                  float seekFraction, java.util.List<PlaybackState.CustomAction> customActions,
+                  String meta, String lyrics, long positionMs, long durationMs) {
             this.title = title;
             this.detail = detail;
             this.packageName = packageName;
@@ -654,10 +801,14 @@ public final class DynamicIslandService extends NotificationListenerService {
             this.albumArt = albumArt;
             this.seekFraction = seekFraction;
             this.customActions = customActions;
+            this.meta = meta;
+            this.lyrics = lyrics;
+            this.positionMs = positionMs;
+            this.durationMs = durationMs;
         }
 
         static MediaInfo empty() {
-            return new MediaInfo("", "", null, false, null, -1f, new ArrayList<>());
+            return new MediaInfo("", "", null, false, null, -1f, new ArrayList<>(), "", "", -1, -1);
         }
     }
 }
