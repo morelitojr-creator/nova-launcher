@@ -8,6 +8,7 @@ import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.StateListDrawable;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
@@ -639,14 +640,21 @@ final class QuickControls {
         span.setSpan(new ForegroundColorSpan(active ? 0xC0000812 : 0xFF9BA7BE),
                 split + 1, text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         t.setText(span);
+        t.setContentDescription(title + ": " + sub);
+        t.setFocusable(true);
         Drawable icon = activity.getResources().getDrawable(iconOf(id),
                 activity.getTheme()).mutate();
         icon.setTint(active ? NovaTheme.BG : NovaTheme.TEXT);
         icon.setBounds(0, 0, dp(21), dp(21));
         t.setCompoundDrawables(null, icon, null, null);
-        t.setBackground(active
+        StateListDrawable background = new StateListDrawable();
+        background.addState(new int[]{android.R.attr.state_focused},
+                NovaTheme.pill(activity, 18,
+                        active ? 0xE67AA2FF : 0x33FFFFFF, 0x66FFFFFF));
+        background.addState(new int[]{}, active
                 ? NovaTheme.pill(activity, 18, 0xC47AA2FF, 0x33D7F2FF)
                 : NovaTheme.pill(activity, 18, 0x1AFFFFFF, 0x1FFFFFFF));
+        t.setBackground(background);
         t.setAlpha(unavailable ? 0.55f : 1f);
         t.setEnabled(!busy.contains(id));
     }
