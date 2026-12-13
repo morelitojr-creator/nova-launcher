@@ -486,6 +486,7 @@ public class HomeActivity extends Activity {
         applyHomeIcons();
         scheduleImmersiveRetry();
         refreshTiles();   // e.g. coming back from a Settings screen
+        if (settingsOverlay != null) rebuildSettings();   // permissions may have changed
         if (glowWallpaper != null) glowWallpaper.setActive(true);
         renderDynamicIsland();
         // Over-other-apps island: hide our copy here to avoid a duplicate, and
@@ -552,6 +553,7 @@ public class HomeActivity extends Activity {
     /** A home screen has nowhere to go "back" to. Back only clears the search box. */
     @Override
     public void onBackPressed() {
+        if (settingsOverlay != null) { closeSettings(); return; }
         if (movieDialog != null && movieDialog.isShowing()) { movieDialog.dismiss(); return; }
         if (appDrawer != null && appDrawer.getVisibility() == View.VISIBLE) { closeAppDrawer(); return; }
         if (novaWorkspace != null && novaWorkspace.getVisibility() == View.VISIBLE) { novaWorkspace.hideWorkspace(); return; }
@@ -2140,17 +2142,12 @@ public class HomeActivity extends Activity {
     }
 
     private void openHomeSettings() {
-        final AlertDialog[] dialogRef = new AlertDialog[1];
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(8), dp(8), dp(8), dp(8));
+        if (settingsOverlay != null) { rebuildSettings(); return; }
+        buildSettingsOverlay();
+    }
 
-        TextView intro = new TextView(this);
-        intro.setText("Make NOVA’s navigation and display behave the way you want.");
-        intro.setTextColor(DIM);
-        intro.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        intro.setPadding(dp(8), 0, dp(8), dp(10));
-        content.addView(intro);
+    private void fillSettings(LinearLayout content) {
+        final AlertDialog[] dialogRef = new AlertDialog[1];   // legacy no-op: rows no longer close a dialog
 
         content.addView(settingsSection("NAVIGATION"));
         String style = getSharedPreferences("nova-navigation", MODE_PRIVATE).getString("style", "buttons");
@@ -2159,14 +2156,14 @@ public class HomeActivity extends Activity {
                     getSharedPreferences("nova-navigation", MODE_PRIVATE).edit().putString("style", "buttons").apply();
                     if (dialogRef[0] != null) dialogRef[0].dismiss();
                     Toast.makeText(this, "Four-button navigation selected", Toast.LENGTH_SHORT).show();
-                    openHomeSettings();
+                    rebuildSettings();
                 });
         addSettingsOption(content, "Gesture navigation", "Swipe inward for Back; swipe up for Home; swipe up and hold for NOVA Recents.",
                 "gestures".equals(style), () -> {
                     getSharedPreferences("nova-navigation", MODE_PRIVATE).edit().putString("style", "gestures").apply();
                     if (dialogRef[0] != null) dialogRef[0].dismiss();
                     Toast.makeText(this, "Gesture navigation selected", Toast.LENGTH_SHORT).show();
-                    openHomeSettings();
+                    rebuildSettings();
                 });
         addSettingsOption(content, "Set up NOVA navigation", isNavEnabled()
                         ? "NOVA’s navigation service is enabled. Change its Android accessibility permission."
@@ -2188,7 +2185,7 @@ public class HomeActivity extends Activity {
                             .putBoolean("keep_awake", next).apply();
                     applyKeepAwake();
                     if (dialogRef[0] != null) dialogRef[0].dismiss();
-                    openHomeSettings();
+                    rebuildSettings();
                 });
 
         content.addView(settingsSection("BACKGROUND"));
@@ -2205,7 +2202,7 @@ public class HomeActivity extends Activity {
                             .putBoolean(NavGuardService.KEY_KEEP_ALIVE, next).apply();
                     if (next) NavGuardService.start(this); else NavGuardService.stop(this);
                     if (dialogRef[0] != null) dialogRef[0].dismiss();
-                    openHomeSettings();
+                    rebuildSettings();
                 });
 
         content.addView(settingsSection("STARTUP MODES"));
@@ -2249,7 +2246,7 @@ public class HomeActivity extends Activity {
                         IslandOverlayService.start(this);
                         Toast.makeText(this, "Island over other apps ON", Toast.LENGTH_SHORT).show();
                     }
-                    openHomeSettings();
+                    rebuildSettings();
                 });
         addSettingsOption(content, "Display over other apps",
                 canOverlay ? "Allowed · the island may draw over other apps."
@@ -2318,14 +2315,14 @@ public class HomeActivity extends Activity {
                     getSharedPreferences("nova_launcher", MODE_PRIVATE).edit().putBoolean("show_app_names", true).apply();
                     if (adapter != null) adapter.notifyDataSetChanged();
                     if (dialogRef[0] != null) dialogRef[0].dismiss();
-                    openHomeSettings();
+                    rebuildSettings();
                 });
         addSettingsOption(content, "Icons only", "Hide app labels for a compact grid.",
                 !showAppNames, () -> {
                     getSharedPreferences("nova_launcher", MODE_PRIVATE).edit().putBoolean("show_app_names", false).apply();
                     if (adapter != null) adapter.notifyDataSetChanged();
                     if (dialogRef[0] != null) dialogRef[0].dismiss();
-                    openHomeSettings();
+                    rebuildSettings();
                 });
         boolean homeIcons = getSharedPreferences("nova_launcher", MODE_PRIVATE)
                 .getBoolean("home_icons", false);
@@ -2339,59 +2336,165 @@ public class HomeActivity extends Activity {
                             .putBoolean("home_icons", next).apply();
                     applyHomeIcons();
                     if (dialogRef[0] != null) dialogRef[0].dismiss();
-                    openHomeSettings();
+                    rebuildSettings();
                 });
 
         content.addView(settingsSection("DISPLAY"));
-        LinearLayout landscapeRow = new LinearLayout(this);
-        landscapeRow.setGravity(Gravity.CENTER_VERTICAL);
-        landscapeRow.setPadding(dp(14), dp(10), dp(10), dp(10));
-        landscapeRow.setBackground(makeCardBackground());
-        LinearLayout landscapeText = new LinearLayout(this);
-        landscapeText.setOrientation(LinearLayout.VERTICAL);
-        TextView landscapeTitle = new TextView(this);
-        landscapeTitle.setText("Lock NOVA to landscape");
-        landscapeTitle.setTextColor(TEXT);
-        landscapeTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        TextView landscapeDetail = new TextView(this);
-        landscapeDetail.setText("Only affects the NOVA home screen.");
-        landscapeDetail.setTextColor(DIM);
-        landscapeDetail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        landscapeText.addView(landscapeTitle);
-        landscapeText.addView(landscapeDetail);
-        landscapeRow.addView(landscapeText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        android.widget.Switch landscapeSwitch = new android.widget.Switch(this);
-        landscapeSwitch.setChecked(getSharedPreferences("nova_launcher", MODE_PRIVATE).getBoolean("lock_landscape", false));
-        landscapeSwitch.setContentDescription("Lock NOVA to landscape");
-        landscapeSwitch.setOnCheckedChangeListener((button, checked) -> {
-            getSharedPreferences("nova_launcher", MODE_PRIVATE).edit().putBoolean("lock_landscape", checked).apply();
-            setRequestedOrientation(checked ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
-        });
-        landscapeRow.addView(landscapeSwitch);
-        content.addView(landscapeRow);
-        Motion.applyPress(landscapeRow);
-        landscapeRow.setOnClickListener(v -> landscapeSwitch.setChecked(!landscapeSwitch.isChecked()));
+        boolean landscapeOn = getSharedPreferences("nova_launcher", MODE_PRIVATE).getBoolean("lock_landscape", false);
+        addSettingsOption(content, "Lock NOVA to landscape", "Only affects the NOVA home screen.",
+                landscapeOn, () -> {
+                    boolean next = !getSharedPreferences("nova_launcher", MODE_PRIVATE).getBoolean("lock_landscape", false);
+                    getSharedPreferences("nova_launcher", MODE_PRIVATE).edit().putBoolean("lock_landscape", next).apply();
+                    setRequestedOrientation(next ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                    rebuildSettings();
+                });
+    }
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.addView(content);
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("NOVA Settings")
-                .setView(scroll)
-                .setNegativeButton("Done", null)
-                .create();
-        dialogRef[0] = dialog;
-        showAnimatedDialog(dialog);
+    // ---------------------------------------------------------- settings page
+
+    private FrameLayout settingsOverlay;
+    private ScrollView settingsScroll;
+    private LinearLayout settingsList;
+
+    private static final java.util.Set<String> TOGGLE_ROWS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "Keep screen awake", "Keep NOVA alive", "Dynamic Island over other apps", "Display over other apps",
+            "Auto-start & keep alive", "Notification and music access", "NOVA Keys keyboard",
+            "Keyboard voice typing", "Home icons grid", "Lock NOVA to landscape"));
+    /** Rows that only report a permission or system state: the switch must not flip before it is real. */
+    private static final java.util.Set<String> STATUS_ROWS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "Display over other apps", "Auto-start & keep alive", "Notification and music access",
+            "NOVA Keys keyboard", "Keyboard voice typing"));
+    private static final java.util.Set<String> CHOICE_ROWS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "Four-button bar", "Gesture navigation", "Icons with app names", "Icons only"));
+
+    private void buildSettingsOverlay() {
+        FrameLayout overlay = new FrameLayout(this);
+        overlay.setBackgroundResource(R.drawable.nova_wallpaper);
+        overlay.setClickable(true);
+        settingsOverlay = overlay;
+
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(16), dp(26), dp(16), 0);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(0, 0, 0, dp(10));
+        ImageView back = new ImageView(this);
+        back.setImageResource(R.drawable.ic_nav_back);
+        back.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        back.setPadding(dp(11), dp(11), dp(11), dp(11));
+        back.setContentDescription("Back");
+        back.setBackground(NovaTheme.pill(this, 20, 0x1FFFFFFF, 0));
+        Motion.applyPress(back);
+        back.setOnClickListener(v -> closeSettings());
+        header.addView(back, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.setPadding(dp(14), 0, 0, 0);
+        TextView title = new TextView(this);
+        title.setText("Settings");
+        title.setTextColor(TEXT);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView subtitle = new TextView(this);
+        subtitle.setText("Navigation, island, keyboard and display");
+        subtitle.setTextColor(DIM);
+        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        titles.addView(title);
+        titles.addView(subtitle);
+        header.addView(titles);
+        page.addView(header);
+
+        settingsScroll = new ScrollView(this);
+        settingsScroll.setVerticalScrollBarEnabled(false);
+        settingsScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        settingsList = new LinearLayout(this);
+        settingsList.setOrientation(LinearLayout.VERTICAL);
+        settingsList.setPadding(0, 0, 0, dp(48));
+        settingsScroll.addView(settingsList);
+        page.addView(settingsScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        overlay.addView(page, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        fillSettings(settingsList);
+        contentFrame.addView(overlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        Motion.enter(overlay, dp(24), 0.97f, 0L, 260L);
+        for (int i = 0; i < settingsList.getChildCount(); i++) {
+            View row = settingsList.getChildAt(i);
+            row.setAlpha(0f);
+            row.setTranslationY(dp(14));
+            row.animate().alpha(1f).translationY(0f).setStartDelay(60L + Math.min(i, 14) * 24L)
+                    .setDuration(240L).start();
+        }
+    }
+
+    /** Rebuild the rows in place (a switch was flipped) and keep the scroll position. */
+    private void rebuildSettings() {
+        if (settingsList == null || settingsScroll == null) return;
+        final int y = settingsScroll.getScrollY();
+        settingsList.removeAllViews();
+        fillSettings(settingsList);
+        settingsScroll.post(() -> { if (settingsScroll != null) settingsScroll.scrollTo(0, y); });
+    }
+
+    private void closeSettings() {
+        final FrameLayout overlay = settingsOverlay;
+        if (overlay == null) return;
+        settingsOverlay = null;
+        settingsScroll = null;
+        settingsList = null;
+        Motion.exit(overlay, dp(20), 0.97f, 200L, () -> contentFrame.removeView(overlay));
+    }
+
+    /** Small animated on/off switch. */
+    private final class ToggleView extends View {
+        private float progress;
+        private ValueAnimator animator;
+        private final android.graphics.Paint trackPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint knobPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF rect = new android.graphics.RectF();
+
+        ToggleView(boolean on) {
+            super(HomeActivity.this);
+            progress = on ? 1f : 0f;
+            knobPaint.setColor(0xFFFFFFFF);
+        }
+
+        void setOn(boolean on) {
+            if (animator != null) animator.cancel();
+            animator = ValueAnimator.ofFloat(progress, on ? 1f : 0f);
+            animator.setDuration(180L);
+            animator.setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f));
+            animator.addUpdateListener(a -> { progress = (Float) a.getAnimatedValue(); invalidate(); });
+            animator.start();
+        }
+
+        @Override protected void onMeasure(int w, int h) { setMeasuredDimension(dp(48), dp(28)); }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas canvas) {
+            float width = getWidth();
+            float height = getHeight();
+            trackPaint.setColor((Integer) new android.animation.ArgbEvaluator().evaluate(progress, 0x33FFFFFF, ACCENT));
+            rect.set(0f, 0f, width, height);
+            canvas.drawRoundRect(rect, height / 2f, height / 2f, trackPaint);
+            float radius = height / 2f - dp(3);
+            float cx = height / 2f + progress * (width - height);
+            canvas.drawCircle(cx, height / 2f, radius, knobPaint);
+        }
     }
 
     private TextView settingsSection(String title) {
         TextView label = new TextView(this);
-        label.setText(title);
+        String lower = title.toLowerCase();
+        label.setText(lower.substring(0, 1).toUpperCase() + lower.substring(1));
         label.setTextColor(ACCENT);
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         label.setTypeface(Typeface.DEFAULT_BOLD);
-        label.setLetterSpacing(0.12f);
-        label.setPadding(dp(8), dp(16), dp(8), dp(8));
+        label.setPadding(dp(6), dp(18), dp(6), dp(8));
         return label;
     }
 
@@ -2399,34 +2502,57 @@ public class HomeActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(12), dp(10), dp(12), dp(10));
-        row.setBackground(makeCardBackground());
+        row.setPadding(dp(16), dp(13), dp(14), dp(13));
+        GradientDrawable fill = new GradientDrawable();
+        fill.setColor(0x1CFFFFFF);
+        fill.setCornerRadius(dp(20));
+        row.setBackground(fill);
         LinearLayout text = new LinearLayout(this);
         text.setOrientation(LinearLayout.VERTICAL);
         TextView name = new TextView(this);
         name.setText(title);
         name.setTextColor(TEXT);
-        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         name.setTypeface(Typeface.DEFAULT_BOLD);
         TextView description = new TextView(this);
         description.setText(detail);
         description.setTextColor(DIM);
-        description.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        description.setPadding(0, dp(2), 0, 0);
+        description.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        description.setPadding(0, dp(3), dp(10), 0);
         text.addView(name);
         text.addView(description);
         row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView mark = new TextView(this);
-        mark.setText(selected ? "✓" : "›");
-        mark.setTextColor(selected ? ACCENT : DIM);
-        mark.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-        mark.setGravity(Gravity.CENTER);
-        row.addView(mark, new LinearLayout.LayoutParams(dp(30), dp(36)));
+
+        final ToggleView toggle = TOGGLE_ROWS.contains(title) ? new ToggleView(selected) : null;
+        if (toggle != null) {
+            row.addView(toggle, new LinearLayout.LayoutParams(dp(48), dp(28)));
+        } else if (CHOICE_ROWS.contains(title)) {
+            View dot = new View(this);
+            GradientDrawable ring = new GradientDrawable();
+            ring.setShape(GradientDrawable.OVAL);
+            ring.setColor(selected ? ACCENT : 0x26FFFFFF);
+            dot.setBackground(ring);
+            row.addView(dot, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        } else {
+            ImageView chevron = new ImageView(this);
+            chevron.setImageResource(R.drawable.ic_nav_back);
+            chevron.setRotation(180f);
+            chevron.setAlpha(0.55f);
+            chevron.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            row.addView(chevron, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        }
         Motion.applyPress(row);
-        row.setOnClickListener(v -> action.run());
+        row.setOnClickListener(v -> {
+            if (toggle != null && !STATUS_ROWS.contains(title)) {
+                toggle.setOn(!selected);
+                row.postDelayed(action, 190L);   // let the switch finish sliding first
+            } else {
+                action.run();
+            }
+        });
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.bottomMargin = dp(6);
+        params.bottomMargin = dp(8);
         parent.addView(row, params);
     }
 
