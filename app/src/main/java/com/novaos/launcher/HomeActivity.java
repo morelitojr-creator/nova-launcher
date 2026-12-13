@@ -1228,7 +1228,7 @@ public class HomeActivity extends Activity {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 // Public Android 11 API for freeform; Vivo's hidden-key handling is unreliable.
                 try {
-                    options.setLaunchWindowingMode(ActivityInfo.WINDOWING_MODE_FREEFORM);
+                    options.setLaunchWindowingMode(5 /* WINDOWING_MODE_FREEFORM */);
                 } catch (RuntimeException ignored) { }
             }
             android.os.Bundle launchOptions = options.toBundle();
@@ -1253,7 +1253,7 @@ public class HomeActivity extends Activity {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     try {
                         split.setLaunchWindowingMode(
-                                ActivityInfo.WINDOWING_MODE_SPLIT_SCREEN_PRIMARY);
+                                1 /* WINDOWING_MODE_SPLIT_SCREEN_PRIMARY */);
                     } catch (RuntimeException ignored) { }
                 }
                 android.os.Bundle splitOptions = split.toBundle();
