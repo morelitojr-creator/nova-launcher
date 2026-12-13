@@ -1241,6 +1241,11 @@ public class HomeActivity extends Activity {
                 // Keep the hidden key too: some OEM builds still honour it.
                 launchOptions.putInt("android.activity.windowingMode", 5);
             }
+            getSharedPreferences("nova_launcher", MODE_PRIVATE).edit()
+                    .putString("float_target_pkg", e.pkg)
+                    .putString("float_target_cls", e.cls)
+                    .putLong("float_target_time", System.currentTimeMillis())
+                    .apply();
             Toast.makeText(this, "Requesting " + sizeName + " freeform window.", Toast.LENGTH_SHORT).show();
             startActivity(i, launchOptions);
             RecentApps.record(this, e.pkg);

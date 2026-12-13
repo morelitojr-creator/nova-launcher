@@ -2,7 +2,9 @@ package com.novaos.launcher;
 
 import android.accessibilityservice.AccessibilityService;
 import android.content.ActivityNotFoundException;
+import android.app.ActivityOptions;
 import android.content.Intent;
+import android.graphics.Rect;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.content.pm.ApplicationInfo;
@@ -931,6 +933,59 @@ public class NavService extends AccessibilityService {
         // Accessibility callbacks are activity signals only; event text/content is not inspected.
         scheduleImmersiveReapply();
         resetAutoHideTimer();
+        checkFloatingFullscreen(event);
+    }
+
+    /**
+     * If a floating launch silently opened fullscreen (Vivo often ignores freeform), retry
+     * that app in split-screen primary. Only window bounds are inspected, nothing on screen.
+     */
+    private void checkFloatingFullscreen(AccessibilityEvent event) {
+        try {
+            SharedPreferences prefs = getSharedPreferences("nova_launcher", MODE_PRIVATE);
+            String pkg = prefs.getString("float_target_pkg", null);
+            if (pkg == null) return;
+            long targetTime = prefs.getLong("float_target_time", 0);
+            boolean stale = System.currentTimeMillis() - targetTime > 4000L;
+            if (stale || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                    || event.getPackageName() == null
+                    || !pkg.contentEquals(event.getPackageName())) {
+                if (stale) clearFloatTarget(prefs);
+                return;
+            }
+            android.graphics.Rect bounds = new android.graphics.Rect();
+            if (event.getSource() != null) event.getSource().getBoundsInScreen(bounds);
+            String cls = prefs.getString("float_target_cls", "");
+            clearFloatTarget(prefs);
+            boolean fullscreen = bounds.height() > screenHeight * 0.92
+                    && bounds.width() > screenWidth * 0.92;
+            if (!fullscreen || cls.isEmpty()) return;
+            Intent intent = new Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setClassName(pkg, cls)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            ActivityOptions options = ActivityOptions.makeBasic();
+            int splitHeight = Math.max(dp(260), Math.round(screenHeight * 0.62f));
+            int splitTop = dp(24);
+            options.setLaunchBounds(new Rect(dp(12), splitTop,
+                    screenWidth - dp(12), splitTop + splitHeight));
+            try {
+                options.getClass().getMethod("setLaunchWindowingMode", int.class)
+                        .invoke(options, 1);
+            } catch (Exception ignored) { }
+            android.os.Bundle launchOptions = options.toBundle();
+            if (android.os.Build.VERSION.SDK_INT == android.os.Build.VERSION_CODES.R) {
+                launchOptions.putInt("android.activity.windowingMode", 1);
+            }
+            Toast.makeText(this, "Opened fullscreen — retrying in split screen",
+                    Toast.LENGTH_LONG).show();
+            startActivity(intent, launchOptions);
+        } catch (RuntimeException ignored) { }
+    }
+
+    private void clearFloatTarget(SharedPreferences prefs) {
+        prefs.edit().remove("float_target_pkg").remove("float_target_cls")
+                .remove("float_target_time").apply();
     }
     @Override public void onInterrupt() {
         handler.removeCallbacks(hideBar);
