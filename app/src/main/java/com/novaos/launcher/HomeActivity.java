@@ -357,7 +357,8 @@ public class HomeActivity extends Activity {
             boolean keyboard = screenH - visible.bottom > dp(140);
             if (keyboard == keyboardShown) return;
             keyboardShown = keyboard;
-            if (keyboard) {
+            if (keyboard && getSharedPreferences("nova_launcher", MODE_PRIVATE)
+                    .getBoolean("island_keyboard_collapse", true)) {
                 setIslandExpanded(false);
                 setIslandMerged(false);
             }
@@ -2431,6 +2432,18 @@ public class HomeActivity extends Activity {
                             .putString("nav_side", next).apply();
                     Toast.makeText(this, "Navigation rail on the " + next + " side",
                             Toast.LENGTH_SHORT).show();
+                    rebuildSettings();
+                });
+        boolean kbCollapse = getSharedPreferences("nova_launcher", MODE_PRIVATE)
+                .getBoolean("island_keyboard_collapse", true);
+        addSettingsOption(content, "Island while typing",
+                kbCollapse ? "Collapses when the keyboard opens - tap to keep it open"
+                        : "Stays open when the keyboard opens - tap to collapse it",
+                kbCollapse, () -> {
+                    getSharedPreferences("nova_launcher", MODE_PRIVATE).edit()
+                            .putBoolean("island_keyboard_collapse", !kbCollapse).apply();
+                    Toast.makeText(this, !kbCollapse ? "Island will collapse while typing"
+                            : "Island will stay open while typing", Toast.LENGTH_SHORT).show();
                     rebuildSettings();
                 });
         addSettingsOption(content, "Set up NOVA navigation", isNavEnabled()
