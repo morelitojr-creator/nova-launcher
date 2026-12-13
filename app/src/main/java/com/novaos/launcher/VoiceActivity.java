@@ -3,7 +3,7 @@ package com.novaos.launcher;
 import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Intent;
-import android.content.pm.ActivityNotFoundException;
+import android.content.ActivityNotFoundException;
 import android.os.Bundle;
 import android.speech.RecognizerIntent;
 import android.widget.Toast;

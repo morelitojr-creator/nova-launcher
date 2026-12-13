@@ -475,7 +475,7 @@ public final class IslandOverlayService extends Service {
         islandCustomWrap.addView(islandCustomFadeL, new FrameLayout.LayoutParams(dp(28),
                 ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
         islandCustomFadeL.setAlpha(0f);
-        islandCustomScroll.setOnScrollChangeListener((v, scrollX, oldScrollX) ->
+        islandCustomScroll.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) ->
                 islandCustomFadeL.setAlpha(scrollX > 0 ? 1f : 0f));
         this.islandCustomWrap = islandCustomWrap;
         island.addView(islandCustomWrap);

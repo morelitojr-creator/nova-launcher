@@ -1552,7 +1552,7 @@ public class HomeActivity extends Activity {
         dynamicIslandCustomWrap.addView(dynamicIslandCustomFadeL, new FrameLayout.LayoutParams(dp(28),
                 ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
         dynamicIslandCustomFadeL.setAlpha(0f);
-        dynamicIslandCustomScroll.setOnScrollChangeListener((v, scrollX, oldScrollX) ->
+        dynamicIslandCustomScroll.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) ->
                 dynamicIslandCustomFadeL.setAlpha(scrollX > 0 ? 1f : 0f));
         this.dynamicIslandCustomWrap = dynamicIslandCustomWrap;
         dynamicIsland.addView(dynamicIslandCustomWrap);
