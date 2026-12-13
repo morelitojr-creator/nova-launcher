@@ -220,7 +220,7 @@ public final class DynamicIslandService extends NotificationListenerService {
     }
 
     public static void setTimer(Context context, long totalMs) {
-        long now = SystemClock.elapsedRealtime();
+        long now = System.currentTimeMillis();
         timerPrefs(context).edit()
                 .putLong("timer_end", now + totalMs)
                 .putLong("timer_remaining", totalMs)
@@ -243,7 +243,7 @@ public final class DynamicIslandService extends NotificationListenerService {
         long remaining = timerRemainingMs(context);
         if (remaining <= 0) return;
         timerPrefs(context).edit()
-                .putLong("timer_end", SystemClock.elapsedRealtime() + remaining)
+                .putLong("timer_end", System.currentTimeMillis() + remaining)
                 .putBoolean("timer_running", true)
                 .apply();
         broadcastTimerChanged(context);
@@ -267,7 +267,7 @@ public final class DynamicIslandService extends NotificationListenerService {
         SharedPreferences prefs = timerPrefs(context);
         if (prefs.getBoolean("timer_running", false)) {
             long end = prefs.getLong("timer_end", 0);
-            if (end > 0) return Math.max(0, end - SystemClock.elapsedRealtime());
+            if (end > 0) return Math.max(0, end - System.currentTimeMillis());
         }
         return prefs.getLong("timer_remaining", 0);
     }
@@ -289,14 +289,14 @@ public final class DynamicIslandService extends NotificationListenerService {
         SharedPreferences prefs = timerPrefs(this);
         if (!prefs.getBoolean("timer_running", false)) return null;
         long end = prefs.getLong("timer_end", 0);
-        if (end <= 0 || SystemClock.elapsedRealtime() < end) return null;
+        if (end <= 0 || System.currentTimeMillis() < end) return null;
         if (prefs.getBoolean("pomodoro_active", false)) {
             boolean wasBreak = "break".equals(prefs.getString("pomodoro_phase", ""));
             int cycle = prefs.getInt("pomodoro_cycle", 1);
             String nextPhase = wasBreak ? "focus" : "break";
             if (wasBreak) cycle++;
             long nextMs = wasBreak ? 25 * 60000L : 5 * 60000L;
-            long now = SystemClock.elapsedRealtime();
+            long now = System.currentTimeMillis();
             prefs.edit()
                     .putString("pomodoro_phase", nextPhase)
                     .putInt("pomodoro_cycle", cycle)
