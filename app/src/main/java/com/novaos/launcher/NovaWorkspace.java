@@ -44,6 +44,7 @@ final class NovaWorkspace extends FrameLayout {
 
     private final Context context;
     private final Dp dp;
+    private final boolean landscape;
     private final FrameLayout desktop;
     private final ScrollView welcome;
     private final Map<String, Window> windows = new LinkedHashMap<>();
@@ -83,6 +84,8 @@ final class NovaWorkspace extends FrameLayout {
         super(context);
         this.context = context;
         this.dp = dp;
+        this.landscape = context.getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
         setVisibility(GONE);
         setBackgroundResource(R.drawable.nova_wallpaper);
         setFocusableInTouchMode(true);
@@ -90,29 +93,29 @@ final class NovaWorkspace extends FrameLayout {
 
         LinearLayout shell = new LinearLayout(context);
         shell.setOrientation(LinearLayout.VERTICAL);
-        shell.setPadding(0, px(50), 0, 0);
+        shell.setPadding(0, pxc(50, 16), 0, 0);
         addView(shell, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         LinearLayout top = new LinearLayout(context);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(px(12), px(3), px(6), px(3));
+        top.setPadding(pxc(12, 8), px(2), pxc(6, 4), px(2));
         top.setBackground(NovaTheme.pill(context, 24, 0xCC101722, 0));
         top.setElevation(px(6));
 
         ImageView mark = new ImageView(context);
         mark.setImageResource(R.drawable.ic_tools);
         mark.setContentDescription("NOVA tools");
-        mark.setPadding(px(7), px(7), px(7), px(7));
-        top.addView(mark, new LinearLayout.LayoutParams(px(32), px(32)));
+        mark.setPadding(pxc(7, 5), pxc(7, 5), pxc(7, 5), pxc(7, 5));
+        top.addView(mark, new LinearLayout.LayoutParams(pxc(32, 24), pxc(32, 24)));
 
         LinearLayout brandBox = new LinearLayout(context);
         brandBox.setOrientation(LinearLayout.VERTICAL);
-        TextView brand = text("NOVA tools", 13.5f, TEXT);
+        TextView brand = text("NOVA tools", landscape ? 11.5f : 13.5f, TEXT);
         brand.setTypeface(Typeface.DEFAULT_BOLD);
         brand.setLetterSpacing(0.01f);
         brandBox.addView(brand);
-        TextView sub = text("Floating mini apps", 10f, DIM);
+        TextView sub = text("Floating mini apps", landscape ? 8.5f : 10f, DIM);
         brandBox.addView(sub);
         LinearLayout.LayoutParams brandLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -123,12 +126,13 @@ final class NovaWorkspace extends FrameLayout {
         clock.setFormat12Hour("h:mm");
         clock.setFormat24Hour("HH:mm");
         clock.setTextColor(TEXT);
-        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, landscape ? 10.5f : 13f);
         top.addView(clock);
 
         ImageView close = chromeButton(R.drawable.ic_win_close, "Return to home screen");
-        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(px(36), px(36));
-        closeLp.leftMargin = px(4);
+        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(
+                pxc(36, 28), pxc(36, 28));
+        closeLp.leftMargin = px(2);
         top.addView(close, closeLp);
         close.setOnClickListener(v -> hideWorkspace());
         shell.addView(top);
@@ -145,12 +149,10 @@ final class NovaWorkspace extends FrameLayout {
         desktop.addView(welcome, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        boolean landscape = context.getResources().getConfiguration().orientation
-                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
         LinearLayout dockWrap = new LinearLayout(context);
-        dockWrap.setPadding(px(8), px(3), px(8), px(5));
+        dockWrap.setPadding(pxc(8, 5), px(3), pxc(8, 5), pxc(5, 3));
         shell.addView(dockWrap, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, px(landscape ? 54 : 62)));
+                ViewGroup.LayoutParams.MATCH_PARENT, pxc(62, 40)));
 
         HorizontalScrollView scroller = new HorizontalScrollView(context);
         scroller.setHorizontalScrollBarEnabled(false);
@@ -176,6 +178,11 @@ final class NovaWorkspace extends FrameLayout {
 
     private int px(int value) {
         return dp.px(value);
+    }
+
+    /** Portrait size, or the smaller landscape value in desktop mode. */
+    private int pxc(int portrait, int compact) {
+        return px(landscape ? compact : portrait);
     }
 
     private TextView text(String value, float sizeSp, int color) {
@@ -287,8 +294,6 @@ final class NovaWorkspace extends FrameLayout {
     }
 
     private void addDock(LinearLayout dock, String label, int iconRes, String id, Runnable action) {
-        boolean landscape = context.getResources().getConfiguration().orientation
-                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
         LinearLayout button = new LinearLayout(context);
         button.setOrientation(LinearLayout.VERTICAL);
         button.setGravity(Gravity.CENTER);
@@ -296,15 +301,15 @@ final class NovaWorkspace extends FrameLayout {
         ImageView icon = new ImageView(context);
         icon.setImageResource(iconRes);
         icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        button.addView(icon, new LinearLayout.LayoutParams(px(20), px(20)));
-        TextView name = text(label, 10f, DIM);
+        button.addView(icon, new LinearLayout.LayoutParams(pxc(20, 15), pxc(20, 15)));
+        TextView name = text(label, landscape ? 7.5f : 10f, DIM);
         name.setGravity(Gravity.CENTER);
         name.setSingleLine(true);
         name.setPadding(0, px(2), 0, 0);
         button.addView(name, new LinearLayout.LayoutParams(-2, -2));
         button.setContentDescription(label);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                px(landscape ? 46 : 52), px(landscape ? 42 : 48));
+                pxc(52, 34), pxc(48, 32));
         lp.leftMargin = px(3);
         lp.rightMargin = px(3);
         dock.addView(button, lp);
@@ -382,11 +387,11 @@ final class NovaWorkspace extends FrameLayout {
             LinearLayout row = new LinearLayout(context);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(px(10), px(8), px(10), px(8));
+            row.setPadding(pxc(10, 7), pxc(8, 4), pxc(10, 7), pxc(8, 4));
             row.setBackground(NovaTheme.pill(context, 16, CELL, 0));
             ImageView icon = new ImageView(context);
             icon.setImageResource((Integer) item[2]);
-            row.addView(icon, new LinearLayout.LayoutParams(px(26), px(26)));
+            row.addView(icon, new LinearLayout.LayoutParams(pxc(26, 18), pxc(26, 18)));
             LinearLayout labels = new LinearLayout(context);
             labels.setOrientation(LinearLayout.VERTICAL);
             labels.setPadding(px(12), 0, 0, 0);
@@ -399,7 +404,7 @@ final class NovaWorkspace extends FrameLayout {
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             row.addView(text("›", 20f, DIM));
             LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, px(48));
+                    ViewGroup.LayoutParams.MATCH_PARENT, pxc(48, 36));
             rowLp.bottomMargin = px(6);
             picker.addView(row, rowLp);
             final String toolId = (String) item[1];
@@ -415,7 +420,7 @@ final class NovaWorkspace extends FrameLayout {
                 Gravity.BOTTOM);
         lp.leftMargin = px(12);
         lp.rightMargin = px(12);
-        lp.bottomMargin = px(84);
+        lp.bottomMargin = pxc(84, 52);
         FrostedGlass.capture(this);
         addView(picker, lp);
         picker.bringToFront();
@@ -488,11 +493,11 @@ final class NovaWorkspace extends FrameLayout {
         LinearLayout body = new LinearLayout(context);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setGravity(Gravity.CENTER_HORIZONTAL);
-        body.setPadding(px(18), px(18), px(18), px(30));
+        body.setPadding(pxc(18, 10), pxc(18, 8), pxc(18, 10), pxc(30, 12));
         ImageView big = new ImageView(context);
         big.setImageDrawable(icon);
         big.setContentDescription(label);
-        body.addView(big, new LinearLayout.LayoutParams(px(64), px(64)));
+        body.addView(big, new LinearLayout.LayoutParams(pxc(64, 40), pxc(64, 40)));
         TextView name = text(label, 18f, TEXT);
         name.setTypeface(Typeface.DEFAULT_BOLD);
         name.setGravity(Gravity.CENTER);
@@ -510,8 +515,8 @@ final class NovaWorkspace extends FrameLayout {
         Motion.applyPressSoft(floating);
         floating.setOnClickListener(v -> openFloating.run());
         LinearLayout.LayoutParams floatLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, px(46));
-        floatLp.topMargin = px(20);
+                ViewGroup.LayoutParams.MATCH_PARENT, pxc(46, 34));
+        floatLp.topMargin = pxc(20, 10);
         body.addView(floating, floatLp);
 
         TextView normal = text("Open normally", 14f, TEXT);
@@ -520,8 +525,8 @@ final class NovaWorkspace extends FrameLayout {
         Motion.applyPressSoft(normal);
         normal.setOnClickListener(v -> openNormal.run());
         LinearLayout.LayoutParams normalLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, px(44));
-        normalLp.topMargin = px(8);
+                ViewGroup.LayoutParams.MATCH_PARENT, pxc(44, 32));
+        normalLp.topMargin = px(6);
         body.addView(normal, normalLp);
 
         TextView hint = text("This is a NOVA identity window. Android does not let one app embed "
@@ -537,12 +542,12 @@ final class NovaWorkspace extends FrameLayout {
                            View content, boolean appWindow) {
         DisplayMetrics dm = getResources().getDisplayMetrics();
         int desktopH = desktop.getHeight() > 0 ? desktop.getHeight() : dm.heightPixels - px(80);
-        boolean wide = dm.widthPixels > dm.heightPixels;
-        int width = wide
-                ? Math.max(px(300), Math.min(px(520), dm.widthPixels - px(40)))
+        int width = landscape
+                ? Math.max(px(320), Math.min(px(640), dm.widthPixels - px(32)))
                 : Math.min(px(360), Math.max(px(280), dm.widthPixels - px(28)));
-        int height = Math.min(px(430), Math.max(px(250), desktopH - px(16)));
-        int offset = (windows.size() % 4) * px(18);
+        int height = Math.min(landscape ? px(560) : px(430),
+                Math.max(px(250), desktopH - px(12)));
+        int offset = (windows.size() % 4) * pxc(18, 10);
         int x = px(10) + offset;
         int y = px(10) + offset;
 
@@ -558,7 +563,7 @@ final class NovaWorkspace extends FrameLayout {
 
         LinearLayout titlebar = new LinearLayout(context);
         titlebar.setGravity(Gravity.CENTER_VERTICAL);
-        titlebar.setPadding(px(10), 0, px(3), 0);
+        titlebar.setPadding(pxc(10, 6), 0, px(2), 0);
         GradientDrawable titleBg = new GradientDrawable();
         titleBg.setColor(0x1AFFFFFF);
         titleBg.setCornerRadii(new float[]{px(26), px(26), px(26), px(26), 0, 0, 0, 0});
@@ -568,21 +573,22 @@ final class NovaWorkspace extends FrameLayout {
         if (iconDrawable != null) titleIcon.setImageDrawable(iconDrawable);
         else if (iconRes != 0) titleIcon.setImageResource(iconRes);
         else titleIcon.setImageResource(R.drawable.ic_tools);
-        titlebar.addView(titleIcon, new LinearLayout.LayoutParams(px(18), px(18)));
-        TextView titleView = text(title, 14f, TEXT);
+        titlebar.addView(titleIcon, new LinearLayout.LayoutParams(
+                pxc(18, 13), pxc(18, 13)));
+        TextView titleView = text(title, landscape ? 11.5f : 14f, TEXT);
         titleView.setTypeface(Typeface.DEFAULT_BOLD);
         titleView.setSingleLine(true);
         titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         titleView.setGravity(Gravity.CENTER_VERTICAL);
         titleView.setPadding(px(9), 0, px(4), 0);
-        titlebar.addView(titleView, new LinearLayout.LayoutParams(0, px(40), 1f));
+        titlebar.addView(titleView, new LinearLayout.LayoutParams(0, pxc(40, 28), 1f));
 
         ImageView minimize = chromeButton(R.drawable.ic_win_min, "Minimize " + title);
         ImageView maximize = chromeButton(R.drawable.ic_win_max, "Maximize " + title);
         ImageView close = chromeButton(R.drawable.ic_win_close, "Close " + title);
-        titlebar.addView(minimize, new LinearLayout.LayoutParams(px(34), px(40)));
-        titlebar.addView(maximize, new LinearLayout.LayoutParams(px(34), px(40)));
-        titlebar.addView(close, new LinearLayout.LayoutParams(px(34), px(40)));
+        titlebar.addView(minimize, new LinearLayout.LayoutParams(pxc(34, 26), pxc(40, 28)));
+        titlebar.addView(maximize, new LinearLayout.LayoutParams(pxc(34, 26), pxc(40, 28)));
+        titlebar.addView(close, new LinearLayout.LayoutParams(pxc(34, 26), pxc(40, 28)));
         column.addView(titlebar);
 
         FrameLayout body = new FrameLayout(context);
@@ -594,10 +600,10 @@ final class NovaWorkspace extends FrameLayout {
         ImageView grip = chromeButton(R.drawable.ic_win_grip, "Resize " + title);
         grip.setAlpha(0.8f);
         FrameLayout.LayoutParams gripLp = new FrameLayout.LayoutParams(
-                px(34), px(34), Gravity.RIGHT | Gravity.BOTTOM);
+                pxc(34, 24), pxc(34, 24), Gravity.RIGHT | Gravity.BOTTOM);
         frame.addView(grip, gripLp);
 
-        width = Math.min(width, Math.max(px(260), dm.widthPixels - px(20)));
+        width = Math.min(width, Math.max(pxc(260, 200), dm.widthPixels - px(20)));
         Window record = new Window(id, frame, content, iconDrawable, iconRes,
                 x, y, width, height);
         windows.put(id, record);
@@ -657,7 +663,7 @@ final class NovaWorkspace extends FrameLayout {
     private void minimizeToBubble(Window record) {
         if (record == null || record.bubble != null) return;
         hideKeyboardFor(record.frame);
-        int bubbleSize = px(54);
+        int bubbleSize = pxc(54, 42);
         FrameLayout bubble = new FrameLayout(context);
         bubble.setBackground(NovaTheme.pill(context, 27, 0xE6222F45, 0));
         bubble.setElevation(px(20));
@@ -667,7 +673,7 @@ final class NovaWorkspace extends FrameLayout {
         else if (record.iconRes != 0) icon.setImageResource(record.iconRes);
         else icon.setImageResource(R.drawable.ic_tools);
         bubble.addView(icon, new FrameLayout.LayoutParams(
-                px(32), px(32), Gravity.CENTER));
+                pxc(32, 24), pxc(32, 24), Gravity.CENTER));
         int width = Math.max(desktop.getWidth(), px(260));
         int height = Math.max(desktop.getHeight(), px(260));
         int bx = Math.max(0, Math.min(record.x + record.w - bubbleSize, width - bubbleSize));
@@ -754,8 +760,8 @@ final class NovaWorkspace extends FrameLayout {
                 return true;
             case MotionEvent.ACTION_MOVE:
                 if (record.maximized) return true;
-                record.w = Math.max(px(260), record.gw + (int) event.getRawX() - record.gx);
-                record.h = Math.max(px(220), record.gh + (int) event.getRawY() - record.gy);
+                record.w = Math.max(pxc(260, 180), record.gw + (int) event.getRawX() - record.gx);
+                record.h = Math.max(pxc(220, 140), record.gh + (int) event.getRawY() - record.gy);
                 clamp(record);
                 applyBounds(record);
                 return true;
@@ -778,8 +784,8 @@ final class NovaWorkspace extends FrameLayout {
     }
 
     private void clamp(Window window) {
-        int maxW = Math.max(px(260), desktop.getWidth() - px(8));
-        int maxH = Math.max(px(220), desktop.getHeight() - px(8));
+        int maxW = Math.max(pxc(260, 180), desktop.getWidth() - px(8));
+        int maxH = Math.max(pxc(220, 140), desktop.getHeight() - px(8));
         window.w = Math.min(window.w, maxW);
         window.h = Math.min(window.h, maxH);
         window.x = Math.max(0, Math.min(window.x, Math.max(0, desktop.getWidth() - window.w)));
@@ -812,8 +818,8 @@ final class NovaWorkspace extends FrameLayout {
             window.maximized = true;
             window.x = 0;
             window.y = 0;
-            window.w = Math.max(px(260), desktop.getWidth());
-            window.h = Math.max(px(220), desktop.getHeight());
+            window.w = Math.max(pxc(260, 180), desktop.getWidth());
+            window.h = Math.max(pxc(220, 140), desktop.getHeight());
         }
         clamp(window);
         applyBounds(window);
