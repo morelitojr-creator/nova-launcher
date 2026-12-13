@@ -824,7 +824,8 @@ public class NavService extends AccessibilityService {
             try {
                 ApplicationInfo info = pm.getApplicationInfo(packageName, 0);
                 CharSequence appLabel = pm.getApplicationLabel(info);
-                View card = recentCard(packageName, appLabel, pm.getApplicationIcon(info));
+                View card = recentCard(packageName, appLabel, pm.getApplicationIcon(info),
+                        count * 28L);
                 LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                         Math.min(dp(240), Math.max(dp(190),
                                 getResources().getDisplayMetrics().widthPixels - dp(64))),
@@ -860,7 +861,8 @@ public class NavService extends AccessibilityService {
     }
 
     /** A full-height glass card, like a real recents entry: icon, name, close and swipe-up. */
-    private View recentCard(String packageName, CharSequence appLabel, android.graphics.drawable.Drawable icon) {
+    private View recentCard(String packageName, CharSequence appLabel,
+                            android.graphics.drawable.Drawable icon, long delayMs) {
         FrameLayout card = new FrameLayout(this);
         card.setBackground(NovaTheme.glass(this, 24));
         card.setElevation(dp(6));
@@ -946,7 +948,7 @@ public class NavService extends AccessibilityService {
                     return true;
             }
         });
-        Motion.enter(card, dp(10), 0.96f, 0L, 220L);
+        Motion.enter(card, dp(10), 0.96f, delayMs, 220L);
         return card;
     }
 
@@ -995,7 +997,8 @@ public class NavService extends AccessibilityService {
             Toast.makeText(this, "Can't open " + label, Toast.LENGTH_SHORT).show();
             return;
         }
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        // No RESET_TASK_IF_NEEDED: the existing task keeps its state when reopened.
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         removeRecents();
         try {
             startActivity(intent);
