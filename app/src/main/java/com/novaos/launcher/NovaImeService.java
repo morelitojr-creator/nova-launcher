@@ -643,6 +643,12 @@ public final class NovaImeService extends InputMethodService {
         updateSuggestions();
     }
 
+    /**
+     * Glide decode by spatial edit distance: align the traced letter path to each
+     * candidate word, where substituting a neighbouring key costs less than a far
+     * one. Real traces pick up neighbouring keys along the way; this tolerates them
+     * while still rejecting strokes that spell nothing in the dictionary.
+     */
     private String decodeGlide(String path) {
         StringBuilder collapsed = new StringBuilder();
         for (int i = 0; i < path.length(); i++) {
@@ -651,34 +657,57 @@ public final class NovaImeService extends InputMethodService {
         String c = collapsed.toString();
         if (c.length() < 3) return null;
         String best = null;
-        int bestLcs = -1;
+        double bestCost = Double.MAX_VALUE;
         int bestRank = Integer.MAX_VALUE;
         for (String w : dictWords) {
             if (w.charAt(0) != c.charAt(0)) continue;
-            if (Math.abs(w.length() - c.length()) > 3) continue;
-            int lcs = lcsLength(c, w);
-            if (lcs < c.length() - 1) continue;
+            if (Math.abs(w.length() - c.length()) > 4) continue;
+            double cost = spatialDistance(c, w);
             int rank = dictRank.get(w);
-            if (lcs > bestLcs || (lcs == bestLcs && rank < bestRank)) {
+            if (cost < bestCost || (cost == bestCost && rank < bestRank)) {
                 best = w;
-                bestLcs = lcs;
+                bestCost = cost;
                 bestRank = rank;
             }
         }
-        return best;
+        if (best == null) return null;
+        return bestCost <= best.length() * 0.55 + 0.8 ? best : null;
     }
 
-    private int lcsLength(String a, String b) {
-        int[] prev = new int[b.length() + 1];
-        for (int i = 1; i <= a.length(); i++) {
-            int[] cur = new int[b.length() + 1];
-            for (int j = 1; j <= b.length(); j++) {
-                cur[j] = a.charAt(i - 1) == b.charAt(j - 1)
-                        ? prev[j - 1] + 1 : Math.max(prev[j], cur[j - 1]);
+    private double[] letterPos(char ch) {
+        int r1 = ROW1.indexOf(ch);
+        if (r1 >= 0) return new double[]{r1, 0};
+        int r2 = ROW2.indexOf(ch);
+        if (r2 >= 0) return new double[]{r2 + 0.5, 1};
+        int r3 = ROW3.indexOf(ch);
+        if (r3 >= 0) return new double[]{r3 + 1.0, 2};
+        return new double[]{0, 0};
+    }
+
+    private double spatialDistance(String path, String word) {
+        int n = path.length();
+        int m = word.length();
+        double[][] dp = new double[n + 1][m + 1];
+        for (int i = 1; i <= n; i++) dp[i][0] = i * 0.8;
+        for (int j = 1; j <= m; j++) dp[0][j] = j * 0.8;
+        for (int i = 1; i <= n; i++) {
+            for (int j = 1; j <= m; j++) {
+                char pc = path.charAt(i - 1);
+                char wc = word.charAt(j - 1);
+                double sub;
+                if (pc == wc) {
+                    sub = 0;
+                } else {
+                    double[] a = letterPos(pc);
+                    double[] b = letterPos(wc);
+                    double d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+                    sub = Math.min(1.0, d / 2.0);
+                }
+                dp[i][j] = Math.min(dp[i][j - 1] + 0.8,
+                        Math.min(dp[i - 1][j] + 0.8, dp[i - 1][j - 1] + sub));
             }
-            prev = cur;
         }
-        return prev[b.length()];
+        return dp[n][m];
     }
 
     private void pressVisual(View v, boolean down) {
