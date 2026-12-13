@@ -359,7 +359,7 @@ public final class NovaImeService extends InputMethodService {
         suggestionsArea = new LinearLayout(this);
         suggestionsArea.setOrientation(LinearLayout.HORIZONTAL);
         suggestionsArea.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.addView(suggestionsArea, new LinearLayout.LayoutParams(0, dp(40), 1f));
+        topBar.addView(suggestionsArea, new LinearLayout.LayoutParams(0, dp(kh(40)), 1f));
         for (int i = 0; i < suggestionSlots.length; i++) {
             final int index = i;
             TextView slot = new TextView(this);
@@ -371,7 +371,7 @@ public final class NovaImeService extends InputMethodService {
             slot.setGravity(Gravity.CENTER);
             slot.setClickable(true);
             slot.setOnClickListener(v -> onSuggestionTap(index));
-            suggestionsArea.addView(slot, new LinearLayout.LayoutParams(0, dp(40), 1f));
+            suggestionsArea.addView(slot, new LinearLayout.LayoutParams(0, dp(kh(40)), 1f));
             suggestionSlots[i] = slot;
         }
 
@@ -423,6 +423,13 @@ public final class NovaImeService extends InputMethodService {
         lp.leftMargin = dp(4);
         button.setLayoutParams(lp);
         return button;
+    }
+
+    /** Key height: shorter rows when the phone is on its side (desktop mode). */
+    private int kh(int portraitDp) {
+        boolean landscape = getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        return landscape ? Math.round(portraitDp * 0.72f) : portraitDp;
     }
 
     private LinearLayout keyRow() {
@@ -485,14 +492,14 @@ public final class NovaImeService extends InputMethodService {
 
         LinearLayout numbers = keyRow();
         for (int i = 0; i < 10; i++) {
-            numKeys[i] = makeTextKey(ID_NUM + i, 1f, 42, 16, keyBgDrawable);
+            numKeys[i] = makeTextKey(ID_NUM + i, 1f, kh(42), 16, keyBgDrawable);
             numbers.addView(numKeys[i]);
         }
         panel.addView(numbers);
 
         LinearLayout row1 = keyRow();
         for (int i = 0; i < 10; i++) {
-            r1Keys[i] = makeTextKey(ID_R1 + i, 1f, 54, 19, keyBgDrawable);
+            r1Keys[i] = makeTextKey(ID_R1 + i, 1f, kh(54), 19, keyBgDrawable);
             row1.addView(r1Keys[i]);
         }
         panel.addView(row1);
@@ -500,28 +507,28 @@ public final class NovaImeService extends InputMethodService {
         LinearLayout row2 = keyRow();
         row2.setPadding(dp(16), 0, dp(16), 0);
         for (int i = 0; i < 9; i++) {
-            r2Keys[i] = makeTextKey(ID_R2 + i, 1f, 54, 19, keyBgDrawable);
+            r2Keys[i] = makeTextKey(ID_R2 + i, 1f, kh(54), 19, keyBgDrawable);
             row2.addView(r2Keys[i]);
         }
         panel.addView(row2);
 
         LinearLayout row3 = keyRow();
-        row3.addView(makeIconKey(ID_SHIFT, R.drawable.ic_keys_shift, 1.5f, 54));
+        row3.addView(makeIconKey(ID_SHIFT, R.drawable.ic_keys_shift, 1.5f, kh(54)));
         for (int i = 0; i < 7; i++) {
-            r3Keys[i] = makeTextKey(ID_R3 + i, 1f, 54, 19, keyBgDrawable);
+            r3Keys[i] = makeTextKey(ID_R3 + i, 1f, kh(54), 19, keyBgDrawable);
             row3.addView(r3Keys[i]);
         }
-        row3.addView(makeIconKey(ID_BACK, R.drawable.ic_keys_backspace, 1.5f, 54));
+        row3.addView(makeIconKey(ID_BACK, R.drawable.ic_keys_backspace, 1.5f, kh(54)));
         panel.addView(row3);
 
         LinearLayout bottom = keyRow();
-        modeKey = makeTextKey(ID_MODE, 1.4f, 54, 14, keyBgDrawable);
+        modeKey = makeTextKey(ID_MODE, 1.4f, kh(54), 14, keyBgDrawable);
         bottom.addView(modeKey);
-        TextView spaceKey = makeTextKey(ID_SPACE, 4.6f, 54, 13, keyBgDrawable);
+        TextView spaceKey = makeTextKey(ID_SPACE, 4.6f, kh(54), 13, keyBgDrawable);
         spaceKey.setText("English · Taglish");
         spaceKey.setTextColor(dimColor);
         bottom.addView(spaceKey);
-        enterKey = makeTextKey(ID_ENTER, 1.6f, 54, 13, enterBgDrawable);
+        enterKey = makeTextKey(ID_ENTER, 1.6f, kh(54), 13, enterBgDrawable);
         bottom.addView(enterKey);
         panel.addView(bottom);
 

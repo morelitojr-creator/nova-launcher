@@ -316,8 +316,17 @@ public class HomeActivity extends Activity {
         // ---- app list ----
         adapter = new AppAdapter(shown, false);
         listView = new GridView(this);
-        float widthDp = getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density;
-        listView.setNumColumns(Math.max(3, (int) (widthDp / 84)));   // more columns in landscape
+        // Columns must fit the drawer card, not the whole screen: in landscape the
+        // screen is wide but the card stays ~360dp, so screen-based columns squeeze icons.
+        android.util.DisplayMetrics drawerMetrics = getResources().getDisplayMetrics();
+        float widthDp = drawerMetrics.widthPixels / drawerMetrics.density;
+        boolean wideScreen = getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        int maxCardWidth = dp(wideScreen ? 520 : 360);
+        int cardWidthDp = Math.round(Math.max(dp(280), Math.min(maxCardWidth,
+                drawerMetrics.widthPixels - dp(28))) / drawerMetrics.density);
+        if (widthDp < cardWidthDp) cardWidthDp = Math.round(widthDp);
+        listView.setNumColumns(Math.max(3, cardWidthDp / 84));
         listView.setVerticalSpacing(dp(6));
         listView.setHorizontalSpacing(dp(6));
         listView.setSelector(android.R.color.transparent);
@@ -1125,8 +1134,12 @@ public class HomeActivity extends Activity {
         card.addView(drawerEmpty, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
-        int width = Math.max(dp(280), Math.min(dp(360), metrics.widthPixels - dp(28)));
-        int height = Math.max(dp(280), Math.min(dp(480), metrics.heightPixels - dp(150)));
+        boolean wideScreen = getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        int width = Math.max(dp(280), Math.min(dp(wideScreen ? 520 : 360),
+                metrics.widthPixels - dp(28)));
+        int height = Math.max(dp(240), Math.min(dp(wideScreen ? 420 : 480),
+                metrics.heightPixels - dp(wideScreen ? 120 : 150)));
         appDrawerCard = new FrameLayout(this);
         appDrawerCard.addView(card, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         FrameLayout.LayoutParams cardParams = new FrameLayout.LayoutParams(width, height, Gravity.TOP | Gravity.LEFT);
@@ -2913,12 +2926,12 @@ public class HomeActivity extends Activity {
         t.setTag(iconRes);
         t.setCompoundDrawablePadding(dp(8));
         t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(4), dp(12), dp(4), dp(12));
-        t.setMinHeight(dp(78));
+        t.setPadding(dp(4), dp(8), dp(4), dp(8));
+        t.setMinHeight(dp(62));
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setLineSpacing(dp(2), 1f);
         Motion.applyPress(t);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         t.setOnClickListener(v -> onClick.run());
         return t;
     }
