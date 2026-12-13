@@ -1210,6 +1210,13 @@ public class HomeActivity extends Activity {
      * Requests a starting size from Android. If Android opens a true freeform task, its
      * own window controls handle resizing. The launcher cannot force another app to resize.
      */
+    /** setLaunchWindowingMode is not in this compile SDK; invoke it reflectively when present. */
+    private void setWindowingModeReflective(ActivityOptions options, int mode) {
+        try {
+            options.getClass().getMethod("setLaunchWindowingMode", int.class).invoke(options, mode);
+        } catch (Exception ignored) { }
+    }
+
     private void launchFloating(AppEntry e, float widthFraction, float heightFraction, String sizeName) {
         Intent i = new Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
@@ -1227,9 +1234,7 @@ public class HomeActivity extends Activity {
             options.setLaunchBounds(new Rect(left, top, left + width, top + height));
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 // Public Android 11 API for freeform; Vivo's hidden-key handling is unreliable.
-                try {
-                    options.setLaunchWindowingMode(5 /* WINDOWING_MODE_FREEFORM */);
-                } catch (RuntimeException ignored) { }
+                setWindowingModeReflective(options, 5);
             }
             android.os.Bundle launchOptions = options.toBundle();
             if (Build.VERSION.SDK_INT == Build.VERSION_CODES.R) {
