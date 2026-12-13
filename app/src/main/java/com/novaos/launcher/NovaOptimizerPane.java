@@ -11,12 +11,27 @@ import android.net.Uri;
 import android.os.BatteryManager;
 import android.provider.Settings;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Useful, honest optimization. Shizuku adds real shell-level actions when the user has it;
@@ -31,6 +46,9 @@ final class NovaOptimizerPane extends NovaToolPane {
     private final TextView shizukuState;
     private final TextView shizukuButton;
     private final TextView timeoutButton;
+    private final TextView memoryState;
+    private final LinearLayout memoryList;
+    private Set<String> installedPackages;
 
     NovaOptimizerPane(Context context, Runnable closeOtherWindows) {
         super(context);
@@ -102,6 +120,28 @@ final class NovaOptimizerPane extends NovaToolPane {
         freeform.setOnClickListener(v -> enableFreeform());
         page.addView(shizuku, cardLp());
 
+        LinearLayout memory = card(20);
+        LinearLayout memoryHead = row();
+        TextView memoryTitle = text("Memory by app", 13f, NovaTheme.ACCENT);
+        memoryTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        memoryHead.addView(memoryTitle, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        memoryState = text("", 10.5f, NovaTheme.DIM);
+        memoryState.setGravity(Gravity.END);
+        memoryHead.addView(memoryState);
+        ImageView memoryRefresh = iconButton(R.drawable.ic_rotate, "Refresh app memory");
+        LinearLayout.LayoutParams refreshIconLp = new LinearLayout.LayoutParams(dp(38), dp(38));
+        refreshIconLp.leftMargin = dp(6);
+        memoryHead.addView(memoryRefresh, refreshIconLp);
+        memoryRefresh.setOnClickListener(v -> refreshMemory());
+        memory.addView(memoryHead);
+        memoryList = new LinearLayout(context);
+        memoryList.setOrientation(LinearLayout.VERTICAL);
+        memoryList.setPadding(0, dp(6), 0, 0);
+        memory.addView(memoryList, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        page.addView(memory, cardLp());
+
         LinearLayout actions = card(20);
         TextView actionsTitle = text("Actions", 13f, NovaTheme.ACCENT);
         actionsTitle.setTypeface(Typeface.DEFAULT_BOLD);
@@ -135,6 +175,7 @@ final class NovaOptimizerPane extends NovaToolPane {
 
         refreshStats();
         refreshShizuku();
+        refreshMemory();
         stagger(page);
     }
 
@@ -228,6 +269,7 @@ final class NovaOptimizerPane extends NovaToolPane {
         if (!NovaShizuku.granted()) {
             NovaShizuku.request(activity, () -> {
                 refreshShizuku();
+                refreshMemory();
                 toast("Shizuku access granted");
             });
             return;
@@ -235,6 +277,7 @@ final class NovaOptimizerPane extends NovaToolPane {
         NovaShizuku.bind();
         shizukuState.setText(NovaShizuku.status(context));
         shizukuButton.setText("Shizuku connected · check again");
+        refreshMemory();
         toast("Shizuku connection refreshed");
     }
 
@@ -330,6 +373,188 @@ final class NovaOptimizerPane extends NovaToolPane {
         if (output == null) return "no output";
         String[] lines = output.split("\\n");
         return lines.length == 0 ? "no output" : lines[0];
+    }
+
+    /** Lists every app holding memory and lets the user stop it with a switch. */
+    private void refreshMemory() {
+        if (memoryList == null) return;
+        memoryList.removeAllViews();
+        if (!NovaShizuku.installed(context)) {
+            memoryState.setText("Shizuku needed");
+            memoryList.addView(hint("Install and start Shizuku to see and stop apps using memory.",
+                    false));
+            return;
+        }
+        if (!NovaShizuku.binderAlive()) {
+            memoryState.setText("Shizuku off");
+            memoryList.addView(hint("Open Shizuku, start it, then refresh.", false));
+            return;
+        }
+        if (!NovaShizuku.granted()) {
+            memoryState.setText("No access");
+            memoryList.addView(hint("Grant Shizuku access above to manage app memory.", false));
+            return;
+        }
+        memoryState.setText("Reading…");
+        NovaShizuku.exec(context,
+                "dumpsys meminfo | sed -n '/Total PSS by process/,/Total PSS by OOM/p'",
+                (ok, output) -> {
+                    if (memoryState == null) return;
+                    if (output == null || !output.contains("K:")) {
+                        memoryState.setText("Unavailable");
+                        memoryList.removeAllViews();
+                        memoryList.addView(hint("Could not read memory: " + firstLine(output),
+                                false));
+                        return;
+                    }
+                    showMemoryRows(output);
+                });
+    }
+
+    private void showMemoryRows(String output) {
+        if (memoryList == null) return;
+        memoryList.removeAllViews();
+        PackageManager pm = context.getPackageManager();
+        if (installedPackages == null) {
+            Set<String> names = new HashSet<>();
+            for (ApplicationInfo info : pm.getInstalledApplications(0)) names.add(info.packageName);
+            installedPackages = names;
+        }
+
+        final Map<String, long[]> usage = new HashMap<>();   // package -> {pssKb, processes}
+        Pattern pattern = Pattern.compile("^\\s*([\\d,]+)K:\\s+(\\S+)\\s+\\(pid (\\d+)");
+        for (String line : output.split("\n")) {
+            Matcher matcher = pattern.matcher(line);
+            if (!matcher.find()) continue;
+            long pss;
+            try {
+                pss = Long.parseLong(matcher.group(1).replace(",", ""));
+            } catch (NumberFormatException ignored) {
+                continue;
+            }
+            String packageName = resolvePackage(matcher.group(2));
+            if (packageName == null) continue;
+            long[] value = usage.get(packageName);
+            if (value == null) {
+                value = new long[]{0L, 0L};
+                usage.put(packageName, value);
+            }
+            value[0] += pss;
+            value[1]++;
+        }
+
+        List<String> packages = new ArrayList<>(usage.keySet());
+        Collections.sort(packages, new Comparator<String>() {
+            @Override public int compare(String a, String b) {
+                return Long.compare(usage.get(b)[0], usage.get(a)[0]);
+            }
+        });
+        memoryState.setText(packages.isEmpty() ? "No apps" : packages.size() + " apps");
+        int shown = 0;
+        for (final String packageName : packages) {
+            if (shown >= 50) break;
+            ApplicationInfo info;
+            try {
+                info = pm.getApplicationInfo(packageName, 0);
+            } catch (PackageManager.NameNotFoundException ignored) {
+                continue;
+            }
+            long[] value = usage.get(packageName);
+            LinearLayout row = row();
+            row.setPadding(dp(10), dp(8), dp(8), dp(8));
+            row.setBackground(cell(16));
+            ImageView icon = new ImageView(context);
+            icon.setImageDrawable(pm.getApplicationIcon(info));
+            icon.setContentDescription(String.valueOf(pm.getApplicationLabel(info)));
+            icon.setLayoutParams(new LinearLayout.LayoutParams(dp(34), dp(34)));
+            row.addView(icon);
+            LinearLayout labels = new LinearLayout(context);
+            labels.setOrientation(LinearLayout.VERTICAL);
+            labels.setPadding(dp(10), 0, 0, 0);
+            TextView name = text(String.valueOf(pm.getApplicationLabel(info)), 13f, NovaTheme.TEXT);
+            name.setTypeface(Typeface.DEFAULT_BOLD);
+            name.setSingleLine(true);
+            labels.addView(name);
+            TextView detail = text(String.format(Locale.US, "%.1f MB · %d %s",
+                            value[0] / 1024f, value[1], value[1] == 1 ? "process" : "processes"),
+                    10.5f, NovaTheme.DIM);
+            labels.addView(detail);
+            row.addView(labels, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            Switch toggle = new Switch(context);
+            toggle.setChecked(true);
+            toggle.setContentDescription("Stop " + pm.getApplicationLabel(info));
+            boolean canStop = canStop(packageName, info);
+            toggle.setEnabled(canStop);
+            toggle.setAlpha(canStop ? 1f : 0.4f);
+            toggle.setOnCheckedChangeListener((button, checked) -> {
+                if (!checked) stopApp(packageName,
+                        String.valueOf(pm.getApplicationLabel(info)), row, toggle);
+            });
+            row.addView(toggle, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rowLp.bottomMargin = dp(6);
+            memoryList.addView(row, rowLp);
+            shown++;
+        }
+        if (shown == 0) {
+            memoryList.addView(hint("No app memory was reported.", false));
+        }
+    }
+
+    /** Maps a process name to the longest installed package that owns it. */
+    private String resolvePackage(String process) {
+        if (process == null || process.isEmpty()) return null;
+        if (process.startsWith("android.process.")) return null;
+        if ("system".equals(process)) return "android";
+        if (installedPackages == null) return null;
+        String candidate = process;
+        while (true) {
+            if (installedPackages.contains(candidate)) return candidate;
+            int cut = Math.max(candidate.lastIndexOf('.'), candidate.lastIndexOf(':'));
+            if (cut <= 0) return null;
+            candidate = candidate.substring(0, cut);
+        }
+    }
+
+    private boolean canStop(String packageName, ApplicationInfo info) {
+        if (packageName.equals(context.getPackageName())) return false;
+        if ("android".equals(packageName)) return false;
+        if ("com.android.systemui".equals(packageName)) return false;
+        if ("moe.shizuku.privileged.api".equals(packageName)) return false;
+        boolean userApp = (info.flags & ApplicationInfo.FLAG_SYSTEM) == 0;
+        boolean hasLauncher = context.getPackageManager()
+                .getLaunchIntentForPackage(packageName) != null;
+        return userApp || hasLauncher;
+    }
+
+    private void stopApp(String packageName, String label, View row, Switch toggle) {
+        memoryState.setText("Stopping…");
+        NovaShizuku.exec(context, "am force-stop " + packageName, (ok, output) -> {
+            if (memoryState == null) return;
+            memoryState.setText("Stopped");
+            if (ok) {
+                toast(label + " stopped");
+                row.animate().alpha(0f).setDuration(160L)
+                        .withEndAction(() -> {
+                            if (memoryList != null) memoryList.removeView(row);
+                        }).start();
+            } else {
+                toast("Could not stop " + label);
+                toggle.setChecked(true);
+                memoryState.setText("Failed");
+            }
+        });
+    }
+
+    private TextView hint(String message, boolean bold) {
+        TextView view = text(message, 11.5f, NovaTheme.DIM);
+        view.setPadding(dp(2), dp(4), dp(2), dp(4));
+        if (bold) view.setTypeface(Typeface.DEFAULT_BOLD);
+        return view;
     }
 
     private LinearLayout.LayoutParams cardLp() {

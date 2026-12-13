@@ -1,6 +1,7 @@
 package com.novaos.launcher;
 
 import android.accessibilityservice.AccessibilityService;
+import android.app.ActivityManager;
 import android.content.ActivityNotFoundException;
 import android.app.ActivityOptions;
 import android.content.Intent;
@@ -28,9 +29,9 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -56,7 +57,6 @@ public class NavService extends AccessibilityService {
     private int barGeneration;
     private View recentsOverlay;
     private LinearLayout recentList;
-    private TextView recentSubtitle;
     private View gestureBottomZone;
     private View gestureLeftEdge;
     private View gestureRightEdge;
@@ -651,62 +651,38 @@ public class NavService extends AccessibilityService {
 
         FrameLayout overlay = new FrameLayout(this);
         overlay.setBackgroundResource(R.drawable.nova_wallpaper);
-
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(20), dp(32), dp(20), dp(92));
-        content.setOnClickListener(v -> removeRecents()); // tap empty space to dismiss the overlay
-
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout titles = new LinearLayout(this);
-        titles.setOrientation(LinearLayout.VERTICAL);
-        TextView title = new TextView(this);
-        title.setText("Recent apps");
-        title.setTextColor(TEXT);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
-        TextView subtitle = new TextView(this);
-        recentSubtitle = subtitle;
-        subtitle.setText("Apps opened from NOVA");
-        subtitle.setTextColor(DIM);
-        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        titles.addView(title);
-        titles.addView(subtitle);
-        header.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView clear = new TextView(this);
-        clear.setText("Clear all");
-        clear.setTextColor(ACCENT);
-        clear.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        clear.setPadding(dp(8), dp(12), dp(8), dp(12));
-        clear.setContentDescription("Clear NOVA recent apps");
-        Motion.applyPress(clear);
-        clear.setOnClickListener(v -> {
-            clearRecentListAnimated();
-        });
-        header.addView(clear);
-
-        TextView close = new TextView(this);
-        close.setText("×");
-        close.setTextColor(TEXT);
-        close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
-        close.setGravity(Gravity.CENTER);
-        close.setContentDescription("Close recent apps");
-        Motion.applyPress(close);
-        header.addView(close, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        close.setOnClickListener(v -> removeRecents());
-        content.addView(header);
-
-        ScrollView scroll = new ScrollView(this);
-        recentList = new LinearLayout(this);
-        recentList.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(recentList);
-        content.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        overlay.addView(content, new FrameLayout.LayoutParams(
+        View scrim = new View(this);
+        scrim.setBackgroundColor(0x33000000);
+        scrim.setOnClickListener(v -> removeRecents());
+        overlay.addView(scrim, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.setFillViewport(true);
+        recentList = new LinearLayout(this);
+        recentList.setOrientation(LinearLayout.HORIZONTAL);
+        recentList.setGravity(Gravity.CENTER_VERTICAL);
+        recentList.setPadding(dp(10), dp(34), dp(10), dp(80));
+        scroll.addView(recentList, new HorizontalScrollView.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        overlay.addView(scroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        ImageView clear = new ImageView(this);
+        clear.setImageResource(R.drawable.ic_delete);
+        clear.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        clear.setPadding(dp(11), dp(11), dp(11), dp(11));
+        clear.setBackground(NovaTheme.pill(this, 22, 0xCC101722, 0));
+        clear.setElevation(dp(8));
+        clear.setContentDescription("Clear all recent apps");
+        Motion.applyPress(clear);
+        clear.setOnClickListener(v -> clearRecentListAnimated());
+        FrameLayout.LayoutParams clearParams = new FrameLayout.LayoutParams(
+                dp(46), dp(46), Gravity.BOTTOM | Gravity.END);
+        clearParams.rightMargin = dp(16);
+        clearParams.bottomMargin = dp(78);
+        overlay.addView(clear, clearParams);
 
         LinearLayout panelNav = new LinearLayout(this);
         panelNav.setOrientation(LinearLayout.HORIZONTAL);
@@ -752,6 +728,7 @@ public class NavService extends AccessibilityService {
             refreshRecentList();
         } catch (RuntimeException ex) {
             recentsOverlay = null;
+            recentList = null;
             Toast.makeText(this, "NOVA Recents could not open", Toast.LENGTH_SHORT).show();
         }
     }
@@ -761,78 +738,164 @@ public class NavService extends AccessibilityService {
         recentList.removeAllViews();
         PackageManager pm = getPackageManager();
         List<String> packages = RecentApps.get(this);
-        if (recentSubtitle != null) {
-            recentSubtitle.setText(packages.isEmpty() ? "Your recent list is clear" : packages.size() + " recent apps · tap to reopen");
-        }
         int count = 0;
         for (String packageName : packages) {
             try {
                 ApplicationInfo info = pm.getApplicationInfo(packageName, 0);
                 CharSequence appLabel = pm.getApplicationLabel(info);
-                LinearLayout row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(12), dp(10), dp(8), dp(10));
-                row.setBackground(NovaTheme.glass(this, 20));
-                row.setElevation(dp(4));
-                row.setMinimumHeight(dp(76));
-                row.setContentDescription("Open " + appLabel);
-
-                ImageView icon = new ImageView(this);
-                icon.setImageDrawable(pm.getApplicationIcon(info));
-                LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(44), dp(44));
-                iconParams.rightMargin = dp(12);
-                row.addView(icon, iconParams);
-
-                TextView label = new TextView(this);
-                label.setText(appLabel);
-                label.setTextColor(TEXT);
-                label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-                label.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-                label.setSingleLine(true);
-                label.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                row.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-                TextView dismiss = new TextView(this);
-                dismiss.setText("×");
-                dismiss.setTextColor(DIM);
-                dismiss.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
-                dismiss.setGravity(Gravity.CENTER);
-                dismiss.setBackground(glassBackground());
-                dismiss.setContentDescription("Remove " + appLabel + " from NOVA Recents");
-                Motion.applyPress(dismiss);
-                row.addView(dismiss, new LinearLayout.LayoutParams(dp(44), dp(44)));
-                dismiss.setOnClickListener(v -> {
-                    Motion.exit(row, dp(6), 0.97f, 150L, () -> {
-                        RecentApps.remove(this, packageName);
-                        refreshRecentList();
-                    });
-                });
-                row.setOnClickListener(v -> launchRecent(packageName, String.valueOf(appLabel)));
-                Motion.applyPress(row);
-
-                LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                rowParams.bottomMargin = dp(10);
-                recentList.addView(row, rowParams);
-                Motion.enter(row, dp(8), 0.985f, count * 28L, 220L);
+                View card = recentCard(packageName, appLabel, pm.getApplicationIcon(info));
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                        Math.min(dp(270), Math.max(dp(210),
+                                getResources().getDisplayMetrics().widthPixels - dp(64))),
+                        ViewGroup.LayoutParams.MATCH_PARENT);
+                params.rightMargin = dp(10);
+                params.topMargin = dp(6);
+                params.bottomMargin = dp(6);
+                recentList.addView(card, params);
                 count++;
             } catch (PackageManager.NameNotFoundException ignored) {
                 RecentApps.remove(this, packageName);
             }
         }
         if (count == 0) {
-            TextView empty = new TextView(this);
-            empty.setText("No recent apps yet. Open an app from NOVA and it will appear here.");
-            empty.setTextColor(DIM);
-            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-            empty.setPadding(dp(4), dp(16), dp(4), dp(16));
-            recentList.addView(empty);
+            LinearLayout empty = new LinearLayout(this);
+            empty.setOrientation(LinearLayout.VERTICAL);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(30), dp(20), dp(30), dp(20));
+            ImageView icon = new ImageView(this);
+            icon.setImageResource(R.drawable.ic_launcher_grid);
+            icon.setAlpha(0.6f);
+            empty.addView(icon, new LinearLayout.LayoutParams(dp(56), dp(56)));
+            TextView label = new TextView(this);
+            label.setText("No recent apps");
+            label.setTextColor(DIM);
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            label.setPadding(0, dp(12), 0, 0);
+            empty.addView(label);
+            recentList.addView(empty, new LinearLayout.LayoutParams(
+                    Math.max(dp(240), getResources().getDisplayMetrics().widthPixels - dp(48)),
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
         }
     }
 
+    /** A full-height glass card, like a real recents entry: icon, name, close and swipe-up. */
+    private View recentCard(String packageName, CharSequence appLabel, android.graphics.drawable.Drawable icon) {
+        FrameLayout card = new FrameLayout(this);
+        card.setBackground(NovaTheme.glass(this, 24));
+        card.setElevation(dp(6));
+        card.setContentDescription("Open " + appLabel);
+
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setGravity(Gravity.CENTER);
+        column.setPadding(dp(16), dp(20), dp(16), dp(20));
+        ImageView image = new ImageView(this);
+        image.setImageDrawable(icon);
+        column.addView(image, new LinearLayout.LayoutParams(dp(76), dp(76)));
+        TextView name = new TextView(this);
+        name.setText(appLabel);
+        name.setTextColor(TEXT);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        name.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        name.setGravity(Gravity.CENTER);
+        name.setSingleLine(true);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        name.setPadding(0, dp(14), 0, 0);
+        column.addView(name, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        card.addView(column, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        ImageView close = new ImageView(this);
+        close.setImageResource(R.drawable.ic_win_close);
+        close.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        close.setPadding(dp(9), dp(9), dp(9), dp(9));
+        close.setBackground(NovaTheme.pill(this, 16, 0x22FFFFFF, 0));
+        close.setContentDescription("Remove " + appLabel);
+        Motion.applyPress(close);
+        FrameLayout.LayoutParams closeParams = new FrameLayout.LayoutParams(
+                dp(36), dp(36), Gravity.TOP | Gravity.END);
+        closeParams.setMargins(dp(8), dp(8), dp(8), dp(8));
+        card.addView(close, closeParams);
+        close.setOnClickListener(v -> dismissRecentCard(card, packageName));
+
+        // Real-recents feel: tap opens, drag up dismisses, slight scale while held.
+        final float[] startY = {0f};
+        final boolean[] swiping = {false};
+        card.setOnTouchListener((view, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    startY[0] = event.getRawY();
+                    swiping[0] = false;
+                    view.animate().cancel();
+                    view.animate().scaleX(0.98f).scaleY(0.98f).setDuration(80L).start();
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    float drag = event.getRawY() - startY[0];
+                    if (drag < -dp(10)) swiping[0] = true;
+                    if (swiping[0]) {
+                        view.setTranslationY(Math.min(0f, drag));
+                        view.setAlpha(Math.max(0.2f,
+                                1f + drag / Math.max(1, view.getHeight())));
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_UP: {
+                    float drag = event.getRawY() - startY[0];
+                    if (swiping[0] && drag < -dp(70)) {
+                        dismissRecentCard(view, packageName);
+                    } else {
+                        view.animate().translationY(0f).alpha(1f)
+                                .scaleX(1f).scaleY(1f).setDuration(180L).start();
+                        if (!swiping[0] && Math.abs(drag) < dp(10)) {
+                            launchRecent(packageName, String.valueOf(appLabel));
+                        }
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_CANCEL:
+                    view.animate().translationY(0f).alpha(1f)
+                            .scaleX(1f).scaleY(1f).setDuration(180L).start();
+                    return true;
+                default:
+                    return true;
+            }
+        });
+        Motion.enter(card, dp(10), 0.96f, 0L, 220L);
+        return card;
+    }
+
+    private void dismissRecentCard(View card, String packageName) {
+        RecentApps.remove(this, packageName);
+        stopPackage(packageName);
+        final LinearLayout list = recentList;
+        card.animate().translationY(-Math.max(card.getHeight(), dp(220))).alpha(0f)
+                .setDuration(200L)
+                .withEndAction(() -> {
+                    if (list != null) {
+                        list.removeView(card);
+                        if (list.getChildCount() == 0) refreshRecentList();
+                    }
+                }).start();
+    }
+
+    /** Stop the app after it left Recents so it is not still running in the background. */
+    private void stopPackage(String packageName) {
+        if (packageName == null || packageName.isEmpty()
+                || getPackageName().equals(packageName)) return;
+        if (NovaShizuku.granted()) {
+            NovaShizuku.exec(this, "am force-stop " + packageName, (ok, output) -> { });
+            return;
+        }
+        try {
+            ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            if (am != null) am.killBackgroundProcesses(packageName);
+        } catch (RuntimeException ignored) { }
+    }
+
     private void clearRecentListAnimated() {
-        if (recentList == null) { RecentApps.clear(this); return; }
+        if (recentList == null) { clearRecentsHistory(); return; }
+        for (String packageName : RecentApps.get(this)) stopPackage(packageName);
         LinearLayout list = recentList;
         Motion.exit(list, dp(6), 0.99f, 150L, () -> {
             RecentApps.clear(this);
@@ -861,7 +924,6 @@ public class NavService extends AccessibilityService {
         final View oldOverlay = recentsOverlay;
         recentsOverlay = null;
         recentList = null;
-        recentSubtitle = null;
         if (wm != null && oldOverlay != null) {
             Motion.exit(oldOverlay, dp(10), 0.99f, 170L, () -> {
                 try { wm.removeView(oldOverlay); } catch (RuntimeException ignored) { }
