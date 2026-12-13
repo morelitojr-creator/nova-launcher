@@ -986,11 +986,11 @@ public class NavService extends AccessibilityService {
                     screenWidth - dp(12), splitTop + splitHeight));
             try {
                 options.getClass().getMethod("setLaunchWindowingMode", int.class)
-                        .invoke(options, 1);
+                        .invoke(options, 3);
             } catch (Exception ignored) { }
             android.os.Bundle launchOptions = options.toBundle();
             if (android.os.Build.VERSION.SDK_INT == android.os.Build.VERSION_CODES.R) {
-                launchOptions.putInt("android.activity.windowingMode", 1);
+                launchOptions.putInt("android.activity.windowingMode", 3);
             }
             Toast.makeText(this, "Opened fullscreen — retrying in split screen",
                     Toast.LENGTH_LONG).show();

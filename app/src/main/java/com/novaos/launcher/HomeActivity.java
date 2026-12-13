@@ -1218,64 +1218,55 @@ public class HomeActivity extends Activity {
     }
 
     private void launchFloating(AppEntry e, float widthFraction, float heightFraction, String sizeName) {
-        Intent i = new Intent(Intent.ACTION_MAIN)
-                .addCategory(Intent.CATEGORY_LAUNCHER)
-                .setClassName(e.pkg, e.cls)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        int availableWidth = Math.max(dp(240), dm.widthPixels - dp(24));
+        int availableHeight = Math.max(dp(280), dm.heightPixels - dp(96));
+        int width = Math.min(availableWidth, Math.max(dp(220), Math.round(availableWidth * widthFraction)));
+        int height = Math.min(availableHeight, Math.max(dp(260), Math.round(availableHeight * heightFraction)));
+        int left = dp(12);
+        int top = Math.max(dp(24), dm.heightPixels - height - dp(88));
+        Rect bounds = new Rect(left, top, left + width, top + height);
+
+        // Vivo silently ignores freeform windowing for most apps. Split-primary (the same
+        // bundle key the split-pair feature uses) is honoured there, so try it first and
+        // fall back to a freeform request, then a normal launch.
+        if (tryLaunchWindowingMode(e, WINDOWING_MODE_SPLIT_PRIMARY, bounds)) {
+            Toast.makeText(this, "Opening " + sizeName + " floating (split) window.",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (tryLaunchWindowingMode(e, 5, bounds)) {
+            Toast.makeText(this, "Requesting " + sizeName + " freeform window.",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Toast.makeText(this, "Floating was rejected; opening normally", Toast.LENGTH_LONG).show();
+        launch(e);
+    }
+
+    private boolean tryLaunchWindowingMode(AppEntry e, int mode, Rect bounds) {
         try {
-            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-            int availableWidth = Math.max(dp(240), dm.widthPixels - dp(24));
-            int availableHeight = Math.max(dp(280), dm.heightPixels - dp(96));
-            int width = Math.min(availableWidth, Math.max(dp(220), Math.round(availableWidth * widthFraction)));
-            int height = Math.min(availableHeight, Math.max(dp(260), Math.round(availableHeight * heightFraction)));
-            int left = dp(12);
-            int top = Math.max(dp(24), dm.heightPixels - height - dp(88));
-            ActivityOptions options = ActivityOptions.makeBasic();
-            options.setLaunchBounds(new Rect(left, top, left + width, top + height));
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                // Public Android 11 API for freeform; Vivo's hidden-key handling is unreliable.
-                setWindowingModeReflective(options, 5);
-            }
-            android.os.Bundle launchOptions = options.toBundle();
-            if (Build.VERSION.SDK_INT == Build.VERSION_CODES.R) {
-                // Keep the hidden key too: some OEM builds still honour it.
-                launchOptions.putInt("android.activity.windowingMode", 5);
-            }
+            Intent i = new Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setClassName(e.pkg, e.cls)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
             getSharedPreferences("nova_launcher", MODE_PRIVATE).edit()
                     .putString("float_target_pkg", e.pkg)
                     .putString("float_target_cls", e.cls)
                     .putLong("float_target_time", System.currentTimeMillis())
                     .apply();
-            Toast.makeText(this, "Requesting " + sizeName + " freeform window.", Toast.LENGTH_SHORT).show();
+            ActivityOptions options = ActivityOptions.makeBasic();
+            options.setLaunchBounds(bounds);
+            setWindowingModeReflective(options, mode);
+            android.os.Bundle launchOptions = options.toBundle();
+            if (Build.VERSION.SDK_INT == Build.VERSION_CODES.R) {
+                launchOptions.putInt("android.activity.windowingMode", mode);
+            }
             startActivity(i, launchOptions);
             RecentApps.record(this, e.pkg);
-        } catch (ActivityNotFoundException ex) {
-            Toast.makeText(this, "This app could not be opened", Toast.LENGTH_LONG).show();
-        } catch (RuntimeException ex) {
-            // Vivo often rejects freeform outright; split-screen primary is the closest fallback.
-            try {
-                android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-                int splitHeight = Math.max(dp(260), Math.round(dm.heightPixels * heightFraction));
-                int splitTop = Math.max(dp(24), dm.heightPixels - splitHeight - dp(88));
-                ActivityOptions split = ActivityOptions.makeBasic();
-                split.setLaunchBounds(new Rect(dp(12), splitTop,
-                        dm.widthPixels - dp(12), splitTop + splitHeight));
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    setWindowingModeReflective(split, 1);
-                }
-                android.os.Bundle splitOptions = split.toBundle();
-                if (Build.VERSION.SDK_INT == Build.VERSION_CODES.R) {
-                    splitOptions.putInt("android.activity.windowingMode", 1);
-                }
-                Toast.makeText(this, "Freeform refused — opening in split screen.",
-                        Toast.LENGTH_LONG).show();
-                startActivity(i, splitOptions);
-                RecentApps.record(this, e.pkg);
-            } catch (RuntimeException fallbackEx) {
-                Toast.makeText(this, "Floating was rejected; opening normally",
-                        Toast.LENGTH_LONG).show();
-                launch(e);
-            }
+            return true;
+        } catch (RuntimeException ignored) {
+            return false;
         }
     }
 
