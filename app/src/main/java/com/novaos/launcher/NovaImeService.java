@@ -347,8 +347,18 @@ public final class NovaImeService extends InputMethodService {
         base.setColor(darkTheme ? 0xFF0B1019 : 0xFFEEF3FB);
         base.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
         panel.setBackground(new android.graphics.drawable.LayerDrawable(new Drawable[]{base, bg}));
-        frame.addView(panel, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+            // On its side the keyboard is a small centred slab, not a full-width wall.
+            int maxW = Math.min(dp(520),
+                    Math.round(getResources().getDisplayMetrics().widthPixels * 0.60f));
+            panelLp.width = maxW;
+            panelLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            panel.setPadding(dp(6), dp(4), dp(6), dp(6));
+        }
+        frame.addView(panel, panelLp);
 
         // Top strip: suggestions (left) + tool buttons (right).
         LinearLayout topBar = new LinearLayout(this);
@@ -429,7 +439,7 @@ public final class NovaImeService extends InputMethodService {
     private int kh(int portraitDp) {
         boolean landscape = getResources().getConfiguration().orientation
                 == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
-        return landscape ? Math.round(portraitDp * 0.72f) : portraitDp;
+        return landscape ? Math.round(portraitDp * 0.56f) : portraitDp;
     }
 
     private LinearLayout keyRow() {
