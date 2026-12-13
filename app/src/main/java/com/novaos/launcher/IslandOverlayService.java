@@ -64,6 +64,7 @@ public final class IslandOverlayService extends Service {
     private LinearLayout islandSeekRow;
     private SeekBar islandSeek;
     private LinearLayout islandCustomRow;
+    private android.widget.HorizontalScrollView islandCustomScroll;
     private LinearLayout islandMusicRow;
     private ImageView islandHeroArt, islandHeroIcon;
     private TextView islandHeroTitle, islandHeroLine;
@@ -458,7 +459,10 @@ public final class IslandOverlayService extends Service {
         islandCustomRow.setGravity(Gravity.CENTER);
         islandCustomRow.setPadding(0, dp(8), 0, 0);
         islandCustomRow.setVisibility(View.GONE);
-        island.addView(islandCustomRow);
+        islandCustomScroll = new android.widget.HorizontalScrollView(this);
+        islandCustomScroll.setHorizontalScrollBarEnabled(false);
+        islandCustomScroll.addView(islandCustomRow);
+        island.addView(islandCustomScroll);
 
         island.setOnClickListener(v -> {
             if (islandMerged) {
@@ -651,7 +655,7 @@ public final class IslandOverlayService extends Service {
         if (islandControls != null) islandControls.setVisibility(expanded ? View.VISIBLE : View.GONE);
         if (islandMusicRow != null) islandMusicRow.setVisibility(expanded && music ? View.VISIBLE : View.GONE);
         if (islandSeekRow != null) islandSeekRow.setVisibility(expanded && musicSeek ? View.VISIBLE : View.GONE);
-        if (islandCustomRow != null) islandCustomRow.setVisibility(expanded && showCustom ? View.VISIBLE : View.GONE);
+        if (islandCustomScroll != null) islandCustomScroll.setVisibility(expanded && showCustom ? View.VISIBLE : View.GONE);
     }
 
     /** Smoothly grows/shrinks the window to the destination height (every expanded row). */
@@ -663,7 +667,7 @@ public final class IslandOverlayService extends Service {
         int visControls = islandControls == null ? View.GONE : islandControls.getVisibility();
         int visMusic = islandMusicRow == null ? View.GONE : islandMusicRow.getVisibility();
         int visSeek = islandSeekRow == null ? View.GONE : islandSeekRow.getVisibility();
-        int visCustom = islandCustomRow == null ? View.GONE : islandCustomRow.getVisibility();
+        int visCustom = islandCustomScroll == null ? View.GONE : islandCustomScroll.getVisibility();
         applyExpandedRows(expand);
         int width = getResources().getDisplayMetrics().widthPixels;
         island.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
@@ -680,7 +684,7 @@ public final class IslandOverlayService extends Service {
             if (islandControls != null) islandControls.setVisibility(visControls);
             if (islandMusicRow != null) islandMusicRow.setVisibility(visMusic);
             if (islandSeekRow != null) islandSeekRow.setVisibility(visSeek);
-            if (islandCustomRow != null) islandCustomRow.setVisibility(visCustom);
+            if (islandCustomScroll != null) islandCustomScroll.setVisibility(visCustom);
         }
         islandHeightAnimator = ValueAnimator.ofInt(start, end);
         islandHeightAnimator.setDuration(expand ? 340L : 250L);
@@ -783,6 +787,8 @@ public final class IslandOverlayService extends Service {
             pill.setText(labels.get(i));
             pill.setTextColor(0xFFFFFFFF);
             pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            pill.setSingleLine(true);
+            pill.setEllipsize(TextUtils.TruncateAt.END);
             pill.setGravity(Gravity.CENTER);
             pill.setPadding(dp(12), dp(6), dp(12), dp(6));
             pill.setBackground(NovaTheme.pill(this, 14, 0x24FFFFFF, 0x1FFFFFFF));

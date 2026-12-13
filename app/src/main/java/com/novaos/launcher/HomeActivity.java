@@ -140,6 +140,7 @@ public class HomeActivity extends Activity {
     private LinearLayout dynamicIslandSeekRow;
     private SeekBar dynamicIslandSeek;
     private LinearLayout dynamicIslandCustomRow;
+    private android.widget.HorizontalScrollView dynamicIslandCustomScroll;
     private LinearLayout dynamicIslandMusicRow;
     private ImageView dynamicIslandHeroArt, dynamicIslandHeroIcon;
     private TextView dynamicIslandHeroTitle, dynamicIslandHeroLine;
@@ -1535,7 +1536,10 @@ public class HomeActivity extends Activity {
         dynamicIslandCustomRow.setGravity(Gravity.CENTER);
         dynamicIslandCustomRow.setPadding(0, dp(8), 0, 0);
         dynamicIslandCustomRow.setVisibility(View.GONE);
-        dynamicIsland.addView(dynamicIslandCustomRow);
+        dynamicIslandCustomScroll = new android.widget.HorizontalScrollView(this);
+        dynamicIslandCustomScroll.setHorizontalScrollBarEnabled(false);
+        dynamicIslandCustomScroll.addView(dynamicIslandCustomRow);
+        dynamicIsland.addView(dynamicIslandCustomScroll);
 
         dynamicIsland.setOnClickListener(v -> {
             if (islandMerged) {
@@ -1723,7 +1727,7 @@ public class HomeActivity extends Activity {
         if (dynamicIslandControls != null) dynamicIslandControls.setVisibility(expanded ? View.VISIBLE : View.GONE);
         if (dynamicIslandMusicRow != null) dynamicIslandMusicRow.setVisibility(expanded && music ? View.VISIBLE : View.GONE);
         if (dynamicIslandSeekRow != null) dynamicIslandSeekRow.setVisibility(expanded && musicSeek ? View.VISIBLE : View.GONE);
-        if (dynamicIslandCustomRow != null) dynamicIslandCustomRow.setVisibility(expanded && showCustom ? View.VISIBLE : View.GONE);
+        if (dynamicIslandCustomScroll != null) dynamicIslandCustomScroll.setVisibility(expanded && showCustom ? View.VISIBLE : View.GONE);
     }
 
     /** Smoothly grows/shrinks the island to the destination height (every expanded row). */
@@ -1737,7 +1741,7 @@ public class HomeActivity extends Activity {
         int visControls = dynamicIslandControls == null ? View.GONE : dynamicIslandControls.getVisibility();
         int visMusic = dynamicIslandMusicRow == null ? View.GONE : dynamicIslandMusicRow.getVisibility();
         int visSeek = dynamicIslandSeekRow == null ? View.GONE : dynamicIslandSeekRow.getVisibility();
-        int visCustom = dynamicIslandCustomRow == null ? View.GONE : dynamicIslandCustomRow.getVisibility();
+        int visCustom = dynamicIslandCustomScroll == null ? View.GONE : dynamicIslandCustomScroll.getVisibility();
         applyExpandedRows(expand);
         int width = getResources().getDisplayMetrics().widthPixels;
         dynamicIsland.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
@@ -1754,7 +1758,7 @@ public class HomeActivity extends Activity {
             if (dynamicIslandControls != null) dynamicIslandControls.setVisibility(visControls);
             if (dynamicIslandMusicRow != null) dynamicIslandMusicRow.setVisibility(visMusic);
             if (dynamicIslandSeekRow != null) dynamicIslandSeekRow.setVisibility(visSeek);
-            if (dynamicIslandCustomRow != null) dynamicIslandCustomRow.setVisibility(visCustom);
+            if (dynamicIslandCustomScroll != null) dynamicIslandCustomScroll.setVisibility(visCustom);
         }
         islandHeightAnimator = ValueAnimator.ofInt(start, end);
         islandHeightAnimator.setDuration(expand ? 340L : 250L);
@@ -1859,6 +1863,8 @@ public class HomeActivity extends Activity {
             pill.setText(labels.get(i));
             pill.setTextColor(TEXT);
             pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            pill.setSingleLine(true);
+            pill.setEllipsize(TextUtils.TruncateAt.END);
             pill.setGravity(Gravity.CENTER);
             pill.setPadding(dp(12), dp(6), dp(12), dp(6));
             pill.setBackground(NovaTheme.pill(this, 14, 0x24FFFFFF, 0x1FFFFFFF));
