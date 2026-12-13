@@ -148,12 +148,11 @@ final class NovaWorkspace extends FrameLayout {
         GradientDrawable d = new GradientDrawable();
         d.setColor(color);
         d.setCornerRadius(px(radius));
-        if (stroke != 0) d.setStroke(px(1), stroke);
         return d;
     }
 
     private android.graphics.drawable.Drawable glass(int radius) {
-        return NovaTheme.glassStrong(context, radius);
+        return NovaTheme.sheet(context, radius);
     }
 
     /** A square icon button with a gentle press fade. */
@@ -266,6 +265,7 @@ final class NovaWorkspace extends FrameLayout {
         }
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
         lp.leftMargin = px(12); lp.rightMargin = px(12); lp.bottomMargin = px(74);
+        FrostedGlass.capture(this);
         addView(picker, lp);
         picker.bringToFront();
         Motion.enter(picker, px(18), 0.985f, 0L, 240L);
@@ -351,6 +351,7 @@ final class NovaWorkspace extends FrameLayout {
         buildToolBody(id, body);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(width, height, Gravity.TOP | Gravity.LEFT);
         lp.leftMargin = x; lp.topMargin = y;
+        FrostedGlass.capture(this);
         desktop.addView(win, lp);
         titleView.setOnTouchListener((v, event) -> drag(record, event));
         titleIcon.setOnTouchListener((v, event) -> drag(record, event));
@@ -479,6 +480,7 @@ final class NovaWorkspace extends FrameLayout {
         windows.put(id, record);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(width, height, Gravity.TOP | Gravity.LEFT);
         lp.leftMargin = x; lp.topMargin = y;
+        FrostedGlass.capture(this);
         desktop.addView(win, lp);
         titleView.setOnTouchListener((v, event) -> drag(record, event));
         titleIcon.setOnTouchListener((v, event) -> drag(record, event));

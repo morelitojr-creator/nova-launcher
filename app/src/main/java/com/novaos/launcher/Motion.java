@@ -30,6 +30,7 @@ final class Motion {
         view.setScaleY(startScale);
         view.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
                 .setStartDelay(delayMs).setDuration(durationMs).setInterpolator(EASE_OUT).start();
+        FrostedGlass.sweep(view, delayMs);
     }
 
     static void exit(View view, float offsetY, float endScale, long durationMs, Runnable endAction) {
@@ -65,6 +66,7 @@ final class Motion {
                 .setDuration(durationMs)
                 .setInterpolator(new OvershootInterpolator(1.4f))
                 .start();
+        FrostedGlass.sweep(view, delayMs);
     }
 
     /** Soft scale feedback for ordinary clickable views. */
@@ -73,8 +75,8 @@ final class Motion {
         StateListAnimator states = new StateListAnimator();
         AnimatorSet pressed = new AnimatorSet();
         pressed.playTogether(
-                ObjectAnimator.ofFloat(view, View.SCALE_X, 0.975f),
-                ObjectAnimator.ofFloat(view, View.SCALE_Y, 0.975f),
+                ObjectAnimator.ofFloat(view, View.SCALE_X, 0.95f),
+                ObjectAnimator.ofFloat(view, View.SCALE_Y, 0.95f),
                 ObjectAnimator.ofFloat(view, View.TRANSLATION_Z, 0f, 2f));
         pressed.setDuration(90L);
         AnimatorSet released = new AnimatorSet();
@@ -82,8 +84,8 @@ final class Motion {
                 ObjectAnimator.ofFloat(view, View.SCALE_X, 1f),
                 ObjectAnimator.ofFloat(view, View.SCALE_Y, 1f),
                 ObjectAnimator.ofFloat(view, View.TRANSLATION_Z, 2f, 0f));
-        released.setDuration(170L);
-        released.setInterpolator(EASE_OUT);
+        released.setDuration(300L);
+        released.setInterpolator(new OvershootInterpolator(2.6f));
         states.addState(new int[]{android.R.attr.state_pressed}, pressed);
         states.addState(new int[]{}, released);
         view.setStateListAnimator(states);
@@ -93,7 +95,7 @@ final class Motion {
     static void pressDown(View view) {
         if (view == null || !ValueAnimator.areAnimatorsEnabled()) return;
         view.animate().cancel();
-        view.animate().scaleX(0.94f).scaleY(0.94f).alpha(0.72f)
+        view.animate().scaleX(0.9f).scaleY(0.9f).alpha(0.7f)
                 .setDuration(90L).setInterpolator(EASE_OUT).start();
     }
 
@@ -101,6 +103,6 @@ final class Motion {
         if (view == null || !ValueAnimator.areAnimatorsEnabled()) return;
         view.animate().cancel();
         view.animate().scaleX(1f).scaleY(1f).alpha(1f)
-                .setDuration(170L).setInterpolator(EASE_OUT).start();
+                .setDuration(300L).setInterpolator(new OvershootInterpolator(3f)).start();
     }
 }

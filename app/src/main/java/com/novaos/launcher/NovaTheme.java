@@ -43,58 +43,33 @@ final class NovaTheme {
                 context.getResources().getDisplayMetrics()));
     }
 
+    /** Frosted pane for always-visible chrome (blurred wallpaper behind). */
     static Drawable glass(Context context, float radiusDp) {
-        return pane(context, radiusDp, GLASS_TOP, GLASS_MID, GLASS_BOTTOM, 0x4D);
+        return pane(context, radiusDp, GLASS_TOP, GLASS_MID, GLASS_BOTTOM, false);
     }
 
     static Drawable glassStrong(Context context, float radiusDp) {
-        return pane(context, radiusDp, GLASS_TOP_STRONG, GLASS_MID_STRONG, GLASS_BOTTOM_STRONG, 0x5A);
+        return pane(context, radiusDp, GLASS_TOP_STRONG, GLASS_MID_STRONG, GLASS_BOTTOM_STRONG, false);
+    }
+
+    /** Frosted pane for windows and sheets: blurs the NOVA screen captured just before opening. */
+    static Drawable sheet(Context context, float radiusDp) {
+        return pane(context, radiusDp, GLASS_TOP_STRONG, GLASS_MID_STRONG, GLASS_BOTTOM_STRONG, true);
     }
 
     /** Stronger pane for sheets that carry dense text over the bright home screen. */
     static Drawable panel(Context context, float radiusDp) {
-        return pane(context, radiusDp, PANEL_TOP, PANEL_MID, PANEL_BOTTOM, 0x3D);
+        return pane(context, radiusDp, PANEL_TOP, PANEL_MID, PANEL_BOTTOM, true);
     }
 
-    private static Drawable pane(Context context, float radiusDp, int top, int mid, int bottom,
-                                 int spotAlpha) {
-        int radius = dp(context, radiusDp);
-
-        GradientDrawable base = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM, new int[]{top, mid, bottom});
-        base.setCornerRadius(radius);
-        base.setStroke(dp(context, 1), RIM);
-
-        // Specular spot hugging the top-left corner, like light catching curved glass.
-        GradientDrawable spot = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{spotAlpha, 0x14FFFFFF, 0x00FFFFFF});
-        spot.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-        spot.setGradientRadius(Math.max(dp(context, 40), radius * 3));
-        spot.setGradientCenter(0.18f, -0.12f);
-        spot.setCornerRadius(radius);
-
-        LayerDrawable layers = new LayerDrawable(new Drawable[]{base, spot});
-
-        // Inner bevel: a hairline inset by 1dp reads as a polished glass edge.
-        GradientDrawable bevel = new GradientDrawable();
-        bevel.setColor(0x00000000);
-        bevel.setCornerRadius(Math.max(0, radius - dp(context, 1)));
-        bevel.setStroke(dp(context, 1), RIM_INNER);
-        layers.addLayer(bevel);
-        layers.setLayerInset(layers.getNumberOfLayers() - 1,
-                dp(context, 1), dp(context, 1), dp(context, 1), dp(context, 1));
-
-        // Bounce light refracted through the bottom edge.
-        GradientDrawable bounce = new GradientDrawable(
-                GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0x0FFFFFFF, 0x00FFFFFF});
-        bounce.setCornerRadius(radius);
-        layers.addLayer(bounce);
-        layers.setLayerInset(layers.getNumberOfLayers() - 1,
-                dp(context, 1), dp(context, 1), dp(context, 1), dp(context, 1));
-
-        layers.setPadding(0, 0, 0, 0);
-        return layers;
+    /**
+     * No outline and no bevel: the pane is separated by blur, tint, light and shadow. Only panes
+     * created inside the NOVA activity can show a backdrop; overlay services sit over other apps
+     * that cannot be captured, so they stay tint-only.
+     */
+    private static Drawable pane(Context context, float radiusDp, int top, int mid, int bottom, boolean live) {
+        boolean backdrop = context instanceof android.app.Activity;
+        return new FrostedGlass.Pane(context, radiusDp, top, mid, bottom, live, backdrop);
     }
 
     /** Small chip/cell surface: tint + rim + a touch of gloss, for tiles and icon wells. */
@@ -103,7 +78,6 @@ final class NovaTheme {
         GradientDrawable base = new GradientDrawable();
         base.setColor(color);
         base.setCornerRadius(radius);
-        base.setStroke(dp(context, 1), strokeColor);
 
         GradientDrawable spot = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x2EFFFFFF, 0x00FFFFFF});
@@ -123,7 +97,6 @@ final class NovaTheme {
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{0x337AA2FF, 0x22B98CFF, 0x0D000000});
         drawable.setCornerRadius(dp(context, radiusDp));
-        drawable.setStroke(dp(context, 1), 0x557AA2FF);
         return drawable;
     }
 

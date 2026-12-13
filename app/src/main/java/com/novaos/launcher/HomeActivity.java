@@ -123,6 +123,7 @@ public class HomeActivity extends Activity {
     private String islandKind = "battery";
     private String islandPackage;
     private GlowWallpaperView glowWallpaper;
+    private FrameLayout contentFrame;   // whole NOVA screen, captured for frosted glass
     private LinearLayout dynamicIsland;
     private ImageView dynamicIslandIcon;
     private TextView dynamicIslandTitle, dynamicIslandDetail;
@@ -271,6 +272,7 @@ public class HomeActivity extends Activity {
         listView.setOnItemLongClickListener((p, v, pos, id) -> { showAppActions(shown.get(pos)); return true; });
 
         FrameLayout frame = new FrameLayout(this);
+        contentFrame = frame;
         glowWallpaper = new GlowWallpaperView(this);
         frame.addView(glowWallpaper, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         frame.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -283,6 +285,7 @@ public class HomeActivity extends Activity {
         Motion.enter(dynamicIsland, dp(-6), 0.97f, 20L, 320L);
         Motion.enter(clockBox, dp(18), 0.985f, 75L, 340L);
         Motion.enter(dock, dp(12), 0.985f, 150L, 320L);
+        for (int i = 0; i < dock.getChildCount(); i++) Motion.pop(dock.getChildAt(i), 0.45f, 230L + i * 60L, 420L);
         if (!bootAnimationShown) {
             bootAnimationShown = true;
             showBootAnimation(frame);
@@ -695,7 +698,6 @@ public class HomeActivity extends Activity {
         GradientDrawable closeBg = new GradientDrawable();
         closeBg.setColor(0xCC141821);
         closeBg.setCornerRadius(dp(24));
-        closeBg.setStroke(dp(1), 0x66FFFFFF);
         close.setBackground(closeBg);
         FrameLayout.LayoutParams closeLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44), Gravity.TOP | Gravity.START);
         closeLp.setMargins(dp(14), dp(14), dp(14), dp(14));
@@ -882,7 +884,6 @@ public class HomeActivity extends Activity {
         GradientDrawable background = new GradientDrawable();
         background.setColor(0xFF171E2B);
         background.setCornerRadius(dp(16));
-        background.setStroke(dp(1), 0x667AA2FF);
         button.setBackground(background);
         Motion.applyPress(button);
         button.setOnClickListener(v -> action.run());
@@ -1021,7 +1022,7 @@ public class HomeActivity extends Activity {
     }
 
     private android.graphics.drawable.Drawable makeCardBackground() {
-        return NovaTheme.glass(this, 22);
+        return NovaTheme.sheet(this, 22);
     }
 
     private void openAppDrawer() {
@@ -1030,9 +1031,10 @@ public class HomeActivity extends Activity {
         if (appDrawer != null) {
             drawerRecentTab = false;
             styleDrawerTabs();
+            if (appDrawer.getVisibility() != View.VISIBLE) FrostedGlass.capture(contentFrame);
             appDrawer.setVisibility(View.VISIBLE);
             appDrawer.setClickable(true);
-            Motion.enter(appDrawer, dp(12), 0.985f, 0L, 230L);
+            Motion.enter(appDrawer, dp(28), 0.94f, 0L, 340L);
             appDrawer.bringToFront();
             applyFilter();
         }
@@ -2148,6 +2150,7 @@ public class HomeActivity extends Activity {
 
     private void openPanel() {
         refreshTiles();
+        if (panel.getVisibility() != View.VISIBLE) FrostedGlass.capture(contentFrame);
         panel.setVisibility(View.VISIBLE);
         Motion.enter(panel, -dp(18), 0.99f, 0L, 220L);
         View card = panel.getChildAt(0);

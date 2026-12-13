@@ -90,6 +90,29 @@ final class GlowWallpaperView extends View {
         drawGlow(canvas, width * (0.45f + 0.10f * (1f - phase)), height * 1.02f, blueGlow);
     }
 
+    /** Small still frame of the same glow, used as the frosted-glass backdrop. */
+    static android.graphics.Bitmap snapshot(int width, int height) {
+        android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmap);
+        canvas.drawColor(0xFF080B12);
+        float radius = Math.max(width, height) * 0.58f;
+        Shader blue = new RadialGradient(0f, 0f, radius,
+                new int[]{0x3D739FFF, 0x16739FFF, 0x00080B12}, null, Shader.TileMode.CLAMP);
+        Shader violet = new RadialGradient(0f, 0f, radius,
+                new int[]{0x337E72D6, 0x127E72D6, 0x00080B12}, null, Shader.TileMode.CLAMP);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        float[][] spots = {{0.23f, 0.24f}, {0.78f, 0.62f}, {0.50f, 1.02f}};
+        Shader[] shaders = {blue, violet, blue};
+        for (int i = 0; i < 3; i++) {
+            int save = canvas.save();
+            canvas.translate(width * spots[i][0], height * spots[i][1]);
+            p.setShader(shaders[i]);
+            canvas.drawCircle(0f, 0f, radius, p);
+            canvas.restoreToCount(save);
+        }
+        return bitmap;
+    }
+
     private void drawGlow(Canvas canvas, float x, float y, Shader shader) {
         if (shader == null || glowRadius <= 0f) return;
         int save = canvas.save();

@@ -388,7 +388,6 @@ public class NavService extends AccessibilityService {
         GradientDrawable handleBg = new GradientDrawable();
         handleBg.setColor(0xDDEAF2FF);
         handleBg.setCornerRadius(dp(4));
-        handleBg.setStroke(dp(1), 0x667AA2FF);
         handle.setBackground(handleBg);
         handle.setElevation(dp(8));
         handle.setContentDescription("NOVA gesture navigation handle");
