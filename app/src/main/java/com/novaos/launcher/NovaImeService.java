@@ -322,7 +322,10 @@ public final class NovaImeService extends InputMethodService {
 
     @Override
     public View onCreateInputView() {
-        if (rootView != null && builtDark == systemDark()) return rootView;
+        // The framework attaches the returned view to its own input frame. Returning a
+        // cached instance that is already attached throws "The specified child already
+        // has a parent" inside setInputView() and the keyboard never appears, so every
+        // request gets a freshly built tree.
         applyThemeColors();
         builtDark = darkTheme;
         rootView = buildRoot();
@@ -1651,11 +1654,9 @@ public final class NovaImeService extends InputMethodService {
         stopListening(true);
         handler.removeCallbacks(spaceLongPress);
         hidePreview();
-        if (rootView != null && builtDark != systemDark()) {
-            rootView = null;
+        if (rootView == null || builtDark != systemDark()) {
             setInputView(onCreateInputView());
         }
-        if (rootView == null) onCreateInputView();
         refreshKeyLabels();
         showPanel(PANEL_KEYS);
         updateEnterLabel(info);
