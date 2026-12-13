@@ -1771,6 +1771,29 @@ public class HomeActivity extends Activity {
         if (dynamicIslandCustomWrap != null) dynamicIslandCustomWrap.setVisibility(expanded && showCustom ? View.VISIBLE : View.GONE);
     }
 
+    /** True when a re-render would show or hide an expanded row (seek bar, music, custom). */
+    private boolean expandedRowsWouldChange() {
+        DynamicIslandService.Snapshot state = DynamicIslandService.snapshot();
+        String kind = resolveIslandKind(state);
+        boolean music = "music".equals(kind);
+        boolean seek = music && state.seekFraction >= 0;
+        boolean custom = music && state.customActionLabels != null
+                && !state.customActionLabels.isEmpty();
+        return (dynamicIslandMusicRow != null && (dynamicIslandMusicRow.getVisibility() == View.VISIBLE) != music)
+                || (dynamicIslandSeekRow != null && (dynamicIslandSeekRow.getVisibility() == View.VISIBLE) != seek)
+                || (dynamicIslandCustomWrap != null && (dynamicIslandCustomWrap.getVisibility() == View.VISIBLE) != custom);
+    }
+
+    /** Fades a row in after it was newly made visible. */
+    private void fadeInRow(View row, int before) {
+        if (row == null || before == View.VISIBLE || row.getVisibility() != View.VISIBLE) return;
+        row.animate().cancel();
+        row.setAlpha(0f);
+        row.setTranslationY(-dp(6));
+        row.animate().alpha(1f).translationY(0f).setStartDelay(90L).setDuration(260L)
+                .setInterpolator(new DecelerateInterpolator(1.6f)).start();
+    }
+
     /** Smoothly grows/shrinks the island to the destination height (every expanded row). */
     private void animateIslandHeight(boolean expand) {
         if (dynamicIsland == null) return;
@@ -1784,6 +1807,11 @@ public class HomeActivity extends Activity {
         int visSeek = dynamicIslandSeekRow == null ? View.GONE : dynamicIslandSeekRow.getVisibility();
         int visCustom = dynamicIslandCustomWrap == null ? View.GONE : dynamicIslandCustomWrap.getVisibility();
         applyExpandedRows(expand);
+        if (expand) {
+            fadeInRow(dynamicIslandMusicRow, visMusic);
+            fadeInRow(dynamicIslandSeekRow, visSeek);
+            fadeInRow(dynamicIslandCustomWrap, visCustom);
+        }
         int width = getResources().getDisplayMetrics().widthPixels;
         dynamicIsland.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
@@ -2017,7 +2045,12 @@ public class HomeActivity extends Activity {
                 dynamicIslandReplyRow.setVisibility(View.GONE);
             }
             boolean musicSeek = music && state.seekFraction >= 0;
-            applyExpandedRows(islandExpanded);
+            if (islandExpanded && dynamicIsland != null && dynamicIsland.getHeight() > 0
+                    && expandedRowsWouldChange()) {
+                animateIslandHeight(true);
+            } else {
+                applyExpandedRows(islandExpanded);
+            }
             if (dynamicIslandSeek != null && musicSeek && !islandSeeking) {
                 dynamicIslandSeek.setProgress(Math.round(state.seekFraction * 1000));
             }

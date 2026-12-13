@@ -697,6 +697,29 @@ public final class IslandOverlayService extends Service {
         if (islandCustomWrap != null) islandCustomWrap.setVisibility(expanded && showCustom ? View.VISIBLE : View.GONE);
     }
 
+    /** True when a re-render would show or hide an expanded row (seek bar, music, custom). */
+    private boolean expandedRowsWouldChange() {
+        DynamicIslandService.Snapshot state = DynamicIslandService.snapshot();
+        String kind = resolveIslandKind(state);
+        boolean music = "music".equals(kind);
+        boolean seek = music && state.seekFraction >= 0;
+        boolean custom = music && state.customActionLabels != null
+                && !state.customActionLabels.isEmpty();
+        return (islandMusicRow != null && (islandMusicRow.getVisibility() == View.VISIBLE) != music)
+                || (islandSeekRow != null && (islandSeekRow.getVisibility() == View.VISIBLE) != seek)
+                || (islandCustomWrap != null && (islandCustomWrap.getVisibility() == View.VISIBLE) != custom);
+    }
+
+    /** Fades a row in after it was newly made visible. */
+    private void fadeInRow(View row, int before) {
+        if (row == null || before == View.VISIBLE || row.getVisibility() != View.VISIBLE) return;
+        row.animate().cancel();
+        row.setAlpha(0f);
+        row.setTranslationY(-dp(6));
+        row.animate().alpha(1f).translationY(0f).setStartDelay(90L).setDuration(260L)
+                .setInterpolator(new DecelerateInterpolator(1.6f)).start();
+    }
+
     /** Smoothly grows/shrinks the window to the destination height (every expanded row). */
     private void animateIslandHeight(boolean expand) {
         if (island == null || islandLp == null || wm == null) return;
@@ -708,6 +731,11 @@ public final class IslandOverlayService extends Service {
         int visSeek = islandSeekRow == null ? View.GONE : islandSeekRow.getVisibility();
         int visCustom = islandCustomWrap == null ? View.GONE : islandCustomWrap.getVisibility();
         applyExpandedRows(expand);
+        if (expand) {
+            fadeInRow(islandMusicRow, visMusic);
+            fadeInRow(islandSeekRow, visSeek);
+            fadeInRow(islandCustomWrap, visCustom);
+        }
         int width = getResources().getDisplayMetrics().widthPixels;
         island.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
@@ -942,7 +970,12 @@ public final class IslandOverlayService extends Service {
                 setIslandFocusable(false);
             }
             boolean musicSeek = music && state.seekFraction >= 0;
-            applyExpandedRows(islandExpanded);
+            if (islandExpanded && island != null && island.getHeight() > 0
+                    && expandedRowsWouldChange()) {
+                animateIslandHeight(true);
+            } else {
+                applyExpandedRows(islandExpanded);
+            }
             if (islandSeek != null && musicSeek && !islandSeeking) {
                 islandSeek.setProgress(Math.round(state.seekFraction * 1000));
             }
