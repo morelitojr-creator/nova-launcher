@@ -2405,6 +2405,18 @@ public class HomeActivity extends Activity {
                             Toast.LENGTH_SHORT).show();
                     rebuildSettings();
                 });
+        String side = getSharedPreferences("nova-navigation", MODE_PRIVATE)
+                .getString("nav_side", "right");
+        addSettingsOption(content, "Landscape navigation side",
+                "Currently " + side + " - tap to switch the side rail",
+                false, () -> {
+                    String next = "right".equals(side) ? "left" : "right";
+                    getSharedPreferences("nova-navigation", MODE_PRIVATE).edit()
+                            .putString("nav_side", next).apply();
+                    Toast.makeText(this, "Navigation rail on the " + next + " side",
+                            Toast.LENGTH_SHORT).show();
+                    rebuildSettings();
+                });
         addSettingsOption(content, "Set up NOVA navigation", isNavEnabled()
                         ? "NOVA’s navigation service is enabled. Change its Android accessibility permission."
                         : "Enable NOVA’s accessibility service so its Back, Home, Recents, and gesture controls can work.",

@@ -332,14 +332,28 @@ public class NavService extends AccessibilityService {
         int buttonCount = three ? 3 : 4;
         int totalW = padX * 2 + buttonW * buttonCount;
         int totalH = padY * 2 + buttonH;
+        // Landscape uses a vertical rail on one side instead of a bottom bar.
+        boolean rail = screenWidth > screenHeight;
+        boolean railLeft = "left".equals(navigationPrefs == null ? "right"
+                : navigationPrefs.getString("nav_side", "right"));
+        int gap = dp(4);
+        if (rail) {
+            totalW = padX * 2 + buttonW;
+            totalH = padY * 2 + buttonH * buttonCount + gap * (buttonCount - 1);
+        }
 
         View backing = new View(this);
         backing.setBackground(glassBackground());
         backing.setElevation(dp(14));
         WindowManager.LayoutParams bgParams = overlayParams(totalW, totalH);
         bgParams.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-        bgParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        bgParams.y = bottomMargin;
+        if (rail) {
+            bgParams.gravity = Gravity.CENTER_VERTICAL
+                    | (railLeft ? Gravity.START : Gravity.END);
+        } else {
+            bgParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            bgParams.y = bottomMargin;
+        }
         try {
             wm.addView(backing, bgParams);
             barBackground = backing;
@@ -350,18 +364,34 @@ public class NavService extends AccessibilityService {
 
         int startX = Math.max(padX, (screenWidth - totalW) / 2 + padX);
         int buttonY = bottomMargin + padY;
+        int[] xs = new int[buttonCount];
+        int[] ys = new int[buttonCount];
+        if (rail) {
+            int railX = railLeft ? padX : screenWidth - buttonW - padX;
+            int step = buttonH + gap;
+            int top = (screenHeight - (step * buttonCount - gap)) / 2;
+            for (int i = 0; i < buttonCount; i++) {
+                xs[i] = railX;
+                ys[i] = screenHeight - (top + i * step) - buttonH;
+            }
+        } else {
+            for (int i = 0; i < buttonCount; i++) {
+                xs[i] = startX + buttonW * i;
+                ys[i] = buttonY;
+            }
+        }
         boolean ok = true;
-        ok &= addDockedButton(startX + buttonW * 0, buttonY, buttonW, buttonH,
+        ok &= addDockedButton(xs[0], ys[0], buttonW, buttonH,
                 R.drawable.ic_nav_back, "Back (hold to lock screen)",
                 () -> performGlobalAction(GLOBAL_ACTION_BACK), this::lockScreen);
-        ok &= addDockedButton(startX + buttonW * 1, buttonY, buttonW, buttonH,
+        ok &= addDockedButton(xs[1], ys[1], buttonW, buttonH,
                 R.drawable.ic_nav_home, "Home (hold for screenshot)",
                 () -> performGlobalAction(GLOBAL_ACTION_HOME), this::takeScreenshot);
-        ok &= addDockedButton(startX + buttonW * 2, buttonY, buttonW, buttonH,
+        ok &= addDockedButton(xs[2], ys[2], buttonW, buttonH,
                 R.drawable.ic_nav_recents, "Recent apps (hold to clear history)",
                 this::toggleRecents, this::clearRecentsHistory);
         if (!three) {
-            ok &= addDockedButton(startX + buttonW * 3, buttonY, buttonW, buttonH,
+            ok &= addDockedButton(xs[3], ys[3], buttonW, buttonH,
                     R.drawable.ic_nav_controls, "Notifications and quick settings",
                     () -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS), null);
         }
