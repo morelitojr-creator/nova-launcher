@@ -313,7 +313,7 @@ public final class IslandOverlayService extends Service {
         }
         islandMusicRow.addView(eq, eqLp);
         LinearLayout.LayoutParams musicRowLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         musicRowLp.gravity = Gravity.CENTER_HORIZONTAL;
         island.addView(islandMusicRow, musicRowLp);
 
@@ -473,15 +473,17 @@ public final class IslandOverlayService extends Service {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         View fadeRight = makeCustomFade(true);
         islandCustomWrap.addView(fadeRight, new FrameLayout.LayoutParams(dp(28),
-                dp(48), Gravity.END | Gravity.CENTER_VERTICAL));
+                ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
         islandCustomFadeL = makeCustomFade(false);
         islandCustomWrap.addView(islandCustomFadeL, new FrameLayout.LayoutParams(dp(28),
-                dp(48), Gravity.START | Gravity.CENTER_VERTICAL));
+                ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
         islandCustomFadeL.setAlpha(0f);
         islandCustomScroll.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) ->
                 islandCustomFadeL.setAlpha(scrollX > 0 ? 1f : 0f));
         this.islandCustomWrap = islandCustomWrap;
-        island.addView(islandCustomWrap);
+        LinearLayout.LayoutParams customWrapLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        island.addView(islandCustomWrap, customWrapLp);
 
         island.setOnClickListener(v -> {
             if (islandMerged) {

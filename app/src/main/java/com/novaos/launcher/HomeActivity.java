@@ -1390,7 +1390,7 @@ public class HomeActivity extends Activity {
         }
         dynamicIslandMusicRow.addView(eq, eqLp);
         LinearLayout.LayoutParams musicRowLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         musicRowLp.gravity = Gravity.CENTER_HORIZONTAL;
         dynamicIsland.addView(dynamicIslandMusicRow, musicRowLp);
 
@@ -1550,15 +1550,17 @@ public class HomeActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         View fadeRight = makeCustomFade(true);
         dynamicIslandCustomWrap.addView(fadeRight, new FrameLayout.LayoutParams(dp(28),
-                dp(48), Gravity.END | Gravity.CENTER_VERTICAL));
+                ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
         dynamicIslandCustomFadeL = makeCustomFade(false);
         dynamicIslandCustomWrap.addView(dynamicIslandCustomFadeL, new FrameLayout.LayoutParams(dp(28),
-                dp(48), Gravity.START | Gravity.CENTER_VERTICAL));
+                ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
         dynamicIslandCustomFadeL.setAlpha(0f);
         dynamicIslandCustomScroll.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) ->
                 dynamicIslandCustomFadeL.setAlpha(scrollX > 0 ? 1f : 0f));
         this.dynamicIslandCustomWrap = dynamicIslandCustomWrap;
-        dynamicIsland.addView(dynamicIslandCustomWrap);
+        LinearLayout.LayoutParams customWrapLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        dynamicIsland.addView(dynamicIslandCustomWrap, customWrapLp);
 
         dynamicIsland.setOnClickListener(v -> {
             if (islandMerged) {
