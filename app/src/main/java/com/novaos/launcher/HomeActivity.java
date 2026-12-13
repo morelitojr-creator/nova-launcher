@@ -2238,6 +2238,41 @@ public class HomeActivity extends Activity {
                     openSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
                 });
 
+        content.addView(settingsSection("KEYBOARD"));
+        String currentIme = Settings.Secure.getString(getContentResolver(),
+                Settings.Secure.DEFAULT_INPUT_METHOD);
+        String enabledImes = Settings.Secure.getString(getContentResolver(),
+                Settings.Secure.ENABLED_INPUT_METHODS);
+        boolean novaDefault = currentIme != null && currentIme.contains(".NovaImeService");
+        boolean novaEnabled = enabledImes != null && enabledImes.contains(".NovaImeService");
+        addSettingsOption(content, "NOVA Keys keyboard",
+                novaDefault ? "On · NOVA Keys is your keyboard. Tap to change keyboard."
+                        : novaEnabled ? "Installed · tap to choose NOVA Keys as your keyboard."
+                        : "Off · tap to enable the NOVA Keys glass keyboard (English + Taglish).",
+                novaDefault, () -> {
+                    if (dialogRef[0] != null) dialogRef[0].dismiss();
+                    openSettings(Settings.ACTION_INPUT_METHOD_SETTINGS);
+                });
+        boolean micGranted = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        addSettingsOption(content, "Keyboard voice typing",
+                micGranted ? "Allowed · the microphone button in NOVA Keys works."
+                        : "Off · tap to allow the microphone for NOVA Keys voice typing.",
+                micGranted, () -> {
+                    if (dialogRef[0] != null) dialogRef[0].dismiss();
+                    if (micGranted) {
+                        try {
+                            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.fromParts("package", getPackageName(), null))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                        } catch (RuntimeException ignored) { }
+                    } else {
+                        requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 7707);
+                        Toast.makeText(this, "Allow microphone, then use the mic button in NOVA Keys",
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
+
         content.addView(settingsSection("APP DRAWER"));
         boolean showAppNames = getSharedPreferences("nova_launcher", MODE_PRIVATE).getBoolean("show_app_names", true);
         addSettingsOption(content, "Icons with app names", "Show the app label under every icon.",

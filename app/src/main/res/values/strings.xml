@@ -2,4 +2,6 @@
     <string name="app_name">NOVA Launcher</string>
     <string name="nav_service_label">NOVA Navigation</string>
     <string name="nav_service_desc">Shows NOVA navigation over other apps. Back, Home and Notifications use Android accessibility actions; Recents lists apps opened from NOVA. It does not read screen contents or typing, and has no internet access. Turn it off here at any time.</string>
+    <string name="ime_label">NOVA Keys</string>
+    <string name="ime_subtype">English · Taglish</string>
 </resources>

@@ -24,6 +24,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- Timer-done vibration from the Dynamic Island timer. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- NOVA Keys voice typing only; granted by the user in NOVA Settings, never used otherwise. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
@@ -81,6 +83,22 @@
             android:name=".IslandOverlayService"
             android:exported="false"
             android:label="NOVA Dynamic Island (over apps)" />
+
+        <!-- NOVA Keys: the docked glass keyboard. Suggestions come from a bundled
+             English+Taglish word list plus words learned on-device; password fields
+             are never learned from. Voice typing uses the system recognizer. -->
+        <service
+            android:name=".NovaImeService"
+            android:label="@string/ime_label"
+            android:permission="android.permission.BIND_INPUT_METHOD"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/method" />
+        </service>
 
         <!-- Auto-starts the over-apps island after reboot when its toggle is on. On Vivo this
              also needs NOVA allowed under Auto-start in i Manager, or Funtouch blocks it. -->
