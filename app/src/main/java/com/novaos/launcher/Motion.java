@@ -11,8 +11,16 @@ import android.view.animation.OvershootInterpolator;
 /** Small shared motion helpers. ViewPropertyAnimator follows Android's animator-duration scale. */
 final class Motion {
     private static final DecelerateInterpolator EASE_OUT = new DecelerateInterpolator(1.6f);
+    private static boolean powerSaver;
 
     private Motion() { }
+
+    /** NOVA battery-saver profile: shorter transitions and no decorative sweeps. */
+    static void setPowerSaver(boolean on) { powerSaver = on; }
+
+    private static long duration(long ms) { return powerSaver ? Math.max(80L, ms / 2) : ms; }
+
+    private static long delay(long ms) { return powerSaver ? Math.min(ms, 80L) : ms; }
 
     static void enter(View view, float offsetY, float startScale, long delayMs, long durationMs) {
         if (view == null) return;
@@ -29,8 +37,9 @@ final class Motion {
         view.setScaleX(startScale);
         view.setScaleY(startScale);
         view.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
-                .setStartDelay(delayMs).setDuration(durationMs).setInterpolator(EASE_OUT).start();
-        FrostedGlass.sweep(view, delayMs);
+                .setStartDelay(delay(delayMs)).setDuration(duration(durationMs))
+                .setInterpolator(EASE_OUT).start();
+        if (!powerSaver) FrostedGlass.sweep(view, delayMs);
     }
 
     static void exit(View view, float offsetY, float endScale, long durationMs, Runnable endAction) {
@@ -45,7 +54,8 @@ final class Motion {
             return;
         }
         view.animate().alpha(0f).translationY(offsetY).scaleX(endScale).scaleY(endScale)
-                .setDuration(durationMs).setInterpolator(EASE_OUT).withEndAction(endAction).start();
+                .setDuration(duration(durationMs)).setInterpolator(EASE_OUT)
+                .withEndAction(endAction).start();
     }
 
     /** Springy "pop up" entrance: small, transparent, then overshoots into place. */
@@ -62,11 +72,11 @@ final class Motion {
         view.setScaleX(startScale);
         view.setScaleY(startScale);
         view.animate().alpha(1f).scaleX(1f).scaleY(1f)
-                .setStartDelay(delayMs)
-                .setDuration(durationMs)
+                .setStartDelay(delay(delayMs))
+                .setDuration(duration(durationMs))
                 .setInterpolator(new OvershootInterpolator(1.4f))
                 .start();
-        FrostedGlass.sweep(view, delayMs);
+        if (!powerSaver) FrostedGlass.sweep(view, delayMs);
     }
 
     /** Soft scale feedback for ordinary clickable views. */

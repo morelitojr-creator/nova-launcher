@@ -16,6 +16,8 @@
          Dynamic Island notification access is separately granted by the user in Android settings. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH" />
+    <!-- Legacy Bluetooth on/off on Android 11; newer systems use the Shizuku path. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <!-- Dynamic Island over other apps: user-granted "Display over other apps", auto-start after
          reboot, and the battery-optimization exemption the user can allow from NOVA Settings. -->

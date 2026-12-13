@@ -179,23 +179,9 @@ public class HomeActivity extends Activity {
     private Runnable movieChromeHider;
 
     // control panel
-    private FrameLayout panel;
-    private TextView tFlash, tWifi, tBt, tData, tRotate, tAir, tSettings, tBattery, tClock;
-    private SeekBar brightness;
-    private SeekBar volume;
-    private TextView volumeNote;
-    private TextView brightnessNote;
-    private boolean updatingSlider;
+    private QuickControls quickControls;
     private float downY;
     private boolean trackSwipe;
-    private CameraManager cam;
-    private String torchId;
-    private boolean torchOn;
-    private final CameraManager.TorchCallback torchCb = new CameraManager.TorchCallback() {
-        @Override public void onTorchModeChanged(String id, boolean enabled) {
-            if (id.equals(torchId)) { torchOn = enabled; refreshTiles(); }
-        }
-    };
 
     private final BroadcastReceiver batteryReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { updateBattery(i); }
@@ -211,6 +197,7 @@ public class HomeActivity extends Activity {
     private IntentFilter islandFilter() {
         IntentFilter filter = new IntentFilter(DynamicIslandService.ACTION_UPDATED);
         filter.addAction(NavService.ACTION_NAV_STATE);
+        filter.addAction(QuickControls.ACTION_STATE);
         return filter;
     }
 
@@ -353,7 +340,13 @@ public class HomeActivity extends Activity {
         buildAppDrawer(frame, sp);
         novaWorkspace = new NovaWorkspace(this, this::dp);
         frame.addView(novaWorkspace, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        buildPanel(frame);
+        quickControls = new QuickControls(this, frame, new QuickControls.Actions() {
+            @Override public void openSettings(String action) { HomeActivity.this.openSettings(action); }
+            @Override public void requestWriteSettings() { HomeActivity.this.requestWriteSettings(); }
+            @Override public void openNovaSettings() { HomeActivity.this.openHomeSettings(); }
+            @Override public void powerStateChanged() { applyPowerState(); }
+        });
+        quickControls.build();
         setContentView(frame);
         // Keyboard state: while the IME is up the island collapses so its controls do not
         // compete with typing; it returns to its normal compact state when the IME closes.
@@ -383,7 +376,7 @@ public class HomeActivity extends Activity {
         applyKeepAwake();
         applyHomeIcons();
         scheduleImmersiveRetry();
-        findTorch();
+        Motion.setPowerSaver(QuickControls.batterySaver(this));
     }
 
     /** Short cold-start splash: sparkle pop, wordmark and a progress sweep, then fade into home. */
@@ -520,9 +513,7 @@ public class HomeActivity extends Activity {
         registerReceiver(packageReceiver, pf);
         registerReceiver(islandReceiver, islandFilter());
         receiversRegistered = true;
-        if (cam != null && torchId != null) {
-            try { cam.registerTorchCallback(torchCb, main); } catch (RuntimeException ignored) { }
-        }
+        if (quickControls != null) quickControls.start();
         loadApps();
     }
 
@@ -533,9 +524,9 @@ public class HomeActivity extends Activity {
         applyKeepAwake();
         applyHomeIcons();
         scheduleImmersiveRetry();
-        refreshTiles();   // e.g. coming back from a Settings screen
+        if (quickControls != null) quickControls.refresh();   // e.g. coming back from a Settings screen
         if (settingsOverlay != null) rebuildSettings();   // permissions may have changed
-        if (glowWallpaper != null) glowWallpaper.setActive(true);
+        applyPowerState();
         renderDynamicIsland();
         // Over-other-apps island: hide our copy here to avoid a duplicate, and
         // re-start the overlay if the system killed it while we were away.
@@ -570,9 +561,7 @@ public class HomeActivity extends Activity {
             unregisterReceiver(islandReceiver);
             receiversRegistered = false;
         }
-        if (cam != null && torchId != null) {
-            try { cam.unregisterTorchCallback(torchCb); } catch (RuntimeException ignored) { }
-        }
+        if (quickControls != null) quickControls.stop();
         super.onStop();
     }
 
@@ -613,7 +602,7 @@ public class HomeActivity extends Activity {
         if (movieDialog != null && movieDialog.isShowing()) { movieDialog.dismiss(); return; }
         if (appDrawer != null && appDrawer.getVisibility() == View.VISIBLE) { closeAppDrawer(); return; }
         if (novaWorkspace != null && novaWorkspace.getVisibility() == View.VISIBLE) { novaWorkspace.hideWorkspace(); return; }
-        if (panel.getVisibility() == View.VISIBLE) { closePanel(); return; }
+        if (quickControls != null && quickControls.isOpen()) { closePanel(); return; }
         if (search.length() > 0) search.setText("");
     }
 
@@ -1212,7 +1201,7 @@ public class HomeActivity extends Activity {
         showAppNames = getSharedPreferences("nova_launcher", MODE_PRIVATE)
                 .getBoolean("show_app_names", true);
         if (novaWorkspace != null) novaWorkspace.hideWorkspace();
-        if (panel != null) closePanel();
+        closePanel();
         if (appDrawer != null) {
             drawerRecentTab = false;
             styleDrawerTabs();
@@ -1840,6 +1829,7 @@ public class HomeActivity extends Activity {
     /** Tiny equalizer by the cover: bars breathe while playing, rest flat while paused. */
     private void syncEqualizer(boolean playing) {
         if (dynamicIslandEqBars == null) return;
+        if (playing && QuickControls.batterySaver(this)) playing = false;
         if (playing && !dynamicIslandEqRunning) {
             dynamicIslandEqRunning = true;
             if (dynamicIslandEqAnimator == null) {
@@ -1975,7 +1965,7 @@ public class HomeActivity extends Activity {
         if (!TextUtils.isEmpty(state.timerLabel)) options.add("timer");
         if (!TextUtils.isEmpty(state.musicTitle)) options.add("music");
         if (charging) options.add("charging");
-        if (!TextUtils.isEmpty(state.notificationTitle)) options.add("notification");
+        if (!QuickControls.dnd(this) && !TextUtils.isEmpty(state.notificationTitle)) options.add("notification");
         if (options.isEmpty()) options.add("battery");
         if (!(islandExpanded && options.contains(islandKind))) {
             islandKind = options.get(islandCycle % options.size());
@@ -2891,249 +2881,19 @@ public class HomeActivity extends Activity {
 
     // ---------------------------------------------------------- control panel
 
-    private void buildPanel(FrameLayout frame) {
-        panel = new FrameLayout(this);
-        panel.setBackgroundColor(0x99040911);
-        panel.setVisibility(View.GONE);
-        panel.setFitsSystemWindows(true);
-        panel.setOnClickListener(v -> closePanel());   // tap outside the card closes it
-
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(14), dp(12), dp(14), dp(8));
-        card.setClickable(true);                        // taps inside the card must not close the panel
-        card.setBackground(NovaTheme.panel(this, 28));
-        NovaTheme.elevate(card, this, 24);
-
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(4), dp(2), dp(2), dp(10));
-        LinearLayout headerText = new LinearLayout(this);
-        headerText.setOrientation(LinearLayout.VERTICAL);
-        TextView panelTitle = new TextView(this);
-        panelTitle.setText("Quick Controls");
-        panelTitle.setTextColor(TEXT);
-        panelTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
-        panelTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        TextView panelSubtitle = new TextView(this);
-        panelSubtitle.setText("Device shortcuts and brightness");
-        panelSubtitle.setTextColor(DIM);
-        panelSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-        headerText.addView(panelTitle);
-        headerText.addView(panelSubtitle);
-        header.addView(headerText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        ImageView closeButton = new ImageView(this);
-        closeButton.setImageResource(R.drawable.ic_win_close);
-        closeButton.setColorFilter(TEXT);
-        closeButton.setScaleType(ImageView.ScaleType.CENTER);
-        closeButton.setPadding(dp(9), dp(9), dp(9), dp(9));
-        closeButton.setContentDescription("Close Quick Controls");
-        closeButton.setBackground(NovaTheme.pill(this, 19, 0x1FFFFFFF, 0x1FFFFFFF));
-        Motion.applyPress(closeButton);
-        closeButton.setOnClickListener(v -> closePanel());
-        header.addView(closeButton, new LinearLayout.LayoutParams(dp(38), dp(38)));
-        card.addView(header);
-
-        tFlash = tile(R.drawable.ic_flashlight, this::toggleTorch);
-        tWifi = tile(R.drawable.ic_wifi, this::openInternetPanel);
-        tBt = tile(R.drawable.ic_bluetooth, () -> openSettings(Settings.ACTION_BLUETOOTH_SETTINGS));
-        tData = tile(R.drawable.ic_data, this::openInternetPanel);
-        tRotate = tile(R.drawable.ic_rotate, this::toggleRotation);
-        tAir = tile(R.drawable.ic_airplane, () -> openSettings(Settings.ACTION_AIRPLANE_MODE_SETTINGS));
-        tSettings = tile(R.drawable.ic_settings, this::openHomeSettings);
-        tBattery = tile(R.drawable.ic_battery,
-                () -> openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS));
-        tClock = tile(R.drawable.ic_timer, () -> openSettings(Settings.ACTION_DATE_SETTINGS));
-        card.addView(tileRow(tFlash, tWifi, tBt));
-        card.addView(tileRow(tData, tRotate, tAir));
-        card.addView(tileRow(tSettings, tBattery, tClock));
-
-        brightnessNote = new TextView(this);
-        brightnessNote.setTextColor(DIM);
-        brightnessNote.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        brightnessNote.setPadding(dp(6), dp(12), dp(6), 0);
-        card.addView(brightnessNote);
-
-        brightness = new SeekBar(this);
-        brightness.setMax(245);                         // 10..255, never fully black
-        brightness.setPadding(dp(14), dp(10), dp(14), dp(10));
-        brightness.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                if (!fromUser || updatingSlider) return;
-                if (!Settings.System.canWrite(HomeActivity.this)) { requestWriteSettings(); refreshBrightness(); return; }
-                try {
-                    Settings.System.putInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
-                    Settings.System.putInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, progress + 10);
-                } catch (RuntimeException ex) {
-                    Toast.makeText(HomeActivity.this, "Can't change brightness", Toast.LENGTH_SHORT).show();
-                }
-            }
-            @Override public void onStartTrackingTouch(SeekBar bar) { }
-            @Override public void onStopTrackingTouch(SeekBar bar) { }
-        });
-        card.addView(brightness, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        volumeNote = new TextView(this);
-        volumeNote.setTextColor(DIM);
-        volumeNote.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        volumeNote.setPadding(dp(6), dp(10), dp(6), 0);
-        card.addView(volumeNote);
-
-        volume = new SeekBar(this);
-        volume.setPadding(dp(14), dp(6), dp(14), dp(4));
-        volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                if (!fromUser) return;
-                AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-                try {
-                    if (am != null) am.setStreamVolume(AudioManager.STREAM_MUSIC, progress, 0);
-                    volumeNote.setText("Volume · " + Math.round(progress * 100f
-                            / Math.max(1, bar.getMax())) + "%");
-                } catch (RuntimeException ex) {
-                    Toast.makeText(HomeActivity.this, "Can't change volume",
-                            Toast.LENGTH_SHORT).show();
-                }
-            }
-            @Override public void onStartTrackingTouch(SeekBar bar) { }
-            @Override public void onStopTrackingTouch(SeekBar bar) { }
-        });
-        card.addView(volume, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-
-        // handle: tap it, or swipe up on it, to close
-        TextView handle = new TextView(this);
-        handle.setText("Swipe up or tap outside to close");
-        handle.setTextColor(DIM);
-        handle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-        handle.setGravity(Gravity.CENTER);
-        handle.setPadding(0, dp(10), 0, dp(12));
-        final float[] startY = new float[1];
-        handle.setOnTouchListener((v, ev) -> {
-            if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) { startY[0] = ev.getRawY(); return true; }
-            if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
-                float upward = startY[0] - ev.getRawY();
-                if (upward > dp(24) || Math.abs(upward) <= dp(24)) closePanel();
-                return true;
-            }
-            return true;
-        });
-        card.addView(handle);
-
-        FrameLayout.LayoutParams cardParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
-        cardParams.leftMargin = dp(12);
-        cardParams.rightMargin = dp(12);
-        cardParams.topMargin = cutoutTop() + dp(62);
-        panel.addView(card, cardParams);
-        frame.addView(panel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    private void openPanel() {
+        if (quickControls != null) quickControls.open();
     }
 
-    private TextView tile(int iconRes, Runnable onClick) {
-        TextView t = new TextView(this);
-        t.setTag(iconRes);
-        t.setCompoundDrawablePadding(dp(8));
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(4), dp(8), dp(4), dp(8));
-        t.setMinHeight(dp(62));
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setLineSpacing(dp(2), 1f);
-        Motion.applyPress(t);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        t.setOnClickListener(v -> onClick.run());
-        return t;
+    private void closePanel() {
+        if (quickControls != null) quickControls.close();
     }
 
-    private LinearLayout tileRow(TextView a, TextView b, TextView c) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        for (TextView t : new TextView[]{a, b, c}) {
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            lp.setMargins(dp(4), dp(4), dp(4), dp(4));
-            row.addView(t, lp);
-        }
-        return row;
-    }
-
-    private void styleTile(TextView t, String title, String sub, boolean active) {
-        // Two weights of type in one view keeps tiles compact without extra nested layouts.
-        String text = title + "\n" + sub;
-        SpannableString span = new SpannableString(text);
-        int split = title.length();
-        span.setSpan(new AbsoluteSizeSpan(Math.round(12f * getResources().getDisplayMetrics().scaledDensity)),
-                0, split, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-        span.setSpan(new StyleSpan(Typeface.BOLD), 0, split, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-        span.setSpan(new ForegroundColorSpan(active ? BG : TEXT), 0, split, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-        span.setSpan(new AbsoluteSizeSpan(Math.round(9.5f * getResources().getDisplayMetrics().scaledDensity)),
-                split + 1, text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-        span.setSpan(new ForegroundColorSpan(active ? 0xC0000812 : 0xFF9BA7BE),
-                split + 1, text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-        t.setText(span);
-        if (t.getTag() instanceof Integer) {
-            Drawable icon = getResources().getDrawable((Integer) t.getTag(), getTheme()).mutate();
-            icon.setTint(active ? BG : TEXT);
-            icon.setBounds(0, 0, dp(21), dp(21));
-            t.setCompoundDrawables(null, icon, null, null);
-        }
-        t.setBackground(active
-                ? NovaTheme.pill(this, 18, 0xC47AA2FF, 0x33D7F2FF)
-                : NovaTheme.pill(this, 18, 0x1AFFFFFF, 0x1FFFFFFF));
-    }
-
-    private void refreshTiles() {
-        if (panel == null) return;
-        styleTile(tFlash, "Flashlight", torchId == null ? "Unavailable" : (torchOn ? "On" : "Off"), torchOn);
-
-        boolean wifi = false;
-        try {
-            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-            wifi = wm != null && wm.isWifiEnabled();
-        } catch (RuntimeException ignored) { }
-        styleTile(tWifi, "Wi-Fi", wifi ? "On" : "Off", wifi);
-
-        boolean bt = false;
-        try {
-            BluetoothAdapter ad = BluetoothAdapter.getDefaultAdapter();
-            bt = ad != null && ad.isEnabled();
-        } catch (RuntimeException ignored) { }
-        styleTile(tBt, "Bluetooth", bt ? "On" : "Off", bt);
-
-        styleTile(tData, "Mobile data", "Settings", false);
-
-        boolean rot = Settings.System.getInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, 0) == 1;
-        styleTile(tRotate, "Auto-rotate", rot ? "On" : "Portrait", rot);
-
-        boolean air = Settings.Global.getInt(getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, 0) == 1;
-        styleTile(tAir, "Airplane mode", air ? "On" : "Off", air);
-        styleTile(tSettings, "NOVA settings", "Launcher", false);
-        styleTile(tBattery, "Battery saver", "Settings", false);
-        styleTile(tClock, "Date & time", "Settings", false);
-
-        refreshBrightness();
-        refreshVolume();
-    }
-
-    private void refreshVolume() {
-        if (volume == null) return;
-        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-        if (am == null) { if (volumeNote != null) volumeNote.setText("Volume · unavailable"); return; }
-        int max = Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
-        int cur = am.getStreamVolume(AudioManager.STREAM_MUSIC);
-        volume.setMax(max);
-        volume.setProgress(cur);
-        if (volumeNote != null) {
-            volumeNote.setText("Volume · " + Math.round(cur * 100f / max) + "%");
-        }
-    }
-
-    private void refreshBrightness() {
-        int cur = Settings.System.getInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 128);
-        updatingSlider = true;
-        brightness.setProgress(Math.max(0, Math.min(245, cur - 10)));
-        updatingSlider = false;
-        boolean can = Settings.System.canWrite(this);
-        brightnessNote.setText(can ? "Brightness" : "Brightness (move the slider to allow NOVA Launcher to change it)");
+    /** Applies the NOVA battery-saver profile to animations and the wallpaper glow. */
+    private void applyPowerState() {
+        boolean saver = QuickControls.batterySaver(this);
+        Motion.setPowerSaver(saver);
+        if (glowWallpaper != null) glowWallpaper.setActive(!saver);
     }
 
     /** Fade a hidden view in instead of popping it. Already-visible views are left alone. */
@@ -3144,34 +2904,10 @@ public class HomeActivity extends Activity {
         view.animate().alpha(1f).setDuration(160L).start();
     }
 
-    private void openPanel() {
-        refreshTiles();
-        if (panel.getVisibility() != View.VISIBLE) FrostedGlass.capture(contentFrame);
-        panel.setVisibility(View.VISIBLE);
-        Motion.enter(panel, -dp(18), 0.99f, 0L, 220L);
-        View card = panel.getChildAt(0);
-        if (card != null) {
-            Motion.pop(card, 0.84f, 25L, 320L);
-            for (int i = 1; i < ((ViewGroup) card).getChildCount() - 2; i++) {
-                Motion.pop(((ViewGroup) card).getChildAt(i), 0.92f, 70L + (i - 1) * 40L, 260L);
-            }
-        }
-    }
-
-    private void closePanel() {
-        if (panel == null || panel.getVisibility() != View.VISIBLE) return;
-        Motion.exit(panel, -dp(12), 0.99f, 160L, () -> {
-            panel.setVisibility(View.GONE);
-            panel.setAlpha(1f);
-            panel.setTranslationY(0f);
-            panel.setScaleX(1f); panel.setScaleY(1f);
-        });
-    }
-
     /** Swipe down on the header/search area, or on the list when it is already at the top, opens the panel. */
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
-        if (panel != null && panel.getVisibility() != View.VISIBLE) {
+        if (quickControls == null || !quickControls.isOpen()) {
             switch (ev.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN: {
                     int[] loc = new int[2];
@@ -3212,42 +2948,6 @@ public class HomeActivity extends Activity {
 
     // ---- panel actions ----
 
-    private void findTorch() {
-        cam = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
-        if (cam == null) return;
-        try {
-            for (String id : cam.getCameraIdList()) {
-                CameraCharacteristics cc = cam.getCameraCharacteristics(id);
-                Boolean flash = cc.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
-                Integer facing = cc.get(CameraCharacteristics.LENS_FACING);
-                if (Boolean.TRUE.equals(flash) && facing != null && facing == CameraCharacteristics.LENS_FACING_BACK) {
-                    torchId = id;
-                    break;
-                }
-            }
-        } catch (CameraAccessException | RuntimeException ignored) { }
-    }
-
-    private void toggleTorch() {
-        if (torchId == null) { Toast.makeText(this, "No flashlight found", Toast.LENGTH_SHORT).show(); return; }
-        try {
-            cam.setTorchMode(torchId, !torchOn);   // the torch callback updates the tile
-        } catch (CameraAccessException | RuntimeException ex) {
-            Toast.makeText(this, "Can't use the flashlight right now", Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    private void toggleRotation() {
-        if (!Settings.System.canWrite(this)) { requestWriteSettings(); return; }
-        boolean on = Settings.System.getInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, 0) == 1;
-        try {
-            Settings.System.putInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, on ? 0 : 1);
-        } catch (RuntimeException ex) {
-            Toast.makeText(this, "Can't change rotation", Toast.LENGTH_SHORT).show();
-        }
-        refreshTiles();
-    }
-
     private void requestWriteSettings() {
         Toast.makeText(this, "Allow NOVA Launcher to modify system settings, then come back", Toast.LENGTH_LONG).show();
         try {
@@ -3255,11 +2955,6 @@ public class HomeActivity extends Activity {
         } catch (ActivityNotFoundException ex) {
             openSettings(Settings.ACTION_SETTINGS);
         }
-    }
-
-    /** Android 10+: a small system panel where Wi-Fi and mobile data can be switched. Older: the Wi-Fi settings page. */
-    private void openInternetPanel() {
-        openSettings(Build.VERSION.SDK_INT >= 29 ? Settings.Panel.ACTION_INTERNET_CONNECTIVITY : Settings.ACTION_WIFI_SETTINGS);
     }
 
     private void openSettings(String action) {

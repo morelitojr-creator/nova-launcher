@@ -125,7 +125,8 @@ public final class IslandOverlayService extends Service {
                 try { wm.addView(islandHost, islandParams()); } catch (RuntimeException ignored) { }
             }
             render();
-            handler.postDelayed(this, 5000L);
+            handler.postDelayed(this, QuickControls.batterySaver(IslandOverlayService.this)
+                    ? 10000L : 5000L);
         }
     };
 
@@ -196,6 +197,7 @@ public final class IslandOverlayService extends Service {
     private IntentFilter islandFilter() {
         IntentFilter filter = new IntentFilter(DynamicIslandService.ACTION_UPDATED);
         filter.addAction(NavService.ACTION_NAV_STATE);
+        filter.addAction(QuickControls.ACTION_STATE);
         return filter;
     }
 
@@ -674,6 +676,7 @@ public final class IslandOverlayService extends Service {
     /** Tiny equalizer by the cover: bars breathe while playing, rest flat while paused. */
     private void syncEqualizer(boolean playing) {
         if (islandEqBars == null) return;
+        if (playing && QuickControls.batterySaver(this)) playing = false;
         if (playing && !islandEqRunning) {
             islandEqRunning = true;
             if (islandEqAnimator == null) {
@@ -823,7 +826,7 @@ public final class IslandOverlayService extends Service {
         if (!TextUtils.isEmpty(state.timerLabel)) options.add("timer");
         if (!TextUtils.isEmpty(state.musicTitle)) options.add("music");
         if (charging) options.add("charging");
-        if (!TextUtils.isEmpty(state.notificationTitle)) options.add("notification");
+        if (!QuickControls.dnd(this) && !TextUtils.isEmpty(state.notificationTitle)) options.add("notification");
         if (options.isEmpty()) options.add("battery");
         if (!(islandExpanded && options.contains(islandKind))) {
             islandKind = options.get(islandCycle % options.size());

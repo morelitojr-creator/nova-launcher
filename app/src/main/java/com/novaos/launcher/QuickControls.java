@@ -1,0 +1,1126 @@
+package com.novaos.launcher;
+
+import android.app.Activity;
+import android.bluetooth.BluetoothAdapter;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.hardware.camera2.CameraAccessException;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
+import android.media.AudioManager;
+import android.net.wifi.WifiManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.text.Spannable;
+import android.text.SpannableString;
+import android.text.TextUtils;
+import android.text.style.AbsoluteSizeSpan;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.TextClock;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * NOVA Quick Controls: the control center behind the home "Controls" dock button and the
+ * swipe-down gesture. Every tile is wired to a real handler, and unsupported hardware is
+ * labelled honestly instead of pretending to toggle.
+ *
+ * <p>Backed by: Android settings (brightness, rotation), AudioManager (volume), CameraManager
+ * (torch), NavService accessibility actions (screenshot, power) and Shizuku shell access for
+ * connectivity toggles the platform hides from ordinary apps. Without Shizuku those tiles
+ * are explicit shortcuts to the matching system panel, never fake ON/OFF switches.</p>
+ */
+final class QuickControls {
+
+    interface Actions {
+        void openSettings(String action);
+        void requestWriteSettings();
+        void openNovaSettings();
+        /** Let the activity react to the NOVA battery-saver profile changing. */
+        void powerStateChanged();
+    }
+
+    // ---- shared state (also read by the island and by DynamicIslandService) ----
+    static final String PREFS = "nova_launcher";
+    static final String KEY_ORDER = "qc_order";
+    static final String KEY_HIDDEN = "qc_hidden";
+    static final String KEY_EXPANDED = "qc_expanded";
+    static final String KEY_DND = "nova_dnd";
+    static final String KEY_POWER_SAVER = "nova_battery_saver";
+    static final String ACTION_STATE = "com.novaos.launcher.action.QC_STATE";
+
+    // ---- tile ids ----
+    static final String T_WIFI = "wifi";
+    static final String T_BLUETOOTH = "bluetooth";
+    static final String T_DATA = "data";
+    static final String T_AIRPLANE = "airplane";
+    static final String T_DARK = "dark";
+    static final String T_DND = "dnd";
+    static final String T_BATTERY = "battery";
+    static final String T_ROTATE = "rotate";
+    static final String T_FLASHLIGHT = "flashlight";
+    static final String T_SCREENSHOT = "screenshot";
+    static final String T_POWER = "power";
+    static final String T_SETTINGS = "settings";
+    static final String T_CLOCK = "clock";
+
+    private static final int COMPACT_TILES = 8;
+
+    private static final class Tile {
+        final String id;
+        final String title;
+        final int icon;
+
+        Tile(String id, String title, int icon) {
+            this.id = id;
+            this.title = title;
+            this.icon = icon;
+        }
+    }
+
+    private static final Tile[] TILES = {
+            new Tile(T_WIFI, "Wi-Fi", R.drawable.ic_wifi),
+            new Tile(T_BLUETOOTH, "Bluetooth", R.drawable.ic_bluetooth),
+            new Tile(T_DATA, "Mobile data", R.drawable.ic_data),
+            new Tile(T_AIRPLANE, "Airplane", R.drawable.ic_airplane),
+            new Tile(T_DARK, "Dark mode", R.drawable.ic_moon),
+            new Tile(T_DND, "Do not disturb", R.drawable.ic_bell),
+            new Tile(T_BATTERY, "Battery saver", R.drawable.ic_battery),
+            new Tile(T_ROTATE, "Auto-rotate", R.drawable.ic_rotate),
+            new Tile(T_FLASHLIGHT, "Flashlight", R.drawable.ic_flashlight),
+            new Tile(T_SCREENSHOT, "Screenshot", R.drawable.ic_capture),
+            new Tile(T_POWER, "Power menu", R.drawable.ic_power),
+            new Tile(T_SETTINGS, "NOVA settings", R.drawable.ic_settings),
+            new Tile(T_CLOCK, "Date & time", R.drawable.ic_timer),
+    };
+
+    private final Activity activity;
+    private final FrameLayout parent;
+    private final Actions actions;
+    private final Handler main = new Handler(Looper.getMainLooper());
+
+    private FrameLayout panel;
+    private ScrollView panelScroll;
+    private LinearLayout panelCard;
+    private LinearLayout content;
+    private TextView modeChip;
+    private TextView editChip;
+    private SeekBar brightness;
+    private SeekBar volume;
+    private TextView brightnessNote;
+    private TextView volumeNote;
+    private TextView shizukuNote;
+    private boolean updatingSlider;
+
+    private final List<String> order = new ArrayList<>();
+    private final Set<String> hidden = new LinkedHashSet<>();
+    private final Set<String> busy = new LinkedHashSet<>();
+    private final java.util.Map<String, TextView> tileViews = new java.util.HashMap<>();
+    private boolean expanded;
+    private boolean editing;
+    private boolean started;
+
+    private CameraManager cam;
+    private String torchId;
+    private boolean torchOn;
+    private final CameraManager.TorchCallback torchCb = new CameraManager.TorchCallback() {
+        @Override public void onTorchModeChanged(String id, boolean enabled) {
+            if (id != null && id.equals(torchId)) {
+                torchOn = enabled;
+                refresh();
+            }
+        }
+    };
+
+    QuickControls(Activity activity, FrameLayout parent, Actions actions) {
+        this.activity = activity;
+        this.parent = parent;
+        this.actions = actions;
+    }
+
+    // ------------------------------------------------------------------ state
+
+    static SharedPreferences prefs(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    /** NOVA Do-not-disturb: suppresses non-critical NOVA notification previews. */
+    static boolean dnd(Context context) {
+        return prefs(context).getBoolean(KEY_DND, false);
+    }
+
+    static void setDnd(Context context, boolean on) {
+        prefs(context).edit().putBoolean(KEY_DND, on).apply();
+        DynamicIslandService.refreshNow();
+        broadcastState(context);
+    }
+
+    /** NOVA battery-saver profile: fewer decorative animations, no glow, slower polling. */
+    static boolean batterySaver(Context context) {
+        return prefs(context).getBoolean(KEY_POWER_SAVER, false);
+    }
+
+    static void setBatterySaver(Context context, boolean on) {
+        prefs(context).edit().putBoolean(KEY_POWER_SAVER, on).apply();
+        Motion.setPowerSaver(on);
+        broadcastState(context);
+    }
+
+    private static void broadcastState(Context context) {
+        Intent intent = new Intent(ACTION_STATE);
+        intent.setPackage(context.getPackageName());
+        context.sendBroadcast(intent);
+    }
+
+    private SharedPreferences navPrefs() {
+        return activity.getSharedPreferences(NavService.PREFS, Context.MODE_PRIVATE);
+    }
+
+    // ------------------------------------------------------------------- build
+
+    void build() {
+        loadConfig();
+        panel = new FrameLayout(activity);
+        panel.setBackgroundColor(0x99040911);
+        panel.setVisibility(View.GONE);
+        panel.setFitsSystemWindows(true);
+        panel.setOnClickListener(v -> close());
+
+        panelScroll = new ScrollView(activity);
+        panelScroll.setClipToPadding(false);
+        panelScroll.setFillViewport(false);
+        panelScroll.setOnClickListener(v -> close()); // empty space around the card closes
+        panel.addView(panelScroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout body = new LinearLayout(activity);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(sideInsetLeft(), topInset(), sideInsetRight(), dp(18));
+        panelScroll.addView(body, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        panelCard = new LinearLayout(activity);
+        panelCard.setOrientation(LinearLayout.VERTICAL);
+        panelCard.setPadding(dp(14), dp(12), dp(14), dp(8));
+        panelCard.setClickable(true);
+        panelCard.setBackground(NovaTheme.panel(activity, 28));
+        NovaTheme.elevate(panelCard, activity, 24);
+        body.addView(panelCard, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        panelCard.addView(buildHeader());
+
+        content = new LinearLayout(activity);
+        content.setOrientation(LinearLayout.VERTICAL);
+        panelCard.addView(content, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        panelCard.addView(buildHandle());
+        parent.addView(panel, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        rebuildContent();
+        refresh();
+    }
+
+    private View buildHeader() {
+        LinearLayout header = new LinearLayout(activity);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(4), dp(2), dp(2), dp(8));
+
+        LinearLayout titles = new LinearLayout(activity);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        TextView title = new TextView(activity);
+        title.setText("Quick Controls");
+        title.setTextColor(NovaTheme.TEXT);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        TextClock clock = new TextClock(activity);
+        clock.setFormat12Hour("EEE, MMM d · h:mm");
+        clock.setFormat24Hour("EEE, MMM d · HH:mm");
+        clock.setTextColor(NovaTheme.DIM);
+        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        titles.addView(title);
+        titles.addView(clock);
+        header.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        modeChip = chip(expanded ? "Less" : "More", this::toggleExpanded);
+        editChip = chip("Edit", this::toggleEdit);
+        header.addView(modeChip);
+        header.addView(editChip);
+        header.addView(iconButton(R.drawable.ic_settings, "NOVA settings",
+                () -> actions.openNovaSettings()));
+        header.addView(iconButton(R.drawable.ic_win_close, "Close Quick Controls", this::close));
+        return header;
+    }
+
+    private View buildHandle() {
+        TextView handle = new TextView(activity);
+        handle.setText("Swipe up or tap outside to close");
+        handle.setTextColor(NovaTheme.DIM);
+        handle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        handle.setGravity(Gravity.CENTER);
+        handle.setPadding(0, dp(10), 0, dp(10));
+        final float[] startY = new float[1];
+        handle.setOnTouchListener((v, ev) -> {
+            if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                startY[0] = ev.getRawY();
+                return true;
+            }
+            if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
+                close();
+                return true;
+            }
+            return true;
+        });
+        return handle;
+    }
+
+    // ------------------------------------------------------------- panel views
+
+    private void rebuildContent() {
+        if (content == null) return;
+        content.removeAllViews();
+        if (modeChip != null) modeChip.setVisibility(editing ? View.GONE : View.VISIBLE);
+        if (editChip != null) editChip.setText(editing ? "Done" : "Edit");
+        if (editing) {
+            content.addView(buildEditor());
+            return;
+        }
+        LinearLayout tiles = buildTileGrid();
+        LinearLayout sliders = buildSliders();
+        if (isLandscape()) {
+            LinearLayout columns = new LinearLayout(activity);
+            columns.setOrientation(LinearLayout.HORIZONTAL);
+            columns.addView(tiles, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f));
+            LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            rightLp.leftMargin = dp(10);
+            columns.addView(sliders, rightLp);
+            content.addView(columns);
+        } else {
+            content.addView(tiles);
+            content.addView(sliders);
+        }
+    }
+
+    private LinearLayout buildTileGrid() {
+        tileViews.clear();
+        LinearLayout grid = new LinearLayout(activity);
+        grid.setOrientation(LinearLayout.VERTICAL);
+
+        List<String> visible = visibleOrder();
+        int limit = expanded ? visible.size() : Math.min(COMPACT_TILES, visible.size());
+        int columns = isLandscape() ? 2 : 3;
+        LinearLayout row = null;
+        for (int i = 0; i < limit; i++) {
+            if (i % columns == 0) {
+                row = new LinearLayout(activity);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                grid.addView(row, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+            String id = visible.get(i);
+            TextView tile = makeTile(id);
+            tileViews.put(id, tile);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+            row.addView(tile, lp);
+        }
+        return grid;
+    }
+
+    private TextView makeTile(final String id) {
+        TextView t = new TextView(activity);
+        t.setTag(iconOf(id));
+        t.setCompoundDrawablePadding(dp(8));
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(4), dp(8), dp(4), dp(8));
+        t.setMinHeight(dp(62));
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        Motion.applyPress(t);
+        t.setOnClickListener(v -> runTile(id));
+        t.setOnLongClickListener(v -> {
+            if (!editing) toggleEdit();
+            return true;
+        });
+        return t;
+    }
+
+    private LinearLayout buildSliders() {
+        LinearLayout column = new LinearLayout(activity);
+        column.setOrientation(LinearLayout.VERTICAL);
+
+        brightnessNote = label("Brightness");
+        column.addView(brightnessNote);
+        brightness = new SeekBar(activity);
+        brightness.setMax(245); // 10..255, never fully black
+        brightness.setPadding(dp(14), dp(6), dp(14), dp(6));
+        brightness.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (!fromUser || updatingSlider) return;
+                if (!Settings.System.canWrite(activity)) {
+                    actions.requestWriteSettings();
+                    refreshBrightness();
+                    return;
+                }
+                try {
+                    Settings.System.putInt(activity.getContentResolver(),
+                            Settings.System.SCREEN_BRIGHTNESS_MODE,
+                            Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
+                    Settings.System.putInt(activity.getContentResolver(),
+                            Settings.System.SCREEN_BRIGHTNESS, progress + 10);
+                } catch (RuntimeException ex) {
+                    toast("Can't change brightness");
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        column.addView(brightness, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        volumeNote = label("Volume");
+        column.addView(volumeNote);
+        volume = new SeekBar(activity);
+        volume.setPadding(dp(14), dp(6), dp(14), dp(4));
+        volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (!fromUser) return;
+                AudioManager am = (AudioManager) activity.getSystemService(Context.AUDIO_SERVICE);
+                try {
+                    if (am != null) am.setStreamVolume(AudioManager.STREAM_MUSIC, progress, 0);
+                    if (volumeNote != null) volumeNote.setText("Volume · "
+                            + Math.round(progress * 100f / Math.max(1, bar.getMax())) + "%");
+                } catch (RuntimeException ex) {
+                    toast("Can't change volume");
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        column.addView(volume, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        shizukuNote = new TextView(activity);
+        shizukuNote.setTextColor(NovaTheme.DIM);
+        shizukuNote.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        shizukuNote.setPadding(dp(6), dp(10), dp(6), dp(2));
+        shizukuNote.setOnClickListener(v -> openShizukuSetup());
+        column.addView(shizukuNote);
+        return column;
+    }
+
+    private TextView label(String text) {
+        TextView label = new TextView(activity);
+        label.setText(text);
+        label.setTextColor(NovaTheme.DIM);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        label.setPadding(dp(6), dp(10), dp(6), 0);
+        return label;
+    }
+
+    // ------------------------------------------------------------------ editor
+
+    private View buildEditor() {
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(2), dp(2), dp(2), dp(4));
+
+        TextView hint = new TextView(activity);
+        hint.setText("Reorder with the arrows. The first " + COMPACT_TILES
+                + " visible tiles make up the compact panel.");
+        hint.setTextColor(NovaTheme.DIM);
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        hint.setPadding(dp(6), dp(2), dp(6), dp(8));
+        box.addView(hint);
+
+        for (String id : order) box.addView(editorRow(id));
+
+        LinearLayout footer = new LinearLayout(activity);
+        footer.setOrientation(LinearLayout.HORIZONTAL);
+        footer.setGravity(Gravity.END);
+        footer.setPadding(0, dp(8), 0, 0);
+        footer.addView(chip("Restore defaults", this::restoreDefaults));
+        footer.addView(chip("Done", this::toggleEdit));
+        box.addView(footer);
+        return box;
+    }
+
+    private View editorRow(final String id) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(6), dp(5), dp(2), dp(5));
+
+        ImageView icon = new ImageView(activity);
+        icon.setImageResource(iconOf(id));
+        icon.setColorFilter(hidden.contains(id) ? 0x669BA7BE : NovaTheme.TEXT);
+        row.addView(icon, new LinearLayout.LayoutParams(dp(26), dp(26)));
+
+        LinearLayout text = new LinearLayout(activity);
+        text.setOrientation(LinearLayout.VERTICAL);
+        text.setPadding(dp(10), 0, 0, 0);
+        TextView title = new TextView(activity);
+        title.setText(titleOf(id));
+        title.setTextColor(hidden.contains(id) ? 0x809BA7BE : NovaTheme.TEXT);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView sub = new TextView(activity);
+        sub.setText(hidden.contains(id) ? "Hidden" : tileSub(id));
+        sub.setTextColor(NovaTheme.DIM);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+        text.addView(title);
+        text.addView(sub);
+        row.addView(text, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        row.addView(miniChip("↑", () -> moveTile(id, -1)));
+        row.addView(miniChip("↓", () -> moveTile(id, 1)));
+        row.addView(miniChip(hidden.contains(id) ? "Show" : "Hide", () -> toggleHidden(id)));
+        return row;
+    }
+
+    private TextView miniChip(String text, Runnable action) {
+        TextView chip = chip(text, action);
+        chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        chip.setPadding(dp(8), dp(5), dp(8), dp(5));
+        return chip;
+    }
+
+    private void moveTile(String id, int direction) {
+        int index = order.indexOf(id);
+        int target = index + direction;
+        if (index < 0 || target < 0 || target >= order.size()) return;
+        order.remove(index);
+        order.add(target, id);
+        saveConfig();
+        rebuildContent();
+    }
+
+    private void toggleHidden(String id) {
+        if (!hidden.remove(id)) hidden.add(id);
+        saveConfig();
+        rebuildContent();
+    }
+
+    private void restoreDefaults() {
+        order.clear();
+        for (Tile tile : TILES) order.add(tile.id);
+        hidden.clear();
+        saveConfig();
+        rebuildContent();
+    }
+
+    // --------------------------------------------------------------- lifecycle
+
+    void open() {
+        if (panel == null) return;
+        loadConfig();
+        editing = false;
+        rebuildContent();
+        refresh();
+        if (panel.getVisibility() != View.VISIBLE) FrostedGlass.capture(parent);
+        panel.setVisibility(View.VISIBLE);
+        Motion.enter(panel, -dp(18), 0.99f, 0L, 220L);
+        Motion.pop(panelCard, 0.84f, 25L, 320L);
+        for (int i = 0; i < content.getChildCount(); i++) {
+            Motion.pop(content.getChildAt(i), 0.92f, 70L + i * 40L, 260L);
+        }
+    }
+
+    void close() {
+        if (panel == null || panel.getVisibility() != View.VISIBLE) return;
+        Motion.exit(panel, -dp(12), 0.99f, 160L, () -> {
+            panel.setVisibility(View.GONE);
+            panel.setAlpha(1f);
+            panel.setTranslationY(0f);
+            panel.setScaleX(1f);
+            panel.setScaleY(1f);
+        });
+    }
+
+    boolean isOpen() {
+        return panel != null && panel.getVisibility() == View.VISIBLE;
+    }
+
+    /** Registers the torch callback while the activity is started. */
+    void start() {
+        started = true;
+        findTorch();
+        if (cam != null && torchId != null) {
+            try { cam.registerTorchCallback(torchCb, main); } catch (RuntimeException ignored) { }
+        }
+    }
+
+    void stop() {
+        started = false;
+        if (cam != null && torchId != null) {
+            try { cam.unregisterTorchCallback(torchCb); } catch (RuntimeException ignored) { }
+        }
+    }
+
+    private void findTorch() {
+        cam = (CameraManager) activity.getSystemService(Context.CAMERA_SERVICE);
+        if (cam == null) return;
+        try {
+            for (String id : cam.getCameraIdList()) {
+                CameraCharacteristics cc = cam.getCameraCharacteristics(id);
+                Boolean flash = cc.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
+                Integer facing = cc.get(CameraCharacteristics.LENS_FACING);
+                if (Boolean.TRUE.equals(flash) && facing != null
+                        && facing == CameraCharacteristics.LENS_FACING_BACK) {
+                    torchId = id;
+                    break;
+                }
+            }
+        } catch (CameraAccessException | RuntimeException ignored) { }
+    }
+
+    // ----------------------------------------------------------------- refresh
+
+    void refresh() {
+        if (panel == null) return;
+        if (modeChip != null) modeChip.setText(expanded ? "Less" : "More");
+        for (java.util.Map.Entry<String, TextView> entry : tileViews.entrySet()) {
+            styleTile(entry.getValue(), entry.getKey());
+        }
+        refreshBrightness();
+        refreshVolume();
+        if (shizukuNote != null) {
+            shizukuNote.setText("Shizuku: " + NovaShizuku.status(activity)
+                    + " · tap to set up real connectivity toggles");
+        }
+    }
+
+    private void styleTile(TextView t, String id) {
+        if (t == null) return;
+        String title = titleOf(id);
+        String sub = tileSub(id);
+        boolean active = tileActive(id);
+        boolean unavailable = tileUnavailable(id);
+        String text = title + "\n" + sub;
+        SpannableString span = new SpannableString(text);
+        int split = title.length();
+        span.setSpan(new AbsoluteSizeSpan(Math.round(12f
+                        * activity.getResources().getDisplayMetrics().scaledDensity)),
+                0, split, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        span.setSpan(new StyleSpan(Typeface.BOLD), 0, split, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        span.setSpan(new ForegroundColorSpan(active ? NovaTheme.BG : NovaTheme.TEXT),
+                0, split, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        span.setSpan(new AbsoluteSizeSpan(Math.round(9.5f
+                        * activity.getResources().getDisplayMetrics().scaledDensity)),
+                split + 1, text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        span.setSpan(new ForegroundColorSpan(active ? 0xC0000812 : 0xFF9BA7BE),
+                split + 1, text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        t.setText(span);
+        Drawable icon = activity.getResources().getDrawable(iconOf(id),
+                activity.getTheme()).mutate();
+        icon.setTint(active ? NovaTheme.BG : NovaTheme.TEXT);
+        icon.setBounds(0, 0, dp(21), dp(21));
+        t.setCompoundDrawables(null, icon, null, null);
+        t.setBackground(active
+                ? NovaTheme.pill(activity, 18, 0xC47AA2FF, 0x33D7F2FF)
+                : NovaTheme.pill(activity, 18, 0x1AFFFFFF, 0x1FFFFFFF));
+        t.setAlpha(unavailable ? 0.55f : 1f);
+        t.setEnabled(!busy.contains(id));
+    }
+
+    private void refreshBrightness() {
+        if (brightness == null) return;
+        int cur = 128;
+        try {
+            cur = Settings.System.getInt(activity.getContentResolver(),
+                    Settings.System.SCREEN_BRIGHTNESS, 128);
+        } catch (RuntimeException ignored) { }
+        updatingSlider = true;
+        brightness.setProgress(Math.max(0, Math.min(245, cur - 10)));
+        updatingSlider = false;
+        boolean can = Settings.System.canWrite(activity);
+        if (brightnessNote != null) {
+            brightnessNote.setText(can ? "Brightness"
+                    : "Brightness · tap the slider to allow NOVA to change it");
+        }
+    }
+
+    private void refreshVolume() {
+        if (volume == null) return;
+        AudioManager am = (AudioManager) activity.getSystemService(Context.AUDIO_SERVICE);
+        if (am == null) {
+            if (volumeNote != null) volumeNote.setText("Volume · unavailable");
+            return;
+        }
+        int max = Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+        int cur = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+        volume.setMax(max);
+        volume.setProgress(cur);
+        if (volumeNote != null) {
+            volumeNote.setText("Volume · " + Math.round(cur * 100f / max) + "%");
+        }
+    }
+
+    // ----------------------------------------------------------------- actions
+
+    private void runTile(String id) {
+        if (busy.contains(id)) return;
+        if (tileUnavailable(id)) {
+            if (T_SCREENSHOT.equals(id) || T_POWER.equals(id)) {
+                toast("Enable NOVA Navigation in Accessibility settings first");
+                actions.openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+            } else if (T_FLASHLIGHT.equals(id)) {
+                toast("No flashlight found");
+            }
+            return;
+        }
+        switch (id) {
+            case T_WIFI: toggleWifi(); break;
+            case T_BLUETOOTH: toggleBluetooth(); break;
+            case T_DATA: toggleData(); break;
+            case T_AIRPLANE: toggleAirplane(); break;
+            case T_DARK: toggleDarkMode(); break;
+            case T_DND:
+                setDnd(activity, !dnd(activity));
+                refresh();
+                break;
+            case T_BATTERY:
+                setBatterySaver(activity, !batterySaver(activity));
+                actions.powerStateChanged();
+                refresh();
+                break;
+            case T_ROTATE: toggleRotation(); break;
+            case T_FLASHLIGHT: toggleTorch(); break;
+            case T_SCREENSHOT: runNavAction(NavService.NAV_SCREENSHOT); break;
+            case T_POWER: runNavAction(NavService.NAV_POWER); break;
+            case T_SETTINGS: actions.openNovaSettings(); break;
+            case T_CLOCK: actions.openSettings(Settings.ACTION_DATE_SETTINGS); break;
+            default: break;
+        }
+    }
+
+    /** Closes the panel first so the capture/power dialog does not include itself. */
+    private void runNavAction(final String action) {
+        close();
+        main.postDelayed(() -> NavService.sendCommand(activity, action), 260L);
+    }
+
+    private void toggleWifi() {
+        boolean on = wifiOn();
+        boolean changed = false;
+        try {
+            WifiManager wm = (WifiManager) activity.getApplicationContext()
+                    .getSystemService(Context.WIFI_SERVICE);
+            changed = wm != null && wm.setWifiEnabled(!on);
+        } catch (RuntimeException ignored) { }
+        if (changed) {
+            refreshLater();
+        } else if (shizukuReady()) {
+            runShell(T_WIFI, "svc wifi " + (on ? "disable" : "enable"));
+        } else {
+            openInternetPanel();
+        }
+    }
+
+    private void toggleBluetooth() {
+        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+        if (adapter == null) {
+            toast("No Bluetooth adapter");
+            return;
+        }
+        boolean on = adapter.isEnabled();
+        boolean changed = false;
+        try { changed = on ? adapter.disable() : adapter.enable(); }
+        catch (RuntimeException ignored) { }
+        if (changed) {
+            refreshLater();
+        } else if (shizukuReady()) {
+            runShell(T_BLUETOOTH, "cmd bluetooth_manager " + (on ? "disable" : "enable"));
+        } else {
+            actions.openSettings(Settings.ACTION_BLUETOOTH_SETTINGS);
+        }
+    }
+
+    private void toggleData() {
+        if (shizukuReady()) {
+            runShell(T_DATA, "svc data " + (mobileDataOn() ? "disable" : "enable"));
+        } else {
+            openInternetPanel();
+        }
+    }
+
+    private void toggleAirplane() {
+        if (!shizukuReady()) {
+            actions.openSettings(Settings.ACTION_AIRPLANE_MODE_SETTINGS);
+            return;
+        }
+        boolean on = airplaneOn();
+        String state = on ? "disable" : "enable";
+        runShell(T_AIRPLANE, "cmd connectivity airplane-mode " + state
+                + " || (settings put global airplane_mode_on " + (on ? 0 : 1)
+                + " && am broadcast -a android.intent.action.AIRPLANE_MODE --ez state "
+                + (!on) + ")");
+    }
+
+    private void toggleDarkMode() {
+        if (!shizukuReady()) {
+            actions.openSettings(Settings.ACTION_DISPLAY_SETTINGS);
+            return;
+        }
+        runShell(T_DARK, "cmd uimode night " + (darkOn() ? "no" : "yes"));
+    }
+
+    private void toggleRotation() {
+        if (!Settings.System.canWrite(activity)) {
+            actions.requestWriteSettings();
+            return;
+        }
+        boolean on = rotationOn();
+        try {
+            Settings.System.putInt(activity.getContentResolver(),
+                    Settings.System.ACCELEROMETER_ROTATION, on ? 0 : 1);
+        } catch (RuntimeException ex) {
+            toast("Can't change rotation");
+        }
+        refresh();
+    }
+
+    private void toggleTorch() {
+        if (torchId == null) {
+            toast("No flashlight found");
+            return;
+        }
+        try {
+            cam.setTorchMode(torchId, !torchOn); // the torch callback updates the tile
+        } catch (CameraAccessException | RuntimeException ex) {
+            toast("Can't use the flashlight right now");
+        }
+    }
+
+    /** Runs a command through Shizuku, then re-reads the real state. */
+    private void runShell(final String id, String command) {
+        busy.add(id);
+        refresh();
+        NovaShizuku.exec(activity, command, (ok, output) -> {
+            busy.remove(id);
+            if (!ok) toast("That control didn't work on this device");
+            refresh();
+            main.postDelayed(this::refresh, 1200L);
+        });
+    }
+
+    private void refreshLater() {
+        refresh();
+        main.postDelayed(this::refresh, 1200L);
+    }
+
+    private void openInternetPanel() {
+        actions.openSettings(Build.VERSION.SDK_INT >= 29
+                ? Settings.Panel.ACTION_INTERNET_CONNECTIVITY
+                : Settings.ACTION_WIFI_SETTINGS);
+    }
+
+    private void openShizukuSetup() {
+        if (NovaShizuku.installed(activity)) NovaShizuku.request(activity, this::refresh);
+        else NovaShizuku.openManager(activity);
+    }
+
+    private void toast(String message) {
+        Toast.makeText(activity, message, Toast.LENGTH_SHORT).show();
+    }
+
+    // -------------------------------------------------------------- capabilities
+
+    private boolean shizukuReady() {
+        return NovaShizuku.canUse();
+    }
+
+    private boolean navReady() {
+        return navPrefs().getBoolean(NavService.KEY_SERVICE_READY, false);
+    }
+
+    private boolean wifiOn() {
+        try {
+            WifiManager wm = (WifiManager) activity.getApplicationContext()
+                    .getSystemService(Context.WIFI_SERVICE);
+            return wm != null && wm.isWifiEnabled();
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private boolean bluetoothOn() {
+        try {
+            BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+            return adapter != null && adapter.isEnabled();
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private boolean mobileDataOn() {
+        try {
+            return Settings.Global.getInt(activity.getContentResolver(),
+                    "mobile_data", 0) == 1;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private boolean airplaneOn() {
+        try {
+            return Settings.Global.getInt(activity.getContentResolver(),
+                    Settings.Global.AIRPLANE_MODE_ON, 0) == 1;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private boolean rotationOn() {
+        try {
+            return Settings.System.getInt(activity.getContentResolver(),
+                    Settings.System.ACCELEROMETER_ROTATION, 0) == 1;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private boolean darkOn() {
+        int mode = activity.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK;
+        return mode == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private boolean tileActive(String id) {
+        switch (id) {
+            case T_WIFI: return wifiOn();
+            case T_BLUETOOTH: return bluetoothOn();
+            case T_DATA: return mobileDataOn();
+            case T_AIRPLANE: return airplaneOn();
+            case T_DARK: return darkOn();
+            case T_DND: return dnd(activity);
+            case T_BATTERY: return batterySaver(activity);
+            case T_ROTATE: return rotationOn();
+            case T_FLASHLIGHT: return torchOn;
+            default: return false;
+        }
+    }
+
+    private boolean tileUnavailable(String id) {
+        switch (id) {
+            case T_FLASHLIGHT: return torchId == null;
+            case T_SCREENSHOT:
+            case T_POWER: return !navReady();
+            default: return false;
+        }
+    }
+
+    private String tileSub(String id) {
+        if (busy.contains(id)) return "Working…";
+        switch (id) {
+            case T_WIFI:
+                return wifiOn() ? "On" : (shizukuReady() ? "Off" : "Shortcut");
+            case T_BLUETOOTH:
+                return bluetoothOn() ? "On" : "Off";
+            case T_DATA:
+                return mobileDataOn() ? "On" : (shizukuReady() ? "Off" : "Shortcut");
+            case T_AIRPLANE:
+                return airplaneOn() ? "On" : (shizukuReady() ? "Off" : "Shortcut");
+            case T_DARK:
+                return darkOn() ? "System on" : (shizukuReady() ? "System off" : "Shortcut");
+            case T_DND:
+                return dnd(activity) ? "On · NOVA" : "Off · NOVA";
+            case T_BATTERY:
+                return batterySaver(activity) ? "On · NOVA" : "Off · NOVA";
+            case T_ROTATE:
+                return rotationOn() ? "On" : "Portrait";
+            case T_FLASHLIGHT:
+                return torchId == null ? "Unavailable" : (torchOn ? "On" : "Off");
+            case T_SCREENSHOT:
+                return navReady() ? "Tap to capture" : "Needs NOVA nav";
+            case T_POWER:
+                return navReady() ? "Tap to open" : "Needs NOVA nav";
+            case T_SETTINGS:
+                return "Launcher";
+            case T_CLOCK:
+                return "Open";
+            default:
+                return "";
+        }
+    }
+
+    // ------------------------------------------------------------- config
+
+    private void loadConfig() {
+        SharedPreferences prefs = prefs(activity);
+        order.clear();
+        for (String id : split(prefs.getString(KEY_ORDER, ""))) {
+            if (tileExists(id) && !order.contains(id)) order.add(id);
+        }
+        for (Tile tile : TILES) if (!order.contains(tile.id)) order.add(tile.id);
+        hidden.clear();
+        for (String id : split(prefs.getString(KEY_HIDDEN, ""))) {
+            if (tileExists(id)) hidden.add(id);
+        }
+        expanded = prefs.getBoolean(KEY_EXPANDED, false);
+    }
+
+    private void saveConfig() {
+        prefs(activity).edit()
+                .putString(KEY_ORDER, TextUtils.join(",", order))
+                .putString(KEY_HIDDEN, TextUtils.join(",", hidden))
+                .putBoolean(KEY_EXPANDED, expanded)
+                .apply();
+    }
+
+    private List<String> visibleOrder() {
+        List<String> visible = new ArrayList<>();
+        for (String id : order) if (!hidden.contains(id)) visible.add(id);
+        return visible;
+    }
+
+    private static List<String> split(String csv) {
+        List<String> values = new ArrayList<>();
+        if (TextUtils.isEmpty(csv)) return values;
+        for (String part : csv.split(",")) {
+            if (!TextUtils.isEmpty(part)) values.add(part.trim());
+        }
+        return values;
+    }
+
+    private static boolean tileExists(String id) {
+        return findTile(id) != null;
+    }
+
+    private static Tile findTile(String id) {
+        for (Tile tile : TILES) if (tile.id.equals(id)) return tile;
+        return null;
+    }
+
+    private static int iconOf(String id) {
+        Tile tile = findTile(id);
+        return tile == null ? R.drawable.ic_sparkle : tile.icon;
+    }
+
+    private static String titleOf(String id) {
+        Tile tile = findTile(id);
+        return tile == null ? id : tile.title;
+    }
+
+    private void toggleExpanded() {
+        expanded = !expanded;
+        saveConfig();
+        rebuildContent();
+        refresh();
+    }
+
+    private void toggleEdit() {
+        editing = !editing;
+        rebuildContent();
+        refresh();
+    }
+
+    // ------------------------------------------------------------------ layout
+
+    private boolean isLandscape() {
+        return activity.getResources().getConfiguration().orientation
+                == Configuration.ORIENTATION_LANDSCAPE;
+    }
+
+    private int sideInsetLeft() {
+        if (!isLandscape()) return dp(12);
+        boolean railLeft = "left".equals(navPrefs().getString("nav_side", "right"));
+        return railLeft ? dp(76) : dp(12);
+    }
+
+    private int sideInsetRight() {
+        if (!isLandscape()) return dp(12);
+        boolean railLeft = "left".equals(navPrefs().getString("nav_side", "right"));
+        return railLeft ? dp(12) : dp(76);
+    }
+
+    private int topInset() {
+        return cutoutTop() + dp(isLandscape() ? 48 : 62);
+    }
+
+    private int cutoutTop() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                android.view.WindowManager wm = (android.view.WindowManager)
+                        activity.getSystemService(Context.WINDOW_SERVICE);
+                if (wm != null) {
+                    return wm.getMaximumWindowMetrics().getWindowInsets()
+                            .getInsetsIgnoringVisibility(
+                                    android.view.WindowInsets.Type.displayCutout()).top;
+                }
+            } catch (RuntimeException ignored) { }
+        }
+        return 0;
+    }
+
+    private int dp(int value) {
+        return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value,
+                activity.getResources().getDisplayMetrics()));
+    }
+
+    // ------------------------------------------------------------------ chips
+
+    private TextView chip(String text, final Runnable action) {
+        TextView chip = new TextView(activity);
+        chip.setText(text);
+        chip.setTextColor(NovaTheme.TEXT);
+        chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        chip.setTypeface(Typeface.DEFAULT_BOLD);
+        chip.setGravity(Gravity.CENTER);
+        chip.setPadding(dp(10), dp(6), dp(10), dp(6));
+        chip.setBackground(NovaTheme.pill(activity, 14, 0x1FFFFFFF, 0x22FFFFFF));
+        chip.setClickable(true);
+        Motion.applyPressSoft(chip);
+        chip.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = dp(4);
+        chip.setLayoutParams(lp);
+        return chip;
+    }
+
+    private ImageView iconButton(int iconRes, String description, final Runnable action) {
+        ImageView button = new ImageView(activity);
+        button.setImageResource(iconRes);
+        button.setColorFilter(NovaTheme.TEXT);
+        button.setScaleType(ImageView.ScaleType.CENTER);
+        button.setPadding(dp(8), dp(8), dp(8), dp(8));
+        button.setContentDescription(description);
+        button.setBackground(NovaTheme.pill(activity, 17, 0x1FFFFFFF, 0x1FFFFFFF));
+        button.setClickable(true);
+        Motion.applyPress(button);
+        button.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(34), dp(34));
+        lp.leftMargin = dp(4);
+        button.setLayoutParams(lp);
+        return button;
+    }
+}

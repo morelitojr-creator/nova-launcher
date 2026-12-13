@@ -71,11 +71,19 @@ public final class DynamicIslandService extends NotificationListenerService {
         @Override public void run() {
             if (!connected) return;
             publish();
-            handler.postDelayed(this, 3000L);
+            // The NOVA battery-saver profile halves the polling rate.
+            handler.postDelayed(this, QuickControls.batterySaver(DynamicIslandService.this)
+                    ? 6000L : 3000L);
         }
     };
 
     public static boolean isConnected() { return serviceConnected; }
+
+    /** Re-publishes the snapshot after a NOVA state change (e.g. Do-not-disturb). */
+    static void refreshNow() {
+        DynamicIslandService service = instance;
+        if (service != null) service.handler.post(service::publish);
+    }
 
     /** Re-requests a listener binding; used when access was granted outside the app. */
     public static void ensureConnected(Context context) {
@@ -318,7 +326,7 @@ public final class DynamicIslandService extends NotificationListenerService {
                     .apply();
             try {
                 Vibrator vibrator = (Vibrator) getSystemService(VIBRATOR_SERVICE);
-                if (vibrator != null) {
+                if (vibrator != null && !QuickControls.dnd(this)) {
                     vibrator.vibrate(VibrationEffect.createWaveform(new long[]{0, 180, 100, 180}, -1));
                 }
             } catch (RuntimeException ignored) { }
@@ -331,7 +339,7 @@ public final class DynamicIslandService extends NotificationListenerService {
                 .putBoolean("timer_running", false).apply();
         try {
             Vibrator vibrator = (Vibrator) getSystemService(VIBRATOR_SERVICE);
-            if (vibrator != null) {
+            if (vibrator != null && !QuickControls.dnd(this)) {
                 vibrator.vibrate(VibrationEffect.createWaveform(new long[]{0, 250, 120, 250}, -1));
             }
         } catch (RuntimeException ignored) { }
@@ -390,6 +398,8 @@ public final class DynamicIslandService extends NotificationListenerService {
         Notification notification = sbn.getNotification();
         Bundle extras = notification == null ? null : notification.extras;
         if (extras == null) return;
+        // NOVA Do-not-disturb suppresses previews; alarms and calls stay.
+        if (QuickControls.dnd(this) && !isCritical(notification)) return;
         String title = clean(extras.getCharSequence(Notification.EXTRA_TITLE));
         String detail = clean(extras.getCharSequence(Notification.EXTRA_BIG_TEXT));
         if (TextUtils.isEmpty(detail)) detail = clean(extras.getCharSequence(Notification.EXTRA_TEXT));
@@ -412,6 +422,13 @@ public final class DynamicIslandService extends NotificationListenerService {
             String oldest = notices.keySet().iterator().next();
             notices.remove(oldest);
         }
+    }
+
+    private static boolean isCritical(Notification notification) {
+        if (notification == null) return false;
+        String category = notification.category;
+        return Notification.CATEGORY_ALARM.equals(category)
+                || Notification.CATEGORY_CALL.equals(category);
     }
 
     private String clean(CharSequence text) {
@@ -465,8 +482,9 @@ public final class DynamicIslandService extends NotificationListenerService {
 
     private void publish() {
         MediaInfo media = findMedia();
+        boolean quiet = QuickControls.dnd(this);
         Notice notice = null;
-        for (Notice item : notices.values()) notice = item;
+        if (!quiet) for (Notice item : notices.values()) notice = item;
         latestNoticeKey = notice == null ? null : notice.key;
         replyAction = notice == null ? null : notice.replyAction;
         finishTimerIfDue();
@@ -485,7 +503,7 @@ public final class DynamicIslandService extends NotificationListenerService {
                 notice == null ? "" : notice.title,
                 notice == null ? "" : notice.detail,
                 notice == null ? "" : notice.packageName,
-                notices.size(),
+                notice == null ? 0 : notices.size(),
                 notice != null && notice.replyAction != null,
                 timerText,
                 timerRunning(this),

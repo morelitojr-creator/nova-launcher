@@ -61,6 +61,8 @@ public class NavService extends AccessibilityService {
     public static final String NAV_HOME = "home";
     public static final String NAV_RECENTS = "recents";
     public static final String NAV_NOTIFICATIONS = "notifications";
+    public static final String NAV_SCREENSHOT = "screenshot";
+    public static final String NAV_POWER = "power";
     private static final String PERMISSION_NAV_COMMAND =
             "com.novaos.launcher.permission.NAV_COMMAND";
 
@@ -116,6 +118,14 @@ public class NavService extends AccessibilityService {
                 case NAV_RECENTS: toggleRecents(); break;
                 case NAV_NOTIFICATIONS:
                     performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
+                    break;
+                case NAV_SCREENSHOT:
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                        performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT);
+                    }
+                    break;
+                case NAV_POWER:
+                    performGlobalAction(GLOBAL_ACTION_POWER_DIALOG);
                     break;
                 default: break;
             }
