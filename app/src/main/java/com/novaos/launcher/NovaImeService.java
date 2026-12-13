@@ -1241,12 +1241,24 @@ public final class NovaImeService extends InputMethodService {
         int[] rootLoc = new int[2];
         keyView.getLocationOnScreen(keyLoc);
         rootView.getLocationOnScreen(rootLoc);
-        int x = keyLoc[0] - rootLoc[0] + keyView.getWidth() / 2 - previewBubble.getMeasuredWidth() / 2;
-        int y = keyLoc[1] - rootLoc[1] - previewBubble.getMeasuredHeight() - dp(8);
+        // Give the bubble an exact size and keep it fully inside the keyboard. Keys at the right
+        // edge (p, l, m) used to push it past the edge, so FrameLayout squeezed it into a
+        // narrow, oddly shaped box. Space, shift, delete, enter and ?123 show no bubble, which is
+        // why only letter keys looked broken.
+        int bubbleW = previewBubble.getMeasuredWidth();
+        int bubbleH = previewBubble.getMeasuredHeight();
+        int maxX = Math.max(0, rootView.getWidth() - bubbleW);
+        int x = keyLoc[0] - rootLoc[0] + keyView.getWidth() / 2 - bubbleW / 2;
+        int y = keyLoc[1] - rootLoc[1] - bubbleH - dp(8);
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) previewBubble.getLayoutParams();
-        lp.leftMargin = Math.max(0, x);
+        lp.width = bubbleW;
+        lp.height = bubbleH;
+        lp.leftMargin = Math.min(Math.max(0, x), maxX);
         lp.topMargin = Math.max(0, y);
+        lp.rightMargin = 0;
+        lp.bottomMargin = 0;
         previewBubble.setLayoutParams(lp);
+        previewBubble.animate().cancel();
         previewBubble.setAlpha(1f);
         previewBubble.setScaleX(0.7f);
         previewBubble.setScaleY(0.7f);
