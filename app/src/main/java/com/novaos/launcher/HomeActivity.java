@@ -141,6 +141,8 @@ public class HomeActivity extends Activity {
     private SeekBar dynamicIslandSeek;
     private LinearLayout dynamicIslandCustomRow;
     private android.widget.HorizontalScrollView dynamicIslandCustomScroll;
+    private android.widget.FrameLayout dynamicIslandCustomWrap;
+    private View dynamicIslandCustomFadeL;
     private LinearLayout dynamicIslandMusicRow;
     private ImageView dynamicIslandHeroArt, dynamicIslandHeroIcon;
     private TextView dynamicIslandHeroTitle, dynamicIslandHeroLine;
@@ -1540,7 +1542,20 @@ public class HomeActivity extends Activity {
         dynamicIslandCustomScroll.setHorizontalScrollBarEnabled(false);
         dynamicIslandCustomRow.setVisibility(View.VISIBLE);
         dynamicIslandCustomScroll.addView(dynamicIslandCustomRow);
-        dynamicIsland.addView(dynamicIslandCustomScroll);
+        android.widget.FrameLayout dynamicIslandCustomWrap = new android.widget.FrameLayout(this);
+        dynamicIslandCustomWrap.addView(dynamicIslandCustomScroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        View fadeRight = makeCustomFade(true);
+        dynamicIslandCustomWrap.addView(fadeRight, new FrameLayout.LayoutParams(dp(28),
+                ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
+        dynamicIslandCustomFadeL = makeCustomFade(false);
+        dynamicIslandCustomWrap.addView(dynamicIslandCustomFadeL, new FrameLayout.LayoutParams(dp(28),
+                ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+        dynamicIslandCustomFadeL.setAlpha(0f);
+        dynamicIslandCustomScroll.setOnScrollChangeListener((v, scrollX, oldScrollX) ->
+                dynamicIslandCustomFadeL.setAlpha(scrollX > 0 ? 1f : 0f));
+        this.dynamicIslandCustomWrap = dynamicIslandCustomWrap;
+        dynamicIsland.addView(dynamicIslandCustomWrap);
 
         dynamicIsland.setOnClickListener(v -> {
             if (islandMerged) {
@@ -1625,6 +1640,16 @@ public class HomeActivity extends Activity {
             if (dynamicIslandEqAnimator != null) dynamicIslandEqAnimator.cancel();
             for (View bar : dynamicIslandEqBars) bar.setScaleY(0.3f);
         }
+    }
+
+    /** Edge fade for the custom-action row: pills dissolve into the glass at the edges. */
+    private View makeCustomFade(boolean rightEdge) {
+        View fade = new View(this);
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                rightEdge ? new int[]{0x00000000, 0xF01A2436}
+                        : new int[]{0xF01A2436, 0x00000000});
+        fade.setBackground(g);
+        return fade;
     }
 
     private ImageView islandControlButton(int iconRes, String description, Runnable action) {
@@ -1728,7 +1753,7 @@ public class HomeActivity extends Activity {
         if (dynamicIslandControls != null) dynamicIslandControls.setVisibility(expanded ? View.VISIBLE : View.GONE);
         if (dynamicIslandMusicRow != null) dynamicIslandMusicRow.setVisibility(expanded && music ? View.VISIBLE : View.GONE);
         if (dynamicIslandSeekRow != null) dynamicIslandSeekRow.setVisibility(expanded && musicSeek ? View.VISIBLE : View.GONE);
-        if (dynamicIslandCustomScroll != null) dynamicIslandCustomScroll.setVisibility(expanded && showCustom ? View.VISIBLE : View.GONE);
+        if (dynamicIslandCustomWrap != null) dynamicIslandCustomWrap.setVisibility(expanded && showCustom ? View.VISIBLE : View.GONE);
     }
 
     /** Smoothly grows/shrinks the island to the destination height (every expanded row). */
@@ -1742,7 +1767,7 @@ public class HomeActivity extends Activity {
         int visControls = dynamicIslandControls == null ? View.GONE : dynamicIslandControls.getVisibility();
         int visMusic = dynamicIslandMusicRow == null ? View.GONE : dynamicIslandMusicRow.getVisibility();
         int visSeek = dynamicIslandSeekRow == null ? View.GONE : dynamicIslandSeekRow.getVisibility();
-        int visCustom = dynamicIslandCustomScroll == null ? View.GONE : dynamicIslandCustomScroll.getVisibility();
+        int visCustom = dynamicIslandCustomWrap == null ? View.GONE : dynamicIslandCustomWrap.getVisibility();
         applyExpandedRows(expand);
         int width = getResources().getDisplayMetrics().widthPixels;
         dynamicIsland.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
@@ -1759,7 +1784,7 @@ public class HomeActivity extends Activity {
             if (dynamicIslandControls != null) dynamicIslandControls.setVisibility(visControls);
             if (dynamicIslandMusicRow != null) dynamicIslandMusicRow.setVisibility(visMusic);
             if (dynamicIslandSeekRow != null) dynamicIslandSeekRow.setVisibility(visSeek);
-            if (dynamicIslandCustomScroll != null) dynamicIslandCustomScroll.setVisibility(visCustom);
+            if (dynamicIslandCustomWrap != null) dynamicIslandCustomWrap.setVisibility(visCustom);
         }
         islandHeightAnimator = ValueAnimator.ofInt(start, end);
         islandHeightAnimator.setDuration(expand ? 340L : 250L);
@@ -2253,26 +2278,6 @@ public class HomeActivity extends Activity {
                     if (dialogRef[0] != null) dialogRef[0].dismiss();
                     openSettings(Settings.ACTION_INPUT_METHOD_SETTINGS);
                 });
-        boolean micGranted = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
-                == android.content.pm.PackageManager.PERMISSION_GRANTED;
-        addSettingsOption(content, "Keyboard voice typing",
-                micGranted ? "Allowed · the microphone button in NOVA Keys works."
-                        : "Off · tap to allow the microphone for NOVA Keys voice typing.",
-                micGranted, () -> {
-                    if (dialogRef[0] != null) dialogRef[0].dismiss();
-                    if (micGranted) {
-                        try {
-                            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                    Uri.fromParts("package", getPackageName(), null))
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                        } catch (RuntimeException ignored) { }
-                    } else {
-                        requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 7707);
-                        Toast.makeText(this, "Allow microphone, then use the mic button in NOVA Keys",
-                                Toast.LENGTH_LONG).show();
-                    }
-                });
-
         content.addView(settingsSection("APP DRAWER"));
         boolean showAppNames = getSharedPreferences("nova_launcher", MODE_PRIVATE).getBoolean("show_app_names", true);
         addSettingsOption(content, "Icons with app names", "Show the app label under every icon.",

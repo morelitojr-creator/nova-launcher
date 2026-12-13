@@ -1,13 +1,12 @@
 package com.novaos.launcher;
 
-import android.Manifest;
 import android.animation.ValueAnimator;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -20,9 +19,6 @@ import android.os.Looper;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.provider.Settings;
-import android.speech.RecognitionListener;
-import android.speech.RecognizerIntent;
-import android.speech.SpeechRecognizer;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -88,6 +84,12 @@ public final class NovaImeService extends InputMethodService {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final StringBuilder composing = new StringBuilder();
+    private boolean composingSupported = true;
+    private boolean gliding;
+    private final StringBuilder glidePath = new StringBuilder();
+    private int glidePrefixLen;
+    private boolean glideFirstUpper;
+    private View glideLastKey;
     private final List<String> undoStack = new ArrayList<>();
     private final List<String> redoStack = new ArrayList<>();
     private final Map<View, Drawable> normalBg = new HashMap<>();
@@ -124,9 +126,17 @@ public final class NovaImeService extends InputMethodService {
     private boolean backspaceHeld;
     private int currentPanel = PANEL_KEYS;
 
-    private SpeechRecognizer recognizer;
-    private boolean listening;
-    private ValueAnimator micPulse;
+    private final BroadcastReceiver voiceReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (intent == null || passwordField) return;
+            String text = intent.getStringExtra(VoiceActivity.EXTRA_TEXT);
+            if (TextUtils.isEmpty(text)) return;
+            finalizeComposing(false);
+            commitAndRecord(text.trim() + " ");
+            for (String token : text.split("\\s+")) bumpLearned(token);
+            updateSuggestions();
+        }
+    };
 
     private final List<String> dictWords = new ArrayList<>();
     private final Map<String, Integer> dictRank = new HashMap<>();
@@ -157,13 +167,19 @@ public final class NovaImeService extends InputMethodService {
     public void onCreate() {
         super.onCreate();
         loadDictionary();
+        android.content.IntentFilter filter = new android.content.IntentFilter(VoiceActivity.ACTION_RESULT);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(voiceReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(voiceReceiver, filter);
+        }
     }
 
     @Override
     public void onDestroy() {
         handler.removeCallbacks(backspaceRepeat);
         handler.removeCallbacks(spaceLongPress);
-        stopListening(true);
+        try { unregisterReceiver(voiceReceiver); } catch (RuntimeException ignored) { }
         super.onDestroy();
     }
 
@@ -525,12 +541,40 @@ public final class NovaImeService extends InputMethodService {
                 haptic();
                 showPreview(v, id);
                 if (id == ID_SPACE) handler.postDelayed(spaceLongPress, 550L);
+                char lc = letterForId(id);
+                if (lc != 0 && !symbolsMode) {
+                    glidePath.setLength(0);
+                    glidePath.append(lc);
+                    glidePrefixLen = composing.length();
+                    glideFirstUpper = shiftState > 0;
+                    gliding = false;
+                    glideLastKey = v;
+                }
                 onKeyDown(id);
                 break;
             case MotionEvent.ACTION_MOVE:
+                if (glidePath.length() > 0 && !symbolsMode) {
+                    View hit = hitLetterKey(ev.getRawX(), ev.getRawY());
+                    if (hit != null && hit != glideLastKey) {
+                        char c = letterForKeyView(hit);
+                        if (c != 0) {
+                            glidePath.append(c);
+                            glideLastKey = hit;
+                            gliding = true;
+                            hidePreview();
+                        }
+                    }
+                }
                 break;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
+                if (ev.getActionMasked() == MotionEvent.ACTION_UP && gliding
+                        && glidePath.length() >= 3) {
+                    applyGlideDecode();
+                }
+                gliding = false;
+                glidePath.setLength(0);
+                glideLastKey = null;
                 pressVisual(v, false);
                 hidePreview();
                 stopBackspaceRepeat();
@@ -540,6 +584,101 @@ public final class NovaImeService extends InputMethodService {
                 break;
         }
         return true;
+    }
+
+    private char letterForId(int id) {
+        if (id >= ID_R1 && id < ID_R1 + 10) return ROW1.charAt(id - ID_R1);
+        if (id >= ID_R2 && id < ID_R2 + 9) return ROW2.charAt(id - ID_R2);
+        if (id >= ID_R3 && id < ID_R3 + 7) return ROW3.charAt(id - ID_R3);
+        return 0;
+    }
+
+    private char letterForKeyView(View view) {
+        for (int i = 0; i < r1Keys.length; i++) if (r1Keys[i] == view) return ROW1.charAt(i);
+        for (int i = 0; i < r2Keys.length; i++) if (r2Keys[i] == view) return ROW2.charAt(i);
+        for (int i = 0; i < r3Keys.length; i++) if (r3Keys[i] == view) return ROW3.charAt(i);
+        return 0;
+    }
+
+    private View hitLetterKey(float rawX, float rawY) {
+        View hit = hitInRow(r1Keys, rawX, rawY);
+        if (hit == null) hit = hitInRow(r2Keys, rawX, rawY);
+        if (hit == null) hit = hitInRow(r3Keys, rawX, rawY);
+        return hit;
+    }
+
+    private View hitInRow(TextView[] keys, float rawX, float rawY) {
+        int[] loc = new int[2];
+        for (TextView key : keys) {
+            if (key == null) continue;
+            key.getLocationOnScreen(loc);
+            if (rawX >= loc[0] && rawX <= loc[0] + key.getWidth()
+                    && rawY >= loc[1] && rawY <= loc[1] + key.getHeight()) {
+                return key;
+            }
+        }
+        return null;
+    }
+
+    /** Basic glide decode: best dictionary word the stroke path spells (LCS-ranked). */
+    private void applyGlideDecode() {
+        String decoded = decodeGlide(glidePath.toString());
+        if (decoded == null) return;
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        String cased = glideFirstUpper ? matchCase(decoded, "X") : decoded;
+        String prefix = composing.substring(0, Math.min(glidePrefixLen, composing.length()));
+        String newWord = prefix + cased;
+        if (composingSupported) {
+            composing.setLength(0);
+            composing.append(newWord);
+            ic.setComposingText(composing, 1);
+        } else {
+            // Only the stroke's first letter reached the editor; swap it for the word.
+            ic.deleteSurroundingText(1, 0);
+            ic.commitText(cased, 1);
+            composing.setLength(0);
+            composing.append(newWord);
+        }
+        updateSuggestions();
+    }
+
+    private String decodeGlide(String path) {
+        StringBuilder collapsed = new StringBuilder();
+        for (int i = 0; i < path.length(); i++) {
+            if (i == 0 || path.charAt(i) != path.charAt(i - 1)) collapsed.append(path.charAt(i));
+        }
+        String c = collapsed.toString();
+        if (c.length() < 3) return null;
+        String best = null;
+        int bestLcs = -1;
+        int bestRank = Integer.MAX_VALUE;
+        for (String w : dictWords) {
+            if (w.charAt(0) != c.charAt(0)) continue;
+            if (Math.abs(w.length() - c.length()) > 3) continue;
+            int lcs = lcsLength(c, w);
+            if (lcs < c.length() - 1) continue;
+            int rank = dictRank.get(w);
+            if (lcs > bestLcs || (lcs == bestLcs && rank < bestRank)) {
+                best = w;
+                bestLcs = lcs;
+                bestRank = rank;
+            }
+        }
+        return best;
+    }
+
+    private int lcsLength(String a, String b) {
+        int[] prev = new int[b.length() + 1];
+        for (int i = 1; i <= a.length(); i++) {
+            int[] cur = new int[b.length() + 1];
+            for (int j = 1; j <= b.length(); j++) {
+                cur[j] = a.charAt(i - 1) == b.charAt(j - 1)
+                        ? prev[j - 1] + 1 : Math.max(prev[j], cur[j - 1]);
+            }
+            prev = cur;
+        }
+        return prev[b.length()];
     }
 
     private void pressVisual(View v, boolean down) {
@@ -600,7 +739,18 @@ public final class NovaImeService extends InputMethodService {
         char c = shiftState > 0 ? Character.toUpperCase(lower) : lower;
         composing.append(c);
         InputConnection ic = getCurrentInputConnection();
-        if (ic != null) ic.setComposingText(composing, 1);
+        if (ic != null) {
+            if (composingSupported) {
+                if (!ic.setComposingText(composing, 1)) {
+                    // Some editors cannot compose (setComposingText fails): fall back
+                    // to committing each letter directly so typing still lands.
+                    composingSupported = false;
+                    ic.commitText(String.valueOf(c), 1);
+                }
+            } else {
+                ic.commitText(String.valueOf(c), 1);
+            }
+        }
         if (shiftState == 1) {
             shiftState = 0;
             refreshKeyLabels();
@@ -624,10 +774,19 @@ public final class NovaImeService extends InputMethodService {
         if (composing.length() > 0) {
             String word = composing.toString();
             String corrected = passwordField ? null : bestCorrection(word.toLowerCase(Locale.ROOT));
-            String out = (corrected != null ? matchCase(corrected, word) : word) + " ";
-            ic.commitText(out, 1);
-            recordUndo(out);
-            if (!passwordField) bumpLearned(out.trim());
+            String fixed = corrected != null ? matchCase(corrected, word) : word;
+            if (composingSupported) {
+                String out = fixed + " ";
+                ic.commitText(out, 1);
+                recordUndo(out);
+            } else if (corrected != null && !corrected.equalsIgnoreCase(word)) {
+                ic.deleteSurroundingText(word.length(), 0);
+                ic.commitText(fixed + " ", 1);
+                recordUndo(fixed + " ");
+            } else {
+                ic.commitText(" ", 1);
+            }
+            if (!passwordField) bumpLearned(fixed);
             composing.setLength(0);
             updateSuggestions();
         } else {
@@ -656,10 +815,15 @@ public final class NovaImeService extends InputMethodService {
         haptic();
         if (composing.length() > 0) {
             composing.deleteCharAt(composing.length() - 1);
-            if (composing.length() == 0) {
-                ic.finishComposingText();
+            if (composingSupported) {
+                if (composing.length() == 0) {
+                    ic.finishComposingText();
+                } else if (!ic.setComposingText(composing, 1)) {
+                    composingSupported = false;
+                    ic.deleteSurroundingText(1, 0);
+                }
             } else {
-                ic.setComposingText(composing, 1);
+                ic.deleteSurroundingText(1, 0);
             }
             updateSuggestions();
         } else {
@@ -679,9 +843,18 @@ public final class NovaImeService extends InputMethodService {
         String word = composing.toString();
         String corrected = passwordField ? null : bestCorrection(word.toLowerCase(Locale.ROOT));
         String fixed = corrected != null ? matchCase(corrected, word) : word;
-        String out = withSpace ? fixed + " " : fixed;
-        if (ic != null) ic.commitText(out, 1);
-        recordUndo(out);
+        if (ic != null) {
+            if (composingSupported) {
+                String out = withSpace ? fixed + " " : fixed;
+                ic.commitText(out, 1);
+                recordUndo(out);
+            } else if (corrected != null && !corrected.equalsIgnoreCase(word)) {
+                ic.deleteSurroundingText(word.length(), 0);
+                ic.commitText(fixed, 1);
+                recordUndo(fixed);
+            }
+            if (withSpace && !composingSupported) ic.commitText(" ", 1);
+        }
         if (!passwordField) bumpLearned(fixed);
         composing.setLength(0);
         updateSuggestions();
@@ -863,6 +1036,9 @@ public final class NovaImeService extends InputMethodService {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
         String out = text + " ";
+        if (!composingSupported && composing.length() > 0) {
+            ic.deleteSurroundingText(composing.length(), 0);
+        }
         ic.commitText(out, 1);
         recordUndo(out);
         if (!passwordField) bumpLearned(text);
@@ -1116,114 +1292,21 @@ public final class NovaImeService extends InputMethodService {
 
     // ------------------------------------------------------------ voice
 
-    private void updateMicUi() {
-        if (btnMic == null) return;
-        btnMic.setColorFilter(listening ? accentColor : fgColor);
-        if (listening) {
-            if (micPulse == null) {
-                micPulse = ValueAnimator.ofFloat(1f, 0.45f);
-                micPulse.setDuration(450L);
-                micPulse.setRepeatMode(ValueAnimator.REVERSE);
-                micPulse.setRepeatCount(ValueAnimator.INFINITE);
-                micPulse.addUpdateListener(a -> {
-                    if (btnMic != null) btnMic.setAlpha((Float) a.getAnimatedValue());
-                });
-            }
-            if (!micPulse.isStarted()) micPulse.start();
-        } else {
-            if (micPulse != null) micPulse.cancel();
-            btnMic.setAlpha(1f);
-        }
-    }
-
-    private void stopListening(boolean destroy) {
-        listening = false;
-        updateMicUi();
-        if (recognizer != null) {
-            try {
-                recognizer.stopListening();
-                if (destroy) recognizer.destroy();
-            } catch (RuntimeException ignored) { }
-            if (destroy) recognizer = null;
-        }
-    }
-
+    /**
+     * Hands off to the system speech screen via VoiceActivity, which owns the
+     * microphone permission itself; the result comes back as a broadcast and is
+     * committed here. No RECORD_AUDIO needed, nothing recorded by NOVA.
+     */
     private void toggleListening() {
-        if (listening) {
-            stopListening(true);
-            return;
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
-                && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-                        != PackageManager.PERMISSION_GRANTED) {
-            Toast.makeText(this, "Allow microphone for NOVA Keys in App settings",
-                    Toast.LENGTH_LONG).show();
-            try {
-                Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.fromParts("package", getPackageName(), null));
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(intent);
-            } catch (RuntimeException ignored) { }
+        if (passwordField) {
+            Toast.makeText(this, "Voice typing is off in password fields", Toast.LENGTH_SHORT).show();
             return;
         }
         try {
-            if (recognizer == null) recognizer = SpeechRecognizer.createSpeechRecognizer(this);
-            recognizer.setRecognitionListener(new RecognitionListener() {
-                @Override public void onReadyForSpeech(android.os.Bundle params) { }
-                @Override public void onBeginningOfSpeech() { }
-                @Override public void onRmsChanged(float rmsdB) { }
-                @Override public void onBufferReceived(byte[] buffer) { }
-                @Override public void onEndOfSpeech() { }
-                @Override public void onError(int error) {
-                    listening = false;
-                    updateMicUi();
-                    if (recognizer != null) {
-                        try { recognizer.destroy(); } catch (RuntimeException ignored) { }
-                        recognizer = null;
-                    }
-                    if (error != SpeechRecognizer.ERROR_NO_MATCH
-                            && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                        Toast.makeText(NovaImeService.this, "Voice typing unavailable",
-                                Toast.LENGTH_SHORT).show();
-                    }
-                }
-                @Override public void onResults(android.os.Bundle results) {
-                    listening = false;
-                    updateMicUi();
-                    ArrayList<String> matches = results.getStringArrayList(
-                            SpeechRecognizer.RESULTS_RECOGNITION);
-                    if (matches == null || matches.isEmpty()) return;
-                    String text = matches.get(0);
-                    if (TextUtils.isEmpty(text)) return;
-                    finalizeComposing(false);
-                    commitAndRecord(text + " ");
-                    if (!passwordField) {
-                        for (String token : text.split("\\s+")) bumpLearned(token);
-                    }
-                    updateSuggestions();
-                }
-                @Override public void onPartialResults(android.os.Bundle partialResults) {
-                    if (!listening || suggestionSlots[0] == null) return;
-                    ArrayList<String> matches = partialResults.getStringArrayList(
-                            SpeechRecognizer.RESULTS_RECOGNITION);
-                    if (matches != null && !matches.isEmpty()) {
-                        suggestionSlots[0].setText(matches.get(0));
-                    }
-                }
-                @Override public void onEvent(int eventType, android.os.Bundle params) { }
-            });
-            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag());
-            intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-            intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
-            listening = true;
-            updateMicUi();
-            recognizer.startListening(intent);
+            Intent intent = new Intent(this, VoiceActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
         } catch (RuntimeException e) {
-            listening = false;
-            updateMicUi();
             Toast.makeText(this, "Voice typing unavailable on this phone", Toast.LENGTH_SHORT).show();
         }
     }
@@ -1263,9 +1346,11 @@ public final class NovaImeService extends InputMethodService {
         super.onStartInputView(info, restarting);
         passwordField = isPasswordInput(info);
         composing.setLength(0);
+        composingSupported = true;
+        gliding = false;
+        glidePath.setLength(0);
         symbolsMode = false;
         shiftState = 0;
-        stopListening(false);
         stopBackspaceRepeat();
         handler.removeCallbacks(spaceLongPress);
         hidePreview();
@@ -1289,7 +1374,6 @@ public final class NovaImeService extends InputMethodService {
     @Override
     public void onFinishInputView(boolean finishingInput) {
         super.onFinishInputView(finishingInput);
-        stopListening(false);
         stopBackspaceRepeat();
         handler.removeCallbacks(spaceLongPress);
         hidePreview();

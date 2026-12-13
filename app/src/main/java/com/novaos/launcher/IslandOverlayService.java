@@ -65,6 +65,8 @@ public final class IslandOverlayService extends Service {
     private SeekBar islandSeek;
     private LinearLayout islandCustomRow;
     private android.widget.HorizontalScrollView islandCustomScroll;
+    private android.widget.FrameLayout islandCustomWrap;
+    private View islandCustomFadeL;
     private LinearLayout islandMusicRow;
     private ImageView islandHeroArt, islandHeroIcon;
     private TextView islandHeroTitle, islandHeroLine;
@@ -229,7 +231,7 @@ public final class IslandOverlayService extends Service {
         island = new LinearLayout(this);
         island.setOrientation(LinearLayout.VERTICAL);
         island.setPadding(dp(14), dp(8), dp(16), dp(8));
-        island.setBackground(NovaTheme.glassStrong(this, 26));
+        island.setBackground(NovaTheme.panel(this, 26));
         NovaTheme.elevate(island, this, 16);
         island.setClickable(true);
         island.setContentDescription("NOVA Dynamic Island. Tap to expand controls; long press to open its app.");
@@ -463,7 +465,20 @@ public final class IslandOverlayService extends Service {
         islandCustomScroll.setHorizontalScrollBarEnabled(false);
         islandCustomRow.setVisibility(View.VISIBLE);
         islandCustomScroll.addView(islandCustomRow);
-        island.addView(islandCustomScroll);
+        android.widget.FrameLayout islandCustomWrap = new android.widget.FrameLayout(this);
+        islandCustomWrap.addView(islandCustomScroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        View fadeRight = makeCustomFade(true);
+        islandCustomWrap.addView(fadeRight, new FrameLayout.LayoutParams(dp(28),
+                ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
+        islandCustomFadeL = makeCustomFade(false);
+        islandCustomWrap.addView(islandCustomFadeL, new FrameLayout.LayoutParams(dp(28),
+                ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+        islandCustomFadeL.setAlpha(0f);
+        islandCustomScroll.setOnScrollChangeListener((v, scrollX, oldScrollX) ->
+                islandCustomFadeL.setAlpha(scrollX > 0 ? 1f : 0f));
+        this.islandCustomWrap = islandCustomWrap;
+        island.addView(islandCustomWrap);
 
         island.setOnClickListener(v -> {
             if (islandMerged) {
@@ -539,6 +554,16 @@ public final class IslandOverlayService extends Service {
             if (islandEqAnimator != null) islandEqAnimator.cancel();
             for (View bar : islandEqBars) bar.setScaleY(0.3f);
         }
+    }
+
+    /** Edge fade for the custom-action row: pills dissolve into the glass at the edges. */
+    private View makeCustomFade(boolean rightEdge) {
+        View fade = new View(this);
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                rightEdge ? new int[]{0x00000000, 0xF01A2436}
+                        : new int[]{0xF01A2436, 0x00000000});
+        fade.setBackground(g);
+        return fade;
     }
 
     private ImageView islandControlButton(int iconRes, String description, Runnable action) {
@@ -656,7 +681,7 @@ public final class IslandOverlayService extends Service {
         if (islandControls != null) islandControls.setVisibility(expanded ? View.VISIBLE : View.GONE);
         if (islandMusicRow != null) islandMusicRow.setVisibility(expanded && music ? View.VISIBLE : View.GONE);
         if (islandSeekRow != null) islandSeekRow.setVisibility(expanded && musicSeek ? View.VISIBLE : View.GONE);
-        if (islandCustomScroll != null) islandCustomScroll.setVisibility(expanded && showCustom ? View.VISIBLE : View.GONE);
+        if (islandCustomWrap != null) islandCustomWrap.setVisibility(expanded && showCustom ? View.VISIBLE : View.GONE);
     }
 
     /** Smoothly grows/shrinks the window to the destination height (every expanded row). */
@@ -668,7 +693,7 @@ public final class IslandOverlayService extends Service {
         int visControls = islandControls == null ? View.GONE : islandControls.getVisibility();
         int visMusic = islandMusicRow == null ? View.GONE : islandMusicRow.getVisibility();
         int visSeek = islandSeekRow == null ? View.GONE : islandSeekRow.getVisibility();
-        int visCustom = islandCustomScroll == null ? View.GONE : islandCustomScroll.getVisibility();
+        int visCustom = islandCustomWrap == null ? View.GONE : islandCustomWrap.getVisibility();
         applyExpandedRows(expand);
         int width = getResources().getDisplayMetrics().widthPixels;
         island.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
@@ -685,7 +710,7 @@ public final class IslandOverlayService extends Service {
             if (islandControls != null) islandControls.setVisibility(visControls);
             if (islandMusicRow != null) islandMusicRow.setVisibility(visMusic);
             if (islandSeekRow != null) islandSeekRow.setVisibility(visSeek);
-            if (islandCustomScroll != null) islandCustomScroll.setVisibility(visCustom);
+            if (islandCustomWrap != null) islandCustomWrap.setVisibility(visCustom);
         }
         islandHeightAnimator = ValueAnimator.ofInt(start, end);
         islandHeightAnimator.setDuration(expand ? 340L : 250L);

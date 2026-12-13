@@ -24,8 +24,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- Timer-done vibration from the Dynamic Island timer. -->
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- NOVA Keys voice typing only; granted by the user in NOVA Settings, never used otherwise. -->
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
@@ -83,6 +81,13 @@
             android:name=".IslandOverlayService"
             android:exported="false"
             android:label="NOVA Dynamic Island (over apps)" />
+
+        <!-- Voice typing trampoline: system speech screen, result forwarded to the IME. -->
+        <activity
+            android:name=".VoiceActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- NOVA Keys: the docked glass keyboard. Suggestions come from a bundled
              English+Taglish word list plus words learned on-device; password fields
