@@ -1225,10 +1225,15 @@ public class HomeActivity extends Activity {
             int top = Math.max(dp(24), dm.heightPixels - height - dp(88));
             ActivityOptions options = ActivityOptions.makeBasic();
             options.setLaunchBounds(new Rect(left, top, left + width, top + height));
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                // Public Android 11 API for freeform; Vivo's hidden-key handling is unreliable.
+                try {
+                    options.setLaunchWindowingMode(ActivityInfo.WINDOWING_MODE_FREEFORM);
+                } catch (RuntimeException ignored) { }
+            }
             android.os.Bundle launchOptions = options.toBundle();
             if (Build.VERSION.SDK_INT == Build.VERSION_CODES.R) {
-                // Android 11's hidden ActivityOptions key requests WINDOWING_MODE_FREEFORM (5).
-                // This is best-effort; Vivo may ignore it or reject it.
+                // Keep the hidden key too: some OEM builds still honour it.
                 launchOptions.putInt("android.activity.windowingMode", 5);
             }
             Toast.makeText(this, "Requesting " + sizeName + " freeform window.", Toast.LENGTH_SHORT).show();
@@ -1237,8 +1242,33 @@ public class HomeActivity extends Activity {
         } catch (ActivityNotFoundException ex) {
             Toast.makeText(this, "This app could not be opened", Toast.LENGTH_LONG).show();
         } catch (RuntimeException ex) {
-            Toast.makeText(this, "Freeform was rejected; opening normally", Toast.LENGTH_LONG).show();
-            launch(e);
+            // Vivo often rejects freeform outright; split-screen primary is the closest fallback.
+            try {
+                android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+                int splitHeight = Math.max(dp(260), Math.round(dm.heightPixels * heightFraction));
+                int splitTop = Math.max(dp(24), dm.heightPixels - splitHeight - dp(88));
+                ActivityOptions split = ActivityOptions.makeBasic();
+                split.setLaunchBounds(new Rect(dp(12), splitTop,
+                        dm.widthPixels - dp(12), splitTop + splitHeight));
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    try {
+                        split.setLaunchWindowingMode(
+                                ActivityInfo.WINDOWING_MODE_SPLIT_SCREEN_PRIMARY);
+                    } catch (RuntimeException ignored) { }
+                }
+                android.os.Bundle splitOptions = split.toBundle();
+                if (Build.VERSION.SDK_INT == Build.VERSION_CODES.R) {
+                    splitOptions.putInt("android.activity.windowingMode", 1);
+                }
+                Toast.makeText(this, "Freeform refused — opening in split screen.",
+                        Toast.LENGTH_LONG).show();
+                startActivity(i, splitOptions);
+                RecentApps.record(this, e.pkg);
+            } catch (RuntimeException fallbackEx) {
+                Toast.makeText(this, "Floating was rejected; opening normally",
+                        Toast.LENGTH_LONG).show();
+                launch(e);
+            }
         }
     }
 
