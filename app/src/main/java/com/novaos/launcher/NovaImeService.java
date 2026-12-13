@@ -124,6 +124,7 @@ public final class NovaImeService extends InputMethodService {
 
     private boolean darkTheme;
     private int fgColor, dimColor, accentColor;
+    private int lastShiftShown = -1;
     private Drawable keyBgDrawable, enterBgDrawable, pressedBgDrawable, pillBgDrawable;
 
     private boolean symbolsMode;
@@ -242,8 +243,10 @@ public final class NovaImeService extends InputMethodService {
         super.onCreate();
         try {
             if (getWindow() != null && getWindow().getWindow() != null) {
+                // Transparent: the rounded panel supplies its own opaque base, so the window's
+                // square corners no longer show as black.
                 getWindow().getWindow().setBackgroundDrawable(
-                        new android.graphics.drawable.ColorDrawable(0xFF05070C));
+                        new android.graphics.drawable.ColorDrawable(0x00000000));
             }
         } catch (RuntimeException ignored) { }
         loadDictionary();
@@ -337,7 +340,10 @@ public final class NovaImeService extends InputMethodService {
                         : new int[]{0xF2FFFFFF, 0xEAF2F8FF, 0xDFE3EDFB});
         float r = dp(24);
         bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
-        panel.setBackground(bg);
+        GradientDrawable base = new GradientDrawable();
+        base.setColor(darkTheme ? 0xFF0B1019 : 0xFFEEF3FB);
+        base.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        panel.setBackground(new android.graphics.drawable.LayerDrawable(new Drawable[]{base, bg}));
         frame.addView(panel, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -612,6 +618,7 @@ public final class NovaImeService extends InputMethodService {
     }
 
     private void showPanel(int panel) {
+        boolean changed = panel != currentPanel;
         currentPanel = panel;
         if (keysPanel == null) return;
         keysPanel.setVisibility(panel == PANEL_KEYS ? View.VISIBLE : View.GONE);
@@ -620,11 +627,28 @@ public final class NovaImeService extends InputMethodService {
         if (suggestionsArea != null) {
             suggestionsArea.setVisibility(panel == PANEL_KEYS ? View.VISIBLE : View.INVISIBLE);
         }
+        if (changed) {
+            View shown = panel == PANEL_KEYS ? keysPanel : panel == PANEL_CLIP ? clipboardPanel : emojiPanel;
+            if (shown != null) Motion.enter(shown, dp(10), 0.99f, 0L, 190L);
+        }
         if (btnClipboard != null) btnClipboard.setColorFilter(panel == PANEL_CLIP ? accentColor : fgColor);
         if (btnEmoji != null) btnEmoji.setColorFilter(panel == PANEL_EMOJI ? accentColor : fgColor);
     }
 
     // ------------------------------------------------------------ key handling
+
+    /** Rows dip and settle one after another when the layout switches between letters and symbols. */
+    private void flashKeyRows() {
+        TextView[][] rows = {numKeys, r1Keys, r2Keys, r3Keys};
+        for (int row = 0; row < rows.length; row++) {
+            for (TextView key : rows[row]) {
+                if (key == null) continue;
+                key.animate().cancel();
+                key.setAlpha(0.25f);
+                key.animate().alpha(1f).setStartDelay(row * 28L).setDuration(170L).start();
+            }
+        }
+    }
 
     private void refreshKeyLabels() {
         for (int i = 0; i < numKeys.length; i++) {
@@ -637,6 +661,14 @@ public final class NovaImeService extends InputMethodService {
         refreshRowLabels(r3Keys, ROW3, SYM_R3);
         if (modeKey != null) modeKey.setText(symbolsMode ? "ABC" : "?123");
         if (shiftIcon != null) {
+            if (shiftState != lastShiftShown) {
+                lastShiftShown = shiftState;
+                shiftIcon.animate().cancel();
+                shiftIcon.setScaleX(0.7f);
+                shiftIcon.setScaleY(0.7f);
+                shiftIcon.animate().scaleX(1f).scaleY(1f).setDuration(220L)
+                        .setInterpolator(new android.view.animation.OvershootInterpolator(3f)).start();
+            }
             shiftIcon.setColorFilter(!symbolsMode && shiftState > 0 ? accentColor : fgColor);
             shiftIcon.setAlpha(!symbolsMode && shiftState == 2 ? 1f : 0.85f);
         }
@@ -870,6 +902,7 @@ public final class NovaImeService extends InputMethodService {
         } else if (id == ID_MODE) {
             finalizeComposing(false);
             symbolsMode = !symbolsMode;
+            flashKeyRows();
             if (symbolsMode) shiftState = 0;
             refreshKeyLabels();
         } else if (id == ID_SPACE) {
@@ -1185,7 +1218,12 @@ public final class NovaImeService extends InputMethodService {
         for (int i = 0; i < suggestionSlots.length; i++) {
             String text = i < suggestions.size()
                     ? matchCase(suggestions.get(i), composing.toString()) : "";
+            boolean differs = !text.contentEquals(suggestionSlots[i].getText());
             suggestionSlots[i].setText(text);
+            if (differs && !text.isEmpty()) {
+                suggestionSlots[i].setAlpha(0f);
+                suggestionSlots[i].animate().alpha(1f).setDuration(130L).start();
+            }
         }
     }
 
@@ -1369,6 +1407,7 @@ public final class NovaImeService extends InputMethodService {
             });
             clipContent.addView(item);
         }
+        Motion.enter(clipContent, dp(8), 0.995f, 0L, 170L);
     }
 
     // ------------------------------------------------------------ emoji
@@ -1424,6 +1463,7 @@ public final class NovaImeService extends InputMethodService {
             addEmojiGrid(recent);
         }
         addEmojiGrid(java.util.Arrays.asList(EMOJI_CATS[emojiCat]));
+        Motion.enter(emojiContent, dp(8), 0.995f, 0L, 170L);
     }
 
     private TextView emojiHeader(String text) {

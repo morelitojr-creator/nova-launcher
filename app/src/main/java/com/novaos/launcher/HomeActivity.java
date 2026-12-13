@@ -1551,7 +1551,7 @@ public class HomeActivity extends Activity {
         dynamicIslandCustomRow.setVisibility(View.GONE);
         dynamicIslandCustomScroll = new android.widget.HorizontalScrollView(this);
         dynamicIslandCustomScroll.setHorizontalScrollBarEnabled(false);
-        dynamicIslandCustomRow.setVisibility(View.VISIBLE);
+        reveal(dynamicIslandCustomRow);
         dynamicIslandCustomScroll.addView(dynamicIslandCustomRow);
         android.widget.FrameLayout dynamicIslandCustomWrap = new android.widget.FrameLayout(this);
         dynamicIslandCustomWrap.addView(dynamicIslandCustomScroll, new FrameLayout.LayoutParams(
@@ -1709,7 +1709,7 @@ public class HomeActivity extends Activity {
 
     private void showIslandReply() {
         if (dynamicIslandReplyRow == null || dynamicIslandReplyText == null) return;
-        dynamicIslandReplyRow.setVisibility(View.VISIBLE);
+        reveal(dynamicIslandReplyRow);
         Motion.pop(dynamicIslandReplyRow, 0.95f, 0L, 200L);
         restartIslandCollapse();
         dynamicIslandReplyText.requestFocus();
@@ -1846,7 +1846,7 @@ public class HomeActivity extends Activity {
         int mergedTop = Math.max(0, (cutoutTop() - mergedHeight) / 2);
         int normalTop = cutoutTop() + dp(6);
         if (!merged) {
-            dynamicIslandLabels.setVisibility(View.VISIBLE);
+            reveal(dynamicIslandLabels);
             dynamicIslandLabels.setAlpha(0f);
             dynamicIslandLabels.animate().alpha(1f).setDuration(220L).start();
         } else {
@@ -2630,6 +2630,14 @@ public class HomeActivity extends Activity {
         updatingSlider = false;
         boolean can = Settings.System.canWrite(this);
         brightnessNote.setText(can ? "Brightness" : "Brightness (move the slider to allow NOVA Launcher to change it)");
+    }
+
+    /** Fade a hidden view in instead of popping it. Already-visible views are left alone. */
+    private void reveal(View view) {
+        if (view == null || view.getVisibility() == View.VISIBLE) return;
+        view.setAlpha(0f);
+        view.setVisibility(View.VISIBLE);
+        view.animate().alpha(1f).setDuration(160L).start();
     }
 
     private void openPanel() {
