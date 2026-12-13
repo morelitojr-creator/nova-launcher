@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException;
 import android.app.ActivityOptions;
 import android.content.Intent;
 import android.graphics.Rect;
+import android.util.Log;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.content.pm.ApplicationInfo;
@@ -954,9 +955,20 @@ public class NavService extends AccessibilityService {
                 return;
             }
             android.graphics.Rect bounds = new android.graphics.Rect();
-            if (event.getSource() != null) event.getSource().getBoundsInScreen(bounds);
+            for (android.view.accessibility.AccessibilityWindowInfo window : getWindows()) {
+                if (window != null && window.getPackageName() != null
+                        && pkg.contentEquals(window.getPackageName())) {
+                    window.getBoundsInScreen(bounds);
+                    break;
+                }
+            }
+            if (bounds.isEmpty() && event.getSource() != null) {
+                event.getSource().getBoundsInScreen(bounds);
+            }
             String cls = prefs.getString("float_target_cls", "");
             clearFloatTarget(prefs);
+            Log.i("NovaFloat", "target=" + pkg + " bounds=" + bounds
+                    + " screen=" + screenWidth + "x" + screenHeight);
             boolean fullscreen = bounds.height() > screenHeight * 0.92
                     && bounds.width() > screenWidth * 0.92;
             if (!fullscreen || cls.isEmpty()) return;
@@ -979,7 +991,12 @@ public class NavService extends AccessibilityService {
             }
             Toast.makeText(this, "Opened fullscreen — retrying in split screen",
                     Toast.LENGTH_LONG).show();
-            startActivity(intent, launchOptions);
+            try {
+                startActivity(intent, launchOptions);
+                Log.i("NovaFloat", "split retry launched for " + pkg);
+            } catch (RuntimeException ex) {
+                Log.e("NovaFloat", "split retry failed for " + pkg, ex);
+            }
         } catch (RuntimeException ignored) { }
     }
 
