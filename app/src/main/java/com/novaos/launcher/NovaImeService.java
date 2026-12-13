@@ -101,7 +101,7 @@ public final class NovaImeService extends InputMethodService {
     private LinearLayout keysPanel;
     private View clipboardPanel;
     private View emojiPanel;
-    private View suggestionsArea;
+    private LinearLayout suggestionsArea;
     private final TextView[] suggestionSlots = new TextView[3];
     private ImageView btnClipboard, btnUndo, btnMic, btnEmoji;
     private ImageView shiftIcon;
