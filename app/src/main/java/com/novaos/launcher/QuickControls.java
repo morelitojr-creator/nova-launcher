@@ -607,7 +607,11 @@ final class QuickControls {
 
     void refresh() {
         if (panel == null) return;
-        if (modeChip != null) modeChip.setText(expanded ? "Less" : "More");
+        if (modeChip != null) {
+            modeChip.setText(expanded ? "Less" : "More");
+            styleChip(modeChip, expanded);
+        }
+        if (editChip != null) styleChip(editChip, editing);
         for (java.util.Map.Entry<String, TextView> entry : tileViews.entrySet()) {
             styleTile(entry.getValue(), entry.getKey());
         }
@@ -1042,13 +1046,24 @@ final class QuickControls {
         expanded = !expanded;
         saveConfig();
         rebuildContent();
+        Motion.pop(content, 0.99f, 0L, 180L);
         refresh();
     }
 
     private void toggleEdit() {
         editing = !editing;
         rebuildContent();
+        Motion.pop(content, 0.99f, 0L, 180L);
         refresh();
+    }
+
+    /** Accent fill for a chip whose mode is active, glass otherwise. */
+    private void styleChip(TextView chip, boolean active) {
+        if (chip == null) return;
+        chip.setTextColor(active ? NovaTheme.BG : NovaTheme.TEXT);
+        chip.setBackground(NovaTheme.pill(activity, 14,
+                active ? 0xC47AA2FF : 0x1FFFFFFF,
+                active ? 0x33D7F2FF : 0x22FFFFFF));
     }
 
     // ------------------------------------------------------------------ layout
