@@ -3,7 +3,7 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.view.animation.DecelerateInterpolator;
-import android.view.animation.OvershootInterpolator;
+import android.view.animation.PathInterpolator;
 
 import android.app.Activity;
 import android.app.ActivityOptions;
@@ -1698,9 +1698,6 @@ public class HomeActivity extends Activity {
             for (int i = 0; i < row.getChildCount(); i++) {
                 Motion.pop(row.getChildAt(i), 0.55f, i * 45L, 300L);
             }
-            if (dynamicIslandMusicRow != null && dynamicIslandMusicRow.getVisibility() == View.VISIBLE) {
-                Motion.pop(dynamicIslandMusicRow, 0.96f, 60L, 260L);
-            }
             if (dynamicIslandArt != null && dynamicIslandArt.getVisibility() == View.VISIBLE) {
                 Motion.pop(dynamicIslandArt, 0.9f, 0L, 260L);
             } else if (dynamicIslandIcon != null) {
@@ -1790,7 +1787,7 @@ public class HomeActivity extends Activity {
         row.animate().cancel();
         row.setAlpha(0f);
         row.setTranslationY(-dp(6));
-        row.animate().alpha(1f).translationY(0f).setStartDelay(90L).setDuration(260L)
+        row.animate().alpha(1f).translationY(0f).setDuration(240L)
                 .setInterpolator(new DecelerateInterpolator(1.6f)).start();
     }
 
@@ -1830,9 +1827,10 @@ public class HomeActivity extends Activity {
             if (dynamicIslandCustomWrap != null) dynamicIslandCustomWrap.setVisibility(visCustom);
         }
         islandHeightAnimator = ValueAnimator.ofInt(start, end);
-        islandHeightAnimator.setDuration(expand ? 340L : 250L);
+        islandHeightAnimator.setDuration(expand ? 280L : 220L);
         islandHeightAnimator.setInterpolator(expand
-                ? new OvershootInterpolator(0.7f) : new DecelerateInterpolator(1.6f));
+                ? new PathInterpolator(0.2f, 0f, 0f, 1f)
+                : new DecelerateInterpolator(1.6f));
         islandHeightAnimator.addUpdateListener(a -> {
             lp.height = (Integer) a.getAnimatedValue();
             dynamicIsland.setLayoutParams(lp);

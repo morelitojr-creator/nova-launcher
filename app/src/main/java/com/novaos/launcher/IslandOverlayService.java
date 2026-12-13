@@ -3,7 +3,7 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.view.animation.DecelerateInterpolator;
-import android.view.animation.OvershootInterpolator;
+import android.view.animation.PathInterpolator;
 
 import android.app.Service;
 import android.content.BroadcastReceiver;
@@ -51,6 +51,8 @@ public final class IslandOverlayService extends Service {
     private static volatile boolean running;
 
     private WindowManager wm;
+    private FrameLayout islandHost;
+    private FrameLayout.LayoutParams islandChildLp;
     private LinearLayout island;
     private ImageView islandIcon;
     private LinearLayout islandLabels;
@@ -106,8 +108,8 @@ public final class IslandOverlayService extends Service {
                 stopSelf();
                 return;
             }
-            if (island != null && island.getParent() == null) {
-                try { wm.addView(island, islandParams()); } catch (RuntimeException ignored) { }
+            if (islandHost != null && islandHost.getParent() == null) {
+                try { wm.addView(islandHost, islandParams()); } catch (RuntimeException ignored) { }
             }
             render();
             handler.postDelayed(this, 5000L);
@@ -169,9 +171,11 @@ public final class IslandOverlayService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (island == null) buildIsland();
+        if (islandHost == null) buildIsland();
         try {
-            if (island.getParent() == null) wm.addView(island, islandParams());
+            if (islandHost != null && islandHost.getParent() == null) {
+                wm.addView(islandHost, islandParams());
+            }
         } catch (RuntimeException ignored) { }
         render();
         IslandKeepAliveJobService.schedule(this);
@@ -504,6 +508,14 @@ public final class IslandOverlayService extends Service {
         });
         island.setOnLongClickListener(v -> { openTarget(); return true; });
         Motion.applyPress(island);
+
+        // Window root stays put while the island itself grows/shrinks; resizing the
+        // window once per transition avoids a WindowManager relayout on every frame.
+        islandHost = new FrameLayout(this);
+        islandChildLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        islandHost.addView(island, islandChildLp);
     }
 
     private TextView islandSeekTimeLabel() {
@@ -610,9 +622,6 @@ public final class IslandOverlayService extends Service {
             for (int i = 0; i < row.getChildCount(); i++) {
                 Motion.pop(row.getChildAt(i), 0.55f, i * 45L, 300L);
             }
-            if (islandMusicRow != null && islandMusicRow.getVisibility() == View.VISIBLE) {
-                Motion.pop(islandMusicRow, 0.96f, 60L, 260L);
-            }
             if (islandArt != null && islandArt.getVisibility() == View.VISIBLE) {
                 Motion.pop(islandArt, 0.9f, 0L, 260L);
             } else if (islandIcon != null) {
@@ -622,7 +631,7 @@ public final class IslandOverlayService extends Service {
     }
 
     private void setIslandFocusable(boolean focusable) {
-        if (islandLp == null || wm == null || island == null) return;
+        if (islandLp == null || wm == null || island == null || islandHost == null) return;
         if (focusable) {
             islandLp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
             islandLp.flags |= WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
@@ -630,7 +639,7 @@ public final class IslandOverlayService extends Service {
             islandLp.flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
             islandLp.flags &= ~WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
         }
-        try { wm.updateViewLayout(island, islandLp); } catch (RuntimeException ignored) { }
+        try { wm.updateViewLayout(islandHost, islandLp); } catch (RuntimeException ignored) { }
     }
 
     private void showIslandReply() {
@@ -716,13 +725,14 @@ public final class IslandOverlayService extends Service {
         row.animate().cancel();
         row.setAlpha(0f);
         row.setTranslationY(-dp(6));
-        row.animate().alpha(1f).translationY(0f).setStartDelay(90L).setDuration(260L)
+        row.animate().alpha(1f).translationY(0f).setDuration(240L)
                 .setInterpolator(new DecelerateInterpolator(1.6f)).start();
     }
 
-    /** Smoothly grows/shrinks the window to the destination height (every expanded row). */
+    /** Smoothly grows/shrinks the island to the destination height (every expanded row). */
     private void animateIslandHeight(boolean expand) {
-        if (island == null || islandLp == null || wm == null) return;
+        if (island == null || islandHost == null || islandChildLp == null
+                || islandLp == null || wm == null) return;
         final int generation = ++islandAnimGeneration;
         if (islandHeightAnimator != null) islandHeightAnimator.cancel();
         int start = island.getHeight();
@@ -740,36 +750,59 @@ public final class IslandOverlayService extends Service {
         island.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         int end = island.getMeasuredHeight();
-        if (start <= 0 || end <= 0) return;
-        if (start == end) {
-            islandLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-            try { wm.updateViewLayout(island, islandLp); } catch (RuntimeException ignored) { }
-            return;
-        }
         if (!expand) {
-            // Keep the old rows on screen while the window shrinks; hide at the end.
+            // Keep the old rows on screen while the island shrinks; hide at the end.
             if (islandControls != null) islandControls.setVisibility(visControls);
             if (islandMusicRow != null) islandMusicRow.setVisibility(visMusic);
             if (islandSeekRow != null) islandSeekRow.setVisibility(visSeek);
             if (islandCustomWrap != null) islandCustomWrap.setVisibility(visCustom);
         }
+        if (start <= 0 || end <= 0) {
+            if (!expand) applyExpandedRows(false);
+            resetIslandWindow();
+            return;
+        }
+        if (start == end) {
+            if (!expand) applyExpandedRows(false);
+            resetIslandWindow();
+            return;
+        }
+        // Pin the window to the larger size once. From here only the island view's
+        // height changes, so WindowManager is not relaid out on every frame.
+        islandChildLp.height = start;
+        island.setLayoutParams(islandChildLp);
+        islandLp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        islandLp.height = Math.max(start, end);
+        try { wm.updateViewLayout(islandHost, islandLp); } catch (RuntimeException ignored) { }
+
         islandHeightAnimator = ValueAnimator.ofInt(start, end);
-        islandHeightAnimator.setDuration(expand ? 340L : 250L);
+        islandHeightAnimator.setDuration(expand ? 280L : 220L);
         islandHeightAnimator.setInterpolator(expand
-                ? new OvershootInterpolator(0.7f) : new DecelerateInterpolator(1.6f));
+                ? new PathInterpolator(0.2f, 0f, 0f, 1f)
+                : new DecelerateInterpolator(1.6f));
         islandHeightAnimator.addUpdateListener(a -> {
-            islandLp.height = (Integer) a.getAnimatedValue();
-            try { wm.updateViewLayout(island, islandLp); } catch (RuntimeException ignored) { }
+            islandChildLp.height = (Integer) a.getAnimatedValue();
+            island.setLayoutParams(islandChildLp);
         });
         islandHeightAnimator.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
                 if (generation != islandAnimGeneration) return;
-                islandLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
                 if (!expand) applyExpandedRows(false);
-                try { wm.updateViewLayout(island, islandLp); } catch (RuntimeException ignored) { }
+                resetIslandWindow();
             }
         });
         islandHeightAnimator.start();
+    }
+
+    /** Restores wrap-content sizing and clears the transition touch block. */
+    private void resetIslandWindow() {
+        if (island == null || islandHost == null || islandChildLp == null
+                || islandLp == null || wm == null) return;
+        islandChildLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+        island.setLayoutParams(islandChildLp);
+        islandLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+        islandLp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        try { wm.updateViewLayout(islandHost, islandLp); } catch (RuntimeException ignored) { }
     }
 
     private void restartIslandCollapse() {
@@ -824,7 +857,7 @@ public final class IslandOverlayService extends Service {
             float f = (Integer) a.getAnimatedValue() / 1000f;
             islandLp.height = startHeight + Math.round((endHeight - startHeight) * f);
             islandLp.y = startY + Math.round((endY - startY) * f);
-            try { wm.updateViewLayout(island, islandLp); } catch (RuntimeException ignored) { }
+            try { wm.updateViewLayout(islandHost, islandLp); } catch (RuntimeException ignored) { }
         });
         islandMergeAnimator.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
@@ -836,7 +869,7 @@ public final class IslandOverlayService extends Service {
                     islandLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
                 }
                 islandLp.y = endY;
-                try { wm.updateViewLayout(island, islandLp); } catch (RuntimeException ignored) { }
+                try { wm.updateViewLayout(islandHost, islandLp); } catch (RuntimeException ignored) { }
             }
         });
         islandMergeAnimator.start();
@@ -1053,9 +1086,13 @@ public final class IslandOverlayService extends Service {
     }
 
     private void removeIsland() {
-        if (wm != null && island != null && island.getParent() != null) {
-            try { wm.removeView(island); } catch (RuntimeException ignored) { }
+        if (islandHeightAnimator != null) islandHeightAnimator.cancel();
+        if (islandMergeAnimator != null) islandMergeAnimator.cancel();
+        if (wm != null && islandHost != null && islandHost.getParent() != null) {
+            try { wm.removeView(islandHost); } catch (RuntimeException ignored) { }
         }
         island = null;
+        islandHost = null;
+        islandChildLp = null;
     }
 }
