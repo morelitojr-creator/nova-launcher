@@ -174,6 +174,7 @@ public class HomeActivity extends Activity {
     private Dialog movieDialog;
     private View dynamicIslandRestore;
     private boolean movieMode;
+    private boolean keyboardShown;
     private Runnable movieChromeHider;
 
     // control panel
@@ -346,6 +347,21 @@ public class HomeActivity extends Activity {
         frame.addView(novaWorkspace, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         buildPanel(frame);
         setContentView(frame);
+        // Keyboard state: while the IME is up the island collapses so its controls do not
+        // compete with typing; it returns to its normal compact state when the IME closes.
+        final View decor = getWindow().getDecorView();
+        decor.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+            android.graphics.Rect visible = new android.graphics.Rect();
+            decor.getWindowVisibleDisplayFrame(visible);
+            int screenH = getResources().getDisplayMetrics().heightPixels;
+            boolean keyboard = screenH - visible.bottom > dp(140);
+            if (keyboard == keyboardShown) return;
+            keyboardShown = keyboard;
+            if (keyboard) {
+                setIslandExpanded(false);
+                setIslandMerged(false);
+            }
+        });
         Motion.enter(dynamicIsland, dp(-6), 0.97f, 20L, 320L);
         Motion.enter(clockBox, dp(18), 0.985f, 75L, 340L);
         Motion.enter(dock, dp(12), 0.985f, 150L, 320L);
