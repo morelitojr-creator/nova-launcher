@@ -348,8 +348,12 @@ public class NavService extends AccessibilityService {
         WindowManager.LayoutParams bgParams = overlayParams(totalW, totalH);
         bgParams.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
         if (rail) {
-            bgParams.gravity = Gravity.CENTER_VERTICAL
-                    | (railLeft ? Gravity.START : Gravity.END);
+            // Position the backing from the same metrics as the buttons: END gravity
+            // hugs the physical edge while DisplayMetrics excludes the system nav inset,
+            // which left the buttons sticking out of the glass box.
+            bgParams.gravity = Gravity.BOTTOM | Gravity.LEFT;
+            bgParams.x = railLeft ? 0 : screenWidth - totalW;
+            bgParams.y = Math.max(0, (screenHeight - totalH) / 2);
         } else {
             bgParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
             bgParams.y = bottomMargin;
@@ -367,7 +371,7 @@ public class NavService extends AccessibilityService {
         int[] xs = new int[buttonCount];
         int[] ys = new int[buttonCount];
         if (rail) {
-            int railX = railLeft ? padX : screenWidth - buttonW - padX;
+            int railX = (railLeft ? 0 : screenWidth - totalW) + padX;
             int step = buttonH + gap;
             int top = (screenHeight - (step * buttonCount - gap)) / 2;
             for (int i = 0; i < buttonCount; i++) {
