@@ -956,9 +956,12 @@ public class NavService extends AccessibilityService {
             }
             android.graphics.Rect bounds = new android.graphics.Rect();
             for (android.view.accessibility.AccessibilityWindowInfo window : getWindows()) {
-                if (window != null && window.getPackageName() != null
-                        && pkg.contentEquals(window.getPackageName())) {
-                    window.getBoundsInScreen(bounds);
+                if (window == null) continue;
+                android.view.accessibility.AccessibilityNodeInfo root = window.getRoot();
+                if (root != null && root.getPackageName() != null
+                        && pkg.contentEquals(root.getPackageName())) {
+                    root.getBoundsInScreen(bounds);
+                    root.recycle();
                     break;
                 }
             }
