@@ -136,6 +136,7 @@ public class HomeActivity extends Activity {
     private TextView dynamicIslandTitle, dynamicIslandDetail;
     private ImageView dynamicIslandArt;
     private LinearLayout dynamicIslandControls;
+    private LinearLayout dynamicIslandNavRow;
     private ImageView dynamicIslandPlayPause, dynamicIslandPrev, dynamicIslandNext;
     private ImageView dynamicIslandReply, dynamicIslandDismiss;
     private LinearLayout dynamicIslandReplyRow;
@@ -205,6 +206,13 @@ public class HomeActivity extends Activity {
     private final BroadcastReceiver islandReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { renderDynamicIsland(); }
     };
+
+    /** Island content updates plus nav-bar visibility changes (the island nav row follows it). */
+    private IntentFilter islandFilter() {
+        IntentFilter filter = new IntentFilter(DynamicIslandService.ACTION_UPDATED);
+        filter.addAction(NavService.ACTION_NAV_STATE);
+        return filter;
+    }
 
     private int dp(int v) {
         return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()));
@@ -510,7 +518,7 @@ public class HomeActivity extends Activity {
         pf.addAction(Intent.ACTION_PACKAGE_REPLACED);
         pf.addDataScheme("package");
         registerReceiver(packageReceiver, pf);
-        registerReceiver(islandReceiver, new IntentFilter(DynamicIslandService.ACTION_UPDATED));
+        registerReceiver(islandReceiver, islandFilter());
         receiversRegistered = true;
         if (cam != null && torchId != null) {
             try { cam.registerTorchCallback(torchCb, main); } catch (RuntimeException ignored) { }
@@ -1624,6 +1632,18 @@ public class HomeActivity extends Activity {
         ((LinearLayout) dynamicIslandControls).addView(dynamicIslandDismiss);
         dynamicIsland.addView(dynamicIslandControls);
 
+        // Compact navigation row: only while the docked bottom bar is hidden. The real
+        // system Back/Home run in NavService; the activity cannot perform them itself.
+        dynamicIslandNavRow = new LinearLayout(this);
+        dynamicIslandNavRow.setOrientation(LinearLayout.HORIZONTAL);
+        dynamicIslandNavRow.setGravity(Gravity.CENTER);
+        dynamicIslandNavRow.setPadding(0, dp(6), 0, 0);
+        dynamicIslandNavRow.setVisibility(View.GONE);
+        dynamicIslandNavRow.addView(islandNavButton(R.drawable.ic_nav_back, "Back", NavService.NAV_BACK));
+        dynamicIslandNavRow.addView(islandNavButton(R.drawable.ic_nav_home, "Home", NavService.NAV_HOME));
+        dynamicIslandNavRow.addView(islandNavButton(R.drawable.ic_nav_recents, "Recent apps", NavService.NAV_RECENTS));
+        dynamicIsland.addView(dynamicIslandNavRow);
+
         dynamicIslandReplyRow = new LinearLayout(this);
         dynamicIslandReplyRow.setOrientation(LinearLayout.HORIZONTAL);
         dynamicIslandReplyRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -1871,6 +1891,21 @@ public class HomeActivity extends Activity {
         return button;
     }
 
+    /** Compact island nav button; the actual system action is executed by NavService. */
+    private ImageView islandNavButton(int iconRes, String description, String navAction) {
+        return islandControlButton(iconRes, description, () -> {
+            NavService.sendCommand(this, navAction);
+            restartIslandCollapse();
+        });
+    }
+
+    /** True while the docked navigation bar is hidden and NavService can execute commands. */
+    private boolean navSurfaceHidden() {
+        android.content.SharedPreferences nav = getSharedPreferences(NavService.PREFS, MODE_PRIVATE);
+        return nav.getBoolean(NavService.KEY_SERVICE_READY, false)
+                && nav.getBoolean(NavService.KEY_BAR_HIDDEN, false);
+    }
+
     /** Expands the island in place; it stays open while used and collapses after 10s idle. */
     private void setIslandExpanded(boolean expanded) {
         islandExpanded = expanded;
@@ -1889,6 +1924,11 @@ public class HomeActivity extends Activity {
             ViewGroup row = (ViewGroup) dynamicIslandControls;
             for (int i = 0; i < row.getChildCount(); i++) {
                 Motion.pop(row.getChildAt(i), 0.55f, i * 45L, 300L);
+            }
+            if (dynamicIslandNavRow != null && dynamicIslandNavRow.getVisibility() == View.VISIBLE) {
+                for (int i = 0; i < dynamicIslandNavRow.getChildCount(); i++) {
+                    Motion.pop(dynamicIslandNavRow.getChildAt(i), 0.55f, i * 45L, 300L);
+                }
             }
             if (dynamicIslandArt != null && dynamicIslandArt.getVisibility() == View.VISIBLE) {
                 Motion.pop(dynamicIslandArt, 0.9f, 0L, 260L);
@@ -1955,6 +1995,7 @@ public class HomeActivity extends Activity {
         boolean showCustom = music && state.customActionLabels != null
                 && !state.customActionLabels.isEmpty();
         if (dynamicIslandControls != null) dynamicIslandControls.setVisibility(expanded ? View.VISIBLE : View.GONE);
+        if (dynamicIslandNavRow != null) dynamicIslandNavRow.setVisibility(expanded && navSurfaceHidden() ? View.VISIBLE : View.GONE);
         if (dynamicIslandMusicRow != null) dynamicIslandMusicRow.setVisibility(expanded && music ? View.VISIBLE : View.GONE);
         if (dynamicIslandSeekRow != null) dynamicIslandSeekRow.setVisibility(expanded && musicSeek ? View.VISIBLE : View.GONE);
         if (dynamicIslandCustomWrap != null) dynamicIslandCustomWrap.setVisibility(expanded && showCustom ? View.VISIBLE : View.GONE);
@@ -1969,6 +2010,8 @@ public class HomeActivity extends Activity {
         boolean custom = music && state.customActionLabels != null
                 && !state.customActionLabels.isEmpty();
         return (dynamicIslandMusicRow != null && (dynamicIslandMusicRow.getVisibility() == View.VISIBLE) != music)
+                || (dynamicIslandNavRow != null
+                        && (dynamicIslandNavRow.getVisibility() == View.VISIBLE) != navSurfaceHidden())
                 || (dynamicIslandSeekRow != null && (dynamicIslandSeekRow.getVisibility() == View.VISIBLE) != seek)
                 || (dynamicIslandCustomWrap != null && (dynamicIslandCustomWrap.getVisibility() == View.VISIBLE) != custom);
     }
@@ -1992,11 +2035,13 @@ public class HomeActivity extends Activity {
         if (islandHeightAnimator != null) islandHeightAnimator.cancel();
         int start = dynamicIsland.getHeight();
         int visControls = dynamicIslandControls == null ? View.GONE : dynamicIslandControls.getVisibility();
+        int visNav = dynamicIslandNavRow == null ? View.GONE : dynamicIslandNavRow.getVisibility();
         int visMusic = dynamicIslandMusicRow == null ? View.GONE : dynamicIslandMusicRow.getVisibility();
         int visSeek = dynamicIslandSeekRow == null ? View.GONE : dynamicIslandSeekRow.getVisibility();
         int visCustom = dynamicIslandCustomWrap == null ? View.GONE : dynamicIslandCustomWrap.getVisibility();
         applyExpandedRows(expand);
         if (expand) {
+            fadeInRow(dynamicIslandNavRow, visNav);
             fadeInRow(dynamicIslandMusicRow, visMusic);
             fadeInRow(dynamicIslandSeekRow, visSeek);
             fadeInRow(dynamicIslandCustomWrap, visCustom);
@@ -2014,6 +2059,7 @@ public class HomeActivity extends Activity {
         if (!expand) {
             // Keep the old rows on screen while the island shrinks; hide at the end.
             if (dynamicIslandControls != null) dynamicIslandControls.setVisibility(visControls);
+            if (dynamicIslandNavRow != null) dynamicIslandNavRow.setVisibility(visNav);
             if (dynamicIslandMusicRow != null) dynamicIslandMusicRow.setVisibility(visMusic);
             if (dynamicIslandSeekRow != null) dynamicIslandSeekRow.setVisibility(visSeek);
             if (dynamicIslandCustomWrap != null) dynamicIslandCustomWrap.setVisibility(visCustom);

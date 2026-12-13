@@ -61,6 +61,7 @@ public final class IslandOverlayService extends Service {
     private TextView islandTitle, islandDetail;
     private ImageView islandArt;
     private LinearLayout islandControls;
+    private LinearLayout islandNavRow;
     private ImageView islandPlayPause, islandPrev, islandNext;
     private ImageView islandReply, islandDismiss;
     private LinearLayout islandReplyRow;
@@ -108,6 +109,7 @@ public final class IslandOverlayService extends Service {
     private String islandKind = "battery";
     private String islandPackage;
     private boolean receiversRegistered;
+    private boolean keyboardShown;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -185,9 +187,16 @@ public final class IslandOverlayService extends Service {
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         updateBattery(registerReceiver(batteryReceiver,
                 new IntentFilter(Intent.ACTION_BATTERY_CHANGED)));
-        registerReceiver(islandReceiver, new IntentFilter(DynamicIslandService.ACTION_UPDATED));
+        registerReceiver(islandReceiver, islandFilter());
         receiversRegistered = true;
         handler.post(watchdog);
+    }
+
+    /** Island content updates plus nav-bar visibility changes (the island nav row follows it). */
+    private IntentFilter islandFilter() {
+        IntentFilter filter = new IntentFilter(DynamicIslandService.ACTION_UPDATED);
+        filter.addAction(NavService.ACTION_NAV_STATE);
+        return filter;
     }
 
     @Override
@@ -438,6 +447,18 @@ public final class IslandOverlayService extends Service {
         ((LinearLayout) islandControls).addView(islandDismiss);
         island.addView(islandControls);
 
+        // Compact navigation row, shown only while the docked bottom bar is hidden.
+        // The real Back/Home actions run in NavService (accessibility), never here.
+        islandNavRow = new LinearLayout(this);
+        islandNavRow.setOrientation(LinearLayout.HORIZONTAL);
+        islandNavRow.setGravity(Gravity.CENTER);
+        islandNavRow.setPadding(0, dp(6), 0, 0);
+        islandNavRow.setVisibility(View.GONE);
+        islandNavRow.addView(islandNavButton(R.drawable.ic_nav_back, "Back", NavService.NAV_BACK));
+        islandNavRow.addView(islandNavButton(R.drawable.ic_nav_home, "Home", NavService.NAV_HOME));
+        islandNavRow.addView(islandNavButton(R.drawable.ic_nav_recents, "Recent apps", NavService.NAV_RECENTS));
+        island.addView(islandNavRow);
+
         islandReplyRow = new LinearLayout(this);
         islandReplyRow.setOrientation(LinearLayout.HORIZONTAL);
         islandReplyRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -557,6 +578,30 @@ public final class IslandOverlayService extends Service {
             setIslandHidden(false);
             return true;
         });
+
+        // Same keyboard rule as HomeActivity: while the IME is up the island collapses
+        // so its controls do not compete with typing; it returns when the IME closes.
+        islandHost.getViewTreeObserver().addOnGlobalLayoutListener(this::checkKeyboardState);
+    }
+
+    /** Collapses the floating island while the soft keyboard is visible. */
+    private void checkKeyboardState() {
+        if (islandHost == null) return;
+        android.graphics.Rect visible = new android.graphics.Rect();
+        islandHost.getWindowVisibleDisplayFrame(visible);
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        boolean keyboard = screenH - visible.bottom > dp(140);
+        if (!keyboard && Build.VERSION.SDK_INT >= 30) {
+            WindowInsets insets = islandHost.getRootWindowInsets();
+            keyboard = insets != null && insets.isVisible(WindowInsets.Type.ime());
+        }
+        if (keyboard == keyboardShown) return;
+        keyboardShown = keyboard;
+        if (keyboard && getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getBoolean("island_keyboard_collapse", true)) {
+            setIslandExpanded(false);
+            setIslandMerged(false);
+        }
     }
 
     private boolean isIslandHidden() {
@@ -680,6 +725,21 @@ public final class IslandOverlayService extends Service {
         return button;
     }
 
+    /** Compact island nav button; the actual system action is executed by NavService. */
+    private ImageView islandNavButton(int iconRes, String description, String navAction) {
+        return islandControlButton(iconRes, description, () -> {
+            NavService.sendCommand(this, navAction);
+            restartIslandCollapse();
+        });
+    }
+
+    /** True while the docked navigation bar is hidden and NavService can execute commands. */
+    private boolean navSurfaceHidden() {
+        android.content.SharedPreferences nav = getSharedPreferences(NavService.PREFS, MODE_PRIVATE);
+        return nav.getBoolean(NavService.KEY_SERVICE_READY, false)
+                && nav.getBoolean(NavService.KEY_BAR_HIDDEN, false);
+    }
+
     /** Expands the floating island in place; it stays open while used, collapsing after 10s idle. */
     private void setIslandExpanded(boolean expanded) {
         islandExpanded = expanded;
@@ -698,6 +758,11 @@ public final class IslandOverlayService extends Service {
             ViewGroup row = (ViewGroup) islandControls;
             for (int i = 0; i < row.getChildCount(); i++) {
                 Motion.pop(row.getChildAt(i), 0.55f, i * 45L, 300L);
+            }
+            if (islandNavRow != null && islandNavRow.getVisibility() == View.VISIBLE) {
+                for (int i = 0; i < islandNavRow.getChildCount(); i++) {
+                    Motion.pop(islandNavRow.getChildAt(i), 0.55f, i * 45L, 300L);
+                }
             }
             if (islandArt != null && islandArt.getVisibility() == View.VISIBLE) {
                 Motion.pop(islandArt, 0.9f, 0L, 260L);
@@ -778,6 +843,7 @@ public final class IslandOverlayService extends Service {
         boolean showCustom = music && state.customActionLabels != null
                 && !state.customActionLabels.isEmpty();
         if (islandControls != null) islandControls.setVisibility(expanded ? View.VISIBLE : View.GONE);
+        if (islandNavRow != null) islandNavRow.setVisibility(expanded && navSurfaceHidden() ? View.VISIBLE : View.GONE);
         if (islandMusicRow != null) islandMusicRow.setVisibility(expanded && music ? View.VISIBLE : View.GONE);
         if (islandSeekRow != null) islandSeekRow.setVisibility(expanded && musicSeek ? View.VISIBLE : View.GONE);
         if (islandCustomWrap != null) islandCustomWrap.setVisibility(expanded && showCustom ? View.VISIBLE : View.GONE);
@@ -792,6 +858,8 @@ public final class IslandOverlayService extends Service {
         boolean custom = music && state.customActionLabels != null
                 && !state.customActionLabels.isEmpty();
         return (islandMusicRow != null && (islandMusicRow.getVisibility() == View.VISIBLE) != music)
+                || (islandNavRow != null
+                        && (islandNavRow.getVisibility() == View.VISIBLE) != navSurfaceHidden())
                 || (islandSeekRow != null && (islandSeekRow.getVisibility() == View.VISIBLE) != seek)
                 || (islandCustomWrap != null && (islandCustomWrap.getVisibility() == View.VISIBLE) != custom);
     }
@@ -814,11 +882,13 @@ public final class IslandOverlayService extends Service {
         if (islandHeightAnimator != null) islandHeightAnimator.cancel();
         int start = island.getHeight();
         int visControls = islandControls == null ? View.GONE : islandControls.getVisibility();
+        int visNav = islandNavRow == null ? View.GONE : islandNavRow.getVisibility();
         int visMusic = islandMusicRow == null ? View.GONE : islandMusicRow.getVisibility();
         int visSeek = islandSeekRow == null ? View.GONE : islandSeekRow.getVisibility();
         int visCustom = islandCustomWrap == null ? View.GONE : islandCustomWrap.getVisibility();
         applyExpandedRows(expand);
         if (expand) {
+            fadeInRow(islandNavRow, visNav);
             fadeInRow(islandMusicRow, visMusic);
             fadeInRow(islandSeekRow, visSeek);
             fadeInRow(islandCustomWrap, visCustom);
@@ -830,6 +900,7 @@ public final class IslandOverlayService extends Service {
         if (!expand) {
             // Keep the old rows on screen while the island shrinks; hide at the end.
             if (islandControls != null) islandControls.setVisibility(visControls);
+            if (islandNavRow != null) islandNavRow.setVisibility(visNav);
             if (islandMusicRow != null) islandMusicRow.setVisibility(visMusic);
             if (islandSeekRow != null) islandSeekRow.setVisibility(visSeek);
             if (islandCustomWrap != null) islandCustomWrap.setVisibility(visCustom);

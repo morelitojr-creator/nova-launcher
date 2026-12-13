@@ -4,7 +4,10 @@ import android.accessibilityservice.AccessibilityService;
 import android.app.ActivityManager;
 import android.content.ActivityNotFoundException;
 import android.app.ActivityOptions;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Rect;
 import android.util.Log;
 import android.content.SharedPreferences;
@@ -45,6 +48,22 @@ import java.util.List;
  */
 public class NavService extends AccessibilityService {
 
+    /** Navigation settings and the state the island reads to become a nav surface. */
+    public static final String PREFS = "nova-navigation";
+    public static final String KEY_BAR_HIDDEN = "bar_hidden";
+    public static final String KEY_SERVICE_READY = "nav_service_ready";
+    /** Broadcast the Dynamic Island sends to reach real accessibility actions. */
+    public static final String ACTION_NAV_COMMAND = "com.novaos.launcher.action.NAV_COMMAND";
+    public static final String EXTRA_NAV_ACTION = "nav_action";
+    /** Broadcast NavService sends whenever the bar visibility changes. */
+    public static final String ACTION_NAV_STATE = "com.novaos.launcher.action.NAV_STATE";
+    public static final String NAV_BACK = "back";
+    public static final String NAV_HOME = "home";
+    public static final String NAV_RECENTS = "recents";
+    public static final String NAV_NOTIFICATIONS = "notifications";
+    private static final String PERMISSION_NAV_COMMAND =
+            "com.novaos.launcher.permission.NAV_COMMAND";
+
     private static final int BG = NovaTheme.BG;
     private static final int SURFACE = NovaTheme.SURFACE;
     private static final int TEXT = NovaTheme.TEXT;
@@ -81,6 +100,51 @@ public class NavService extends AccessibilityService {
         }
     };
     private static final long AUTO_HIDE_MS = 8_000L;
+    private boolean commandReceiverRegistered;
+    /**
+     * The Dynamic Island lives in the activity/overlay, which cannot perform system Back or Home.
+     * It sends this command broadcast instead and NavService executes the real global action.
+     */
+    private final BroadcastReceiver navCommandReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
+            String action = intent.getStringExtra(EXTRA_NAV_ACTION);
+            if (action == null) return;
+            switch (action) {
+                case NAV_BACK: performGlobalAction(GLOBAL_ACTION_BACK); break;
+                case NAV_HOME: performGlobalAction(GLOBAL_ACTION_HOME); break;
+                case NAV_RECENTS: toggleRecents(); break;
+                case NAV_NOTIFICATIONS:
+                    performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
+                    break;
+                default: break;
+            }
+        }
+    };
+
+    /** Called by the island (or anything in NOVA) to reach the accessibility actions. */
+    public static void sendCommand(Context context, String action) {
+        if (context == null || action == null) return;
+        Intent intent = new Intent(ACTION_NAV_COMMAND);
+        intent.setPackage(context.getPackageName());
+        intent.putExtra(EXTRA_NAV_ACTION, action);
+        context.sendBroadcast(intent);
+    }
+
+    /** Stores a visibility flag and wakes the island so it can grow/shrink its nav row. */
+    private void publishNavState(String key, boolean value) {
+        if (navigationPrefs == null) return;
+        if (navigationPrefs.getBoolean(key, false) == value) return;
+        navigationPrefs.edit().putBoolean(key, value).apply();
+        Intent state = new Intent(ACTION_NAV_STATE);
+        state.setPackage(getPackageName());
+        sendBroadcast(state);
+    }
+
+    private void publishBarHidden(boolean hidden) {
+        publishNavState(KEY_BAR_HIDDEN, hidden);
+    }
+
     private View navRevealStrip;
     private static final int GESTURE_BOTTOM = 0;
     private static final int GESTURE_LEFT_EDGE = 1;
@@ -89,6 +153,7 @@ public class NavService extends AccessibilityService {
     private final Runnable hideBar = () -> {
         List<View> windows = barWindows();
         if (!windows.isEmpty() && recentsOverlay == null) {
+            publishBarHidden(true);
             final int generation = barGeneration;
             for (View window : windows) {
                 Motion.exit(window, 0f, 0.98f, 240L, () -> {
@@ -186,6 +251,7 @@ public class NavService extends AccessibilityService {
 
     private void hideBarWindows() {
         handler.removeCallbacks(hideBar);
+        publishBarHidden(true);
         for (View window : barWindows()) {
             window.animate().cancel();
             window.setVisibility(View.INVISIBLE);
@@ -224,6 +290,7 @@ public class NavService extends AccessibilityService {
                 window.setAlpha(1f); window.setScaleX(1f); window.setScaleY(1f);
             }
         }
+        publishBarHidden(false);
         long delay = autoHideDelay();
         if (delay > 0L) handler.postDelayed(hideBar, delay);
     }
@@ -262,8 +329,14 @@ public class NavService extends AccessibilityService {
         screenWidth = metrics.widthPixels;
         screenHeight = metrics.heightPixels;
         touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
-        navigationPrefs = getSharedPreferences("nova-navigation", MODE_PRIVATE);
+        navigationPrefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         navigationPrefs.registerOnSharedPreferenceChangeListener(navigationStyleListener);
+        try {
+            registerReceiver(navCommandReceiver, new IntentFilter(ACTION_NAV_COMMAND),
+                    PERMISSION_NAV_COMMAND, null);
+            commandReceiverRegistered = true;
+        } catch (RuntimeException ignored) { }
+        publishNavState(KEY_SERVICE_READY, true);
         if (!hasBar() && gestureBottomZone == null) rebuildNavigationUi();
         NavGuardService.start(this);
         handler.removeCallbacks(navWatchdog);
@@ -462,6 +535,7 @@ public class NavService extends AccessibilityService {
         // A single full-screen overlay would swallow every touch on the device, leaving only
         // the edge/bottom strips able to receive input. Small windows let the rest of the
         // screen keep receiving normal taps.
+        publishBarHidden(false);
         gestureLeftEdge = addGestureWindow(dp(24), ViewGroup.LayoutParams.MATCH_PARENT,
                 Gravity.LEFT | Gravity.TOP, GESTURE_LEFT_EDGE);
         gestureRightEdge = addGestureWindow(dp(24), ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1067,6 +1141,11 @@ public class NavService extends AccessibilityService {
     }
 
     @Override public boolean onUnbind(Intent intent) {
+        publishNavState(KEY_SERVICE_READY, false);
+        if (commandReceiverRegistered) {
+            try { unregisterReceiver(navCommandReceiver); } catch (RuntimeException ignored) { }
+            commandReceiverRegistered = false;
+        }
         if (navigationPrefs != null) navigationPrefs.unregisterOnSharedPreferenceChangeListener(navigationStyleListener);
         navigationPrefs = null;
         removeBar();
@@ -1075,6 +1154,10 @@ public class NavService extends AccessibilityService {
         return super.onUnbind(intent);
     }
     @Override public void onDestroy() {
+        if (commandReceiverRegistered) {
+            try { unregisterReceiver(navCommandReceiver); } catch (RuntimeException ignored) { }
+            commandReceiverRegistered = false;
+        }
         if (navigationPrefs != null) navigationPrefs.unregisterOnSharedPreferenceChangeListener(navigationStyleListener);
         navigationPrefs = null;
         handler.removeCallbacks(hideBar);
