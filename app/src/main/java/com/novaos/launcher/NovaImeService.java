@@ -284,11 +284,21 @@ public final class NovaImeService extends InputMethodService {
         return mode == Configuration.UI_MODE_NIGHT_YES;
     }
 
+    /**
+     * A Drawable keeps one set of bounds, so one instance must never be shared between views.
+     * Sharing made keys of different widths draw with another key's size (square boxes with
+     * round corners). Every view gets its own copy.
+     */
+    private Drawable own(Drawable d) {
+        if (d == null) return null;
+        Drawable.ConstantState state = d.getConstantState();
+        return state == null ? d : state.newDrawable(getResources()).mutate();
+    }
+
     private GradientDrawable roundedBg(int color, int stroke, float radiusDp) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);
         g.setCornerRadius(dp(Math.round(radiusDp)));
-        if (stroke != 0) g.setStroke(dp(1), stroke);
         return g;
     }
 
@@ -327,7 +337,6 @@ public final class NovaImeService extends InputMethodService {
                         : new int[]{0xF2FFFFFF, 0xEAF2F8FF, 0xDFE3EDFB});
         float r = dp(24);
         bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
-        bg.setStroke(dp(1), darkTheme ? 0x33FFFFFF : 0x33000000);
         panel.setBackground(bg);
         frame.addView(panel, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -397,7 +406,7 @@ public final class NovaImeService extends InputMethodService {
         button.setColorFilter(fgColor);
         button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         button.setPadding(dp(8), dp(8), dp(8), dp(8));
-        button.setBackground(pillBgDrawable);
+        button.setBackground(own(pillBgDrawable));
         button.setContentDescription(description);
         button.setClickable(true);
         button.setOnClickListener(click);
@@ -419,8 +428,9 @@ public final class NovaImeService extends InputMethodService {
         key.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSizeSp);
         key.setTextColor(bg == enterBgDrawable ? 0xFFFFFFFF : fgColor);
         key.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        key.setBackground(bg);
-        normalBg.put(key, bg);
+        Drawable keyOwn = own(bg);
+        key.setBackground(keyOwn);
+        normalBg.put(key, keyOwn);
         key.setTag(id);
         key.setClickable(true);
         key.setFocusable(false);
@@ -436,8 +446,9 @@ public final class NovaImeService extends InputMethodService {
 
     private View makeIconKey(int id, int iconRes, float weight, int heightDp) {
         FrameLayout container = new FrameLayout(this);
-        container.setBackground(keyBgDrawable);
-        normalBg.put(container, keyBgDrawable);
+        Drawable containerOwn = own(keyBgDrawable);
+        container.setBackground(containerOwn);
+        normalBg.put(container, containerOwn);
         container.setTag(id);
         container.setClickable(true);
         container.setFocusable(false);
@@ -832,7 +843,7 @@ public final class NovaImeService extends InputMethodService {
 
     private void pressVisual(View v, boolean down) {
         Drawable normal = normalBg.get(v);
-        if (normal != null) v.setBackground(down ? pressedBgDrawable : normal);
+        if (normal != null) v.setBackground(down ? own(pressedBgDrawable) : normal);
         v.animate().cancel();
         v.animate().scaleX(down ? 0.93f : 1f).scaleY(down ? 0.93f : 1f)
                 .setDuration(80L).start();
@@ -1323,7 +1334,7 @@ public final class NovaImeService extends InputMethodService {
             item.setMaxLines(2);
             item.setEllipsize(TextUtils.TruncateAt.END);
             item.setPadding(dp(12), dp(10), dp(12), dp(10));
-            item.setBackground(pillBgDrawable);
+            item.setBackground(own(pillBgDrawable));
             item.setClickable(true);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1389,7 +1400,7 @@ public final class NovaImeService extends InputMethodService {
         if (emojiContent == null) return;
         for (int i = 0; i < emojiCatButtons.length; i++) {
             if (emojiCatButtons[i] != null) {
-                emojiCatButtons[i].setBackground(i == emojiCat ? pillBgDrawable : null);
+                emojiCatButtons[i].setBackground(i == emojiCat ? own(pillBgDrawable) : null);
                 emojiCatButtons[i].setAlpha(i == emojiCat ? 1f : 0.55f);
             }
         }
