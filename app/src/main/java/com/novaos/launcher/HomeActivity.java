@@ -2368,7 +2368,14 @@ public class HomeActivity extends Activity {
         final AlertDialog[] dialogRef = new AlertDialog[1];   // legacy no-op: rows no longer close a dialog
 
         content.addView(settingsSection("NAVIGATION"));
-        String style = getSharedPreferences("nova-navigation", MODE_PRIVATE).getString("style", "buttons");
+        String style = getSharedPreferences("nova-navigation", MODE_PRIVATE).getString("style", "buttons3");
+        addSettingsOption(content, "Three-button bar", "Back · Home · Recents (default)",
+                !"buttons".equals(style) && !"gestures".equals(style), () -> {
+                    getSharedPreferences("nova-navigation", MODE_PRIVATE).edit().putString("style", "buttons3").apply();
+                    if (dialogRef[0] != null) dialogRef[0].dismiss();
+                    Toast.makeText(this, "Three-button navigation selected", Toast.LENGTH_SHORT).show();
+                    rebuildSettings();
+                });
         addSettingsOption(content, "Four-button bar", "Back · Home · Recents · Quick Controls",
                 "buttons".equals(style), () -> {
                     getSharedPreferences("nova-navigation", MODE_PRIVATE).edit().putString("style", "buttons").apply();

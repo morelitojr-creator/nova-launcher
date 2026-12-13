@@ -142,7 +142,8 @@ public class NavService extends AccessibilityService {
     }
 
     private boolean barMissing() {
-        if (barBackground == null || barButtons.size() != 4) return true;
+        if (barBackground == null
+                || (barButtons.size() != 4 && barButtons.size() != 3)) return true;
         if (!attached(barBackground)) return true;
         for (View button : barButtons) if (!attached(button)) return true;
         return false;
@@ -242,7 +243,13 @@ public class NavService extends AccessibilityService {
 
     private boolean isGestureNavigation() {
         return navigationPrefs != null
-                && "gestures".equals(navigationPrefs.getString("style", "buttons"));
+                && "gestures".equals(navigationPrefs.getString("style", "buttons3"));
+    }
+
+    /** Three buttons are the default; "buttons" keeps the four-button bar. */
+    private boolean isThreeButtonNavigation() {
+        return navigationPrefs == null
+                || !"buttons".equals(navigationPrefs.getString("style", "buttons3"));
     }
 
     private void rebuildNavigationUi() {
@@ -281,7 +288,9 @@ public class NavService extends AccessibilityService {
         int padX = dp(6);
         int padY = dp(4);
         int bottomMargin = dp(6);
-        int totalW = padX * 2 + buttonW * 4;
+        boolean three = isThreeButtonNavigation();
+        int buttonCount = three ? 3 : 4;
+        int totalW = padX * 2 + buttonW * buttonCount;
         int totalH = padY * 2 + buttonH;
 
         View backing = new View(this);
@@ -311,9 +320,11 @@ public class NavService extends AccessibilityService {
         ok &= addDockedButton(startX + buttonW * 2, buttonY, buttonW, buttonH,
                 R.drawable.ic_nav_recents, "Recent apps (hold to clear history)",
                 this::toggleRecents, this::clearRecentsHistory);
-        ok &= addDockedButton(startX + buttonW * 3, buttonY, buttonW, buttonH,
-                R.drawable.ic_nav_controls, "Notifications and quick settings",
-                () -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS), null);
+        if (!three) {
+            ok &= addDockedButton(startX + buttonW * 3, buttonY, buttonW, buttonH,
+                    R.drawable.ic_nav_controls, "Notifications and quick settings",
+                    () -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS), null);
+        }
         if (!ok) {
             // Never leave a half-built bar behind; the watchdog will retry cleanly.
             removeBarButtons();
