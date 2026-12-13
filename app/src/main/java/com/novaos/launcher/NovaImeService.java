@@ -241,8 +241,8 @@ public final class NovaImeService extends InputMethodService {
     public void onCreate() {
         super.onCreate();
         try {
-            if (getWindow() != null) {
-                getWindow().setBackgroundDrawable(
+            if (getWindow() != null && getWindow().getWindow() != null) {
+                getWindow().getWindow().setBackgroundDrawable(
                         new android.graphics.drawable.ColorDrawable(0xFF05070C));
             }
         } catch (RuntimeException ignored) { }
