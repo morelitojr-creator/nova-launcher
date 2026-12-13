@@ -461,6 +461,7 @@ public final class IslandOverlayService extends Service {
         islandCustomRow.setVisibility(View.GONE);
         islandCustomScroll = new android.widget.HorizontalScrollView(this);
         islandCustomScroll.setHorizontalScrollBarEnabled(false);
+        islandCustomRow.setVisibility(View.VISIBLE);
         islandCustomScroll.addView(islandCustomRow);
         island.addView(islandCustomScroll);
 

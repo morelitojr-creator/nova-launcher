@@ -1538,6 +1538,7 @@ public class HomeActivity extends Activity {
         dynamicIslandCustomRow.setVisibility(View.GONE);
         dynamicIslandCustomScroll = new android.widget.HorizontalScrollView(this);
         dynamicIslandCustomScroll.setHorizontalScrollBarEnabled(false);
+        dynamicIslandCustomRow.setVisibility(View.VISIBLE);
         dynamicIslandCustomScroll.addView(dynamicIslandCustomRow);
         dynamicIsland.addView(dynamicIslandCustomScroll);
 
