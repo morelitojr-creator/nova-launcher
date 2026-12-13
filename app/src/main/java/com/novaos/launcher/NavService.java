@@ -261,7 +261,7 @@ public class NavService extends AccessibilityService {
 
     private void hideBarWindows() {
         handler.removeCallbacks(hideBar);
-        publishBarHidden(true);
+        if (!isGestureNavigation()) publishBarHidden(true);
         for (View window : barWindows()) {
             window.animate().cancel();
             window.setVisibility(View.INVISIBLE);

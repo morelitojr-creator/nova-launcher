@@ -190,7 +190,15 @@ public class HomeActivity extends Activity {
         @Override public void onReceive(Context c, Intent i) { loadApps(); }
     };
     private final BroadcastReceiver islandReceiver = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) { renderDynamicIsland(); }
+        @Override public void onReceive(Context c, Intent i) {
+            renderDynamicIsland();
+            String action = i == null ? null : i.getAction();
+            if (quickControls != null && quickControls.isOpen()
+                    && (QuickControls.ACTION_STATE.equals(action)
+                    || NavService.ACTION_NAV_STATE.equals(action))) {
+                quickControls.refresh();
+            }
+        }
     };
 
     /** Island content updates plus nav-bar visibility changes (the island nav row follows it). */
