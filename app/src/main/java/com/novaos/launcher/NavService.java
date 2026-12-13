@@ -549,20 +549,17 @@ public class NavService extends AccessibilityService {
                 float dx = event.getRawX() - gestureStartX;
                 float dy = event.getRawY() - gestureStartY;
                 float threshold = dp(48);
-                long held = System.currentTimeMillis() - gestureDownTime;
                 if (region == GESTURE_LEFT_EDGE && dx > threshold) {
                     performGlobalAction(GLOBAL_ACTION_BACK);
                 } else if (region == GESTURE_RIGHT_EDGE && dx < -threshold) {
                     performGlobalAction(GLOBAL_ACTION_BACK);
                 } else if (region == GESTURE_BOTTOM && dy < -threshold) {
-                    if (held >= 300L) toggleRecents();
-                    else performGlobalAction(GLOBAL_ACTION_HOME);
+                    // A swipe up opens recent apps; a plain tap on the bottom does nothing.
+                    toggleRecents();
                 } else if (region == GESTURE_BOTTOM && dy > threshold) {
                     performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
                 } else if (region == GESTURE_BOTTOM && Math.abs(dx) > threshold) {
                     toggleRecents();
-                } else if (region == GESTURE_BOTTOM) {
-                    performGlobalAction(GLOBAL_ACTION_HOME);
                 }
                 return true;
             case MotionEvent.ACTION_CANCEL:
