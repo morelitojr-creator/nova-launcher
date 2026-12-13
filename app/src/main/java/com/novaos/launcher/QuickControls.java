@@ -352,6 +352,12 @@ final class QuickControls {
             lp.setMargins(dp(4), dp(4), dp(4), dp(4));
             row.addView(tile, lp);
         }
+        // Keep the last row's tiles the same width as every other row.
+        if (row != null && limit % columns != 0) {
+            for (int i = limit % columns; i < columns; i++) {
+                row.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
+            }
+        }
         return grid;
     }
 
@@ -954,15 +960,15 @@ final class QuickControls {
         if (busy.contains(id)) return "Working…";
         switch (id) {
             case T_WIFI:
-                return wifiOn() ? "On" : (shizukuReady() ? "Off" : "Shortcut");
+                return !shizukuReady() ? "Shortcut" : (wifiOn() ? "On" : "Off");
             case T_BLUETOOTH:
                 return bluetoothOn() ? "On" : "Off";
             case T_DATA:
-                return mobileDataOn() ? "On" : (shizukuReady() ? "Off" : "Shortcut");
+                return !shizukuReady() ? "Shortcut" : (mobileDataOn() ? "On" : "Off");
             case T_AIRPLANE:
-                return airplaneOn() ? "On" : (shizukuReady() ? "Off" : "Shortcut");
+                return !shizukuReady() ? "Shortcut" : (airplaneOn() ? "On" : "Off");
             case T_DARK:
-                return darkOn() ? "System on" : (shizukuReady() ? "System off" : "Shortcut");
+                return !shizukuReady() ? "Shortcut" : (darkOn() ? "System on" : "System off");
             case T_DND:
                 return dnd(activity) ? "On · NOVA" : "Off · NOVA";
             case T_BATTERY:
