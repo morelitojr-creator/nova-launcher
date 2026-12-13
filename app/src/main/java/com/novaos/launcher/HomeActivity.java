@@ -109,6 +109,9 @@ public class HomeActivity extends Activity {
 
     private EditText search;
     private GridView listView;
+    private GridView homeGrid;
+    private AppAdapter homeAdapter;
+    private ImageView drawerNamesToggle;
     private AppAdapter adapter;
     private NovaWorkspace novaWorkspace;
     private FrameLayout appDrawer;
@@ -125,6 +128,7 @@ public class HomeActivity extends Activity {
     private GlowWallpaperView glowWallpaper;
     private FrameLayout contentFrame;   // whole NOVA screen, captured for frosted glass
     private LinearLayout dynamicIsland;
+    private LinearLayout dynamicIslandLabels;
     private ImageView dynamicIslandIcon;
     private TextView dynamicIslandTitle, dynamicIslandDetail;
     private ImageView dynamicIslandArt;
@@ -139,6 +143,10 @@ public class HomeActivity extends Activity {
     private boolean islandSeeking;
     private String lastCustomKey = "";
     private boolean islandExpanded;
+    private boolean islandMerged;
+    private ValueAnimator islandMergeAnimator;
+    private int islandMergeGeneration;
+    private final Runnable mergeIsland = () -> setIslandMerged(true);
     private ValueAnimator islandHeightAnimator;
     private int islandAnimGeneration;
     private final Runnable collapseIsland = () -> setIslandExpanded(false);
@@ -225,6 +233,25 @@ public class HomeActivity extends Activity {
         addDockIcon(dock, R.drawable.ic_tools, "NOVA tools", () -> novaWorkspace.showWorkspace());
         addDockIcon(dock, R.drawable.ic_nav_controls, "Controls", this::openPanel);
         addDockIcon(dock, R.drawable.ic_settings, "Home settings", this::openHomeSettings);
+        homeGrid = new GridView(this);
+        homeGrid.setNumColumns(4);
+        homeGrid.setVerticalSpacing(dp(6));
+        homeGrid.setHorizontalSpacing(dp(6));
+        homeGrid.setSelector(android.R.color.transparent);
+        homeGrid.setVerticalScrollBarEnabled(false);
+        homeAdapter = new AppAdapter(all, true);
+        homeGrid.setAdapter(homeAdapter);
+        homeGrid.setOnItemClickListener((p, v, pos, id) ->
+                launchFloating((AppEntry) homeAdapter.getItem(pos)));
+        homeGrid.setOnItemLongClickListener((p, v, pos, id) -> {
+            showAppActions((AppEntry) homeAdapter.getItem(pos));
+            return true;
+        });
+        homeGrid.setVisibility(View.GONE);
+        LinearLayout.LayoutParams homeGridLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(212));
+        homeGridLp.bottomMargin = dp(8);
+        root.addView(homeGrid, homeGridLp);
         root.addView(dock, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // ---- search ----
@@ -259,7 +286,7 @@ public class HomeActivity extends Activity {
         sp.bottomMargin = dp(8);
 
         // ---- app list ----
-        adapter = new AppAdapter();
+        adapter = new AppAdapter(shown, false);
         listView = new GridView(this);
         float widthDp = getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density;
         listView.setNumColumns(Math.max(3, (int) (widthDp / 84)));   // more columns in landscape
@@ -292,6 +319,7 @@ public class HomeActivity extends Activity {
         }
         hideSystemBars();
         applyKeepAwake();
+        applyHomeIcons();
         scheduleImmersiveRetry();
         findTorch();
     }
@@ -364,6 +392,14 @@ public class HomeActivity extends Activity {
         main.postDelayed(finish, 1550L);
     }
 
+    private void applyHomeIcons() {
+        if (homeGrid == null) return;
+        boolean on = getSharedPreferences("nova_launcher", MODE_PRIVATE)
+                .getBoolean("home_icons", false);
+        homeGrid.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (on && homeAdapter != null) homeAdapter.notifyDataSetChanged();
+    }
+
     /** Holds the screen on while NOVA home is open when the Keep awake setting is on. */
     private void applyKeepAwake() {
         boolean on = getSharedPreferences("nova_launcher", MODE_PRIVATE)
@@ -433,6 +469,7 @@ public class HomeActivity extends Activity {
         super.onResume();
         hideSystemBars();
         applyKeepAwake();
+        applyHomeIcons();
         scheduleImmersiveRetry();
         refreshTiles();   // e.g. coming back from a Settings screen
         if (glowWallpaper != null) glowWallpaper.setActive(true);
@@ -458,6 +495,7 @@ public class HomeActivity extends Activity {
 
     @Override
     protected void onStop() {
+        main.removeCallbacks(mergeIsland);
         IslandOverlayService.setHomeVisible(false);
         getSharedPreferences("nova-navigation", MODE_PRIVATE).edit()
                 .putBoolean("home_visible", false).apply();
@@ -811,6 +849,7 @@ public class HomeActivity extends Activity {
             }
         }
         adapter.notifyDataSetChanged();
+        if (homeAdapter != null) homeAdapter.notifyDataSetChanged();
         if (drawerCount != null) {
             drawerCount.setText(shown.size() + (drawerRecentTab ? " recent" : " apps"));
         }
@@ -838,6 +877,13 @@ public class HomeActivity extends Activity {
         tab.setOnClickListener(v -> action.run());
         tab.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         return tab;
+    }
+
+    private void updateDrawerNamesToggle() {
+        if (drawerNamesToggle == null) return;
+        boolean show = getSharedPreferences("nova_launcher", MODE_PRIVATE)
+                .getBoolean("show_app_names", true);
+        drawerNamesToggle.setColorFilter(show ? TEXT : DIM);
     }
 
     private void styleDrawerTabs() {
@@ -935,6 +981,22 @@ public class HomeActivity extends Activity {
         drawerCount.setPadding(0, 0, dp(8), 0);
         titlebar.addView(drawerCount, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
+        drawerNamesToggle = new ImageView(this);
+        drawerNamesToggle.setImageResource(R.drawable.ic_launcher_grid);
+        drawerNamesToggle.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        drawerNamesToggle.setPadding(dp(8), dp(8), dp(8), dp(8));
+        drawerNamesToggle.setContentDescription("Toggle app names");
+        Motion.applyPress(drawerNamesToggle);
+        drawerNamesToggle.setOnClickListener(v -> {
+            boolean show = getSharedPreferences("nova_launcher", MODE_PRIVATE)
+                    .getBoolean("show_app_names", true);
+            getSharedPreferences("nova_launcher", MODE_PRIVATE).edit()
+                    .putBoolean("show_app_names", !show).apply();
+            updateDrawerNamesToggle();
+            if (adapter != null) adapter.notifyDataSetChanged();
+            Motion.pop(drawerNamesToggle, 0.85f, 0L, 200L);
+        });
+        titlebar.addView(drawerNamesToggle, new LinearLayout.LayoutParams(dp(38), dp(44)));
         ImageView close = new ImageView(this);
         close.setImageResource(R.drawable.ic_win_close);
         close.setColorFilter(TEXT);
@@ -1031,6 +1093,7 @@ public class HomeActivity extends Activity {
         if (appDrawer != null) {
             drawerRecentTab = false;
             styleDrawerTabs();
+            updateDrawerNamesToggle();
             if (appDrawer.getVisibility() != View.VISIBLE) FrostedGlass.capture(contentFrame);
             appDrawer.setVisibility(View.VISIBLE);
             appDrawer.setClickable(true);
@@ -1229,6 +1292,7 @@ public class HomeActivity extends Activity {
         row.addView(dynamicIslandArt, new LinearLayout.LayoutParams(dp(30), dp(30)));
 
         LinearLayout labels = new LinearLayout(this);
+        dynamicIslandLabels = labels;
         labels.setOrientation(LinearLayout.VERTICAL);
         labels.setPadding(dp(8), 0, 0, 0);
         dynamicIslandTitle = new TextView(this);
@@ -1349,8 +1413,13 @@ public class HomeActivity extends Activity {
         dynamicIsland.addView(dynamicIslandCustomRow);
 
         dynamicIsland.setOnClickListener(v -> {
-            setIslandExpanded(!islandExpanded);
-            renderDynamicIsland();
+            if (islandMerged) {
+                setIslandMerged(false);
+                renderDynamicIsland();
+            } else {
+                setIslandExpanded(!islandExpanded);
+                renderDynamicIsland();
+            }
         });
         dynamicIsland.setOnLongClickListener(v -> {
             openDynamicIslandTarget();
@@ -1483,6 +1552,73 @@ public class HomeActivity extends Activity {
         main.postDelayed(collapseIsland, 10000L);
     }
 
+    /** After 5 idle seconds the island shrinks up into the camera bezel; updates wake it. */
+    private void scheduleIslandMerge() {
+        main.removeCallbacks(mergeIsland);
+        if (!islandExpanded && !islandMerged && dynamicIsland != null) {
+            main.postDelayed(mergeIsland, 5000L);
+        }
+    }
+
+    private void setIslandMerged(boolean merged) {
+        if (dynamicIsland == null || dynamicIslandLabels == null) return;
+        if (merged == islandMerged && dynamicIsland.getHeight() > 0) {
+            if (!merged) scheduleIslandMerge();
+            return;
+        }
+        islandMerged = merged;
+        main.removeCallbacks(mergeIsland);
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) dynamicIsland.getLayoutParams();
+        if (lp == null) return;
+        int mergedHeight = dp(44);
+        int mergedTop = Math.max(0, (cutoutTop() - mergedHeight) / 2);
+        int normalTop = cutoutTop() + dp(6);
+        if (!merged) {
+            dynamicIslandLabels.setVisibility(View.VISIBLE);
+            dynamicIslandLabels.setAlpha(0f);
+            dynamicIslandLabels.animate().alpha(1f).setDuration(220L).start();
+        } else {
+            dynamicIslandLabels.animate().alpha(0f).setDuration(180L).start();
+        }
+        int startHeight = dynamicIsland.getHeight();
+        int startTop = lp.topMargin;
+        int endHeight;
+        if (merged) {
+            endHeight = mergedHeight;
+        } else {
+            dynamicIsland.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            endHeight = Math.max(startHeight, dynamicIsland.getMeasuredHeight());
+        }
+        int endTop = merged ? mergedTop : normalTop;
+        final int generation = ++islandMergeGeneration;
+        if (islandMergeAnimator != null) islandMergeAnimator.cancel();
+        islandMergeAnimator = ValueAnimator.ofInt(0, 1000);
+        islandMergeAnimator.setDuration(320L);
+        islandMergeAnimator.setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f));
+        islandMergeAnimator.addUpdateListener(a -> {
+            float f = (Integer) a.getAnimatedValue() / 1000f;
+            lp.height = startHeight + Math.round((endHeight - startHeight) * f);
+            lp.topMargin = startTop + Math.round((endTop - startTop) * f);
+            dynamicIsland.setLayoutParams(lp);
+        });
+        islandMergeAnimator.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                if (generation != islandMergeGeneration) return;
+                if (merged) {
+                    dynamicIslandLabels.setVisibility(View.GONE);
+                    lp.height = mergedHeight;
+                } else {
+                    lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                }
+                lp.topMargin = endTop;
+                dynamicIsland.setLayoutParams(lp);
+            }
+        });
+        islandMergeAnimator.start();
+        if (!merged) scheduleIslandMerge();
+    }
+
     private void refreshCustomActions(java.util.List<String> labels) {
         String key = TextUtils.join("|", labels);
         if (key.equals(lastCustomKey)) return;
@@ -1611,6 +1747,7 @@ public class HomeActivity extends Activity {
                 if (showCustom) refreshCustomActions(state.customActionLabels);
             }
         }
+        scheduleIslandMerge();
     }
 
     /** Shows rounded album art in place of the music glyph; pass null for every non-art state. */
@@ -1854,6 +1991,20 @@ public class HomeActivity extends Activity {
                 !showAppNames, () -> {
                     getSharedPreferences("nova_launcher", MODE_PRIVATE).edit().putBoolean("show_app_names", false).apply();
                     if (adapter != null) adapter.notifyDataSetChanged();
+                    if (dialogRef[0] != null) dialogRef[0].dismiss();
+                    openHomeSettings();
+                });
+        boolean homeIcons = getSharedPreferences("nova_launcher", MODE_PRIVATE)
+                .getBoolean("home_icons", false);
+        addSettingsOption(content, "Home icons grid",
+                homeIcons ? "On · icons-only grid sits above the dock. Tap to turn off."
+                        : "Off · show an icons-only app grid on the home screen.",
+                homeIcons, () -> {
+                    boolean next = !getSharedPreferences("nova_launcher", MODE_PRIVATE)
+                            .getBoolean("home_icons", false);
+                    getSharedPreferences("nova_launcher", MODE_PRIVATE).edit()
+                            .putBoolean("home_icons", next).apply();
+                    applyHomeIcons();
                     if (dialogRef[0] != null) dialogRef[0].dismiss();
                     openHomeSettings();
                 });
@@ -2283,8 +2434,16 @@ public class HomeActivity extends Activity {
     }
 
     private class AppAdapter extends BaseAdapter {
-        @Override public int getCount() { return shown.size(); }
-        @Override public Object getItem(int position) { return shown.get(position); }
+        private final java.util.List<AppEntry> source;
+        private final boolean iconsOnly;
+
+        AppAdapter(java.util.List<AppEntry> source, boolean iconsOnly) {
+            this.source = source;
+            this.iconsOnly = iconsOnly;
+        }
+
+        @Override public int getCount() { return source.size(); }
+        @Override public Object getItem(int position) { return source.get(position); }
         @Override public long getItemId(int position) { return position; }
 
         @Override
@@ -2319,10 +2478,10 @@ public class HomeActivity extends Activity {
             } else {
                 h = (Holder) v.getTag();
             }
-            AppEntry e = shown.get(position);
+            AppEntry e = source.get(position);
             h.icon.setImageDrawable(e.icon);
             h.label.setText(e.label);
-            h.label.setVisibility(getSharedPreferences("nova_launcher", MODE_PRIVATE)
+            h.label.setVisibility(!iconsOnly && getSharedPreferences("nova_launcher", MODE_PRIVATE)
                     .getBoolean("show_app_names", true) ? View.VISIBLE : View.GONE);
             v.setContentDescription(e.label);
             return v;

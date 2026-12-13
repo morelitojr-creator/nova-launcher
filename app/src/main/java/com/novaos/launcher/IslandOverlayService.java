@@ -52,6 +52,7 @@ public final class IslandOverlayService extends Service {
     private WindowManager wm;
     private LinearLayout island;
     private ImageView islandIcon;
+    private LinearLayout islandLabels;
     private TextView islandTitle, islandDetail;
     private ImageView islandArt;
     private LinearLayout islandControls;
@@ -65,6 +66,10 @@ public final class IslandOverlayService extends Service {
     private boolean islandSeeking;
     private String lastCustomKey = "";
     private boolean islandExpanded;
+    private boolean islandMerged;
+    private ValueAnimator islandMergeAnimator;
+    private int islandMergeGeneration;
+    private final Runnable mergeIsland = () -> setIslandMerged(true);
     private ValueAnimator islandHeightAnimator;
     private int islandAnimGeneration;
     private WindowManager.LayoutParams islandLp;
@@ -95,10 +100,17 @@ public final class IslandOverlayService extends Service {
     };
 
     private final BroadcastReceiver batteryReceiver = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) { updateBattery(i); render(); }
+        @Override public void onReceive(Context c, Intent i) {
+            updateBattery(i);
+            if (islandMerged) setIslandMerged(false);
+            render();
+        }
     };
     private final BroadcastReceiver islandReceiver = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) { render(); }
+        @Override public void onReceive(Context c, Intent i) {
+            if (islandMerged) setIslandMerged(false);
+            render();
+        }
     };
 
     /** Called by HomeActivity so the overlay does not duplicate the home-screen island. */
@@ -158,6 +170,7 @@ public final class IslandOverlayService extends Service {
         running = false;
         handler.removeCallbacks(watchdog);
         handler.removeCallbacks(collapseIsland);
+        handler.removeCallbacks(mergeIsland);
         if (receiversRegistered) {
             try { unregisterReceiver(batteryReceiver); } catch (RuntimeException ignored) { }
             try { unregisterReceiver(islandReceiver); } catch (RuntimeException ignored) { }
@@ -230,6 +243,7 @@ public final class IslandOverlayService extends Service {
         row.addView(islandArt, new LinearLayout.LayoutParams(dp(30), dp(30)));
 
         LinearLayout labels = new LinearLayout(this);
+        islandLabels = labels;
         labels.setOrientation(LinearLayout.VERTICAL);
         labels.setPadding(dp(8), 0, 0, 0);
         islandTitle = new TextView(this);
@@ -350,8 +364,13 @@ public final class IslandOverlayService extends Service {
         island.addView(islandCustomRow);
 
         island.setOnClickListener(v -> {
-            setIslandExpanded(!islandExpanded);
-            render();
+            if (islandMerged) {
+                setIslandMerged(false);
+                render();
+            } else {
+                setIslandExpanded(!islandExpanded);
+                render();
+            }
         });
         island.setOnLongClickListener(v -> { openTarget(); return true; });
         Motion.applyPress(island);
@@ -482,6 +501,71 @@ public final class IslandOverlayService extends Service {
         if (!islandExpanded) return;
         handler.removeCallbacks(collapseIsland);
         handler.postDelayed(collapseIsland, 10000L);
+    }
+
+    /** After ~5 idle seconds the floating island shrinks up into the camera bezel. */
+    private void scheduleIslandMerge() {
+        handler.removeCallbacks(mergeIsland);
+        if (!islandExpanded && !islandMerged && island != null) {
+            handler.postDelayed(mergeIsland, 4500L);
+        }
+    }
+
+    private void setIslandMerged(boolean merged) {
+        if (island == null || islandLp == null || islandLabels == null || wm == null) return;
+        if (merged == islandMerged && island.getHeight() > 0) {
+            if (!merged) scheduleIslandMerge();
+            return;
+        }
+        islandMerged = merged;
+        handler.removeCallbacks(mergeIsland);
+        int mergedHeight = dp(44);
+        int mergedY = Math.max(0, (cutoutTop() - mergedHeight) / 2);
+        int normalY = cutoutTop() + dp(6);
+        if (!merged) {
+            islandLabels.setVisibility(View.VISIBLE);
+            islandLabels.setAlpha(0f);
+            islandLabels.animate().alpha(1f).setDuration(220L).start();
+        } else {
+            islandLabels.animate().alpha(0f).setDuration(180L).start();
+        }
+        int startHeight = island.getHeight();
+        int startY = islandLp.y;
+        int endHeight;
+        if (merged) {
+            endHeight = mergedHeight;
+        } else {
+            island.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            endHeight = Math.max(startHeight, island.getMeasuredHeight());
+        }
+        int endY = merged ? mergedY : normalY;
+        final int generation = ++islandMergeGeneration;
+        if (islandMergeAnimator != null) islandMergeAnimator.cancel();
+        islandMergeAnimator = ValueAnimator.ofInt(0, 1000);
+        islandMergeAnimator.setDuration(320L);
+        islandMergeAnimator.setInterpolator(new DecelerateInterpolator(1.4f));
+        islandMergeAnimator.addUpdateListener(a -> {
+            float f = (Integer) a.getAnimatedValue() / 1000f;
+            islandLp.height = startHeight + Math.round((endHeight - startHeight) * f);
+            islandLp.y = startY + Math.round((endY - startY) * f);
+            try { wm.updateViewLayout(island, islandLp); } catch (RuntimeException ignored) { }
+        });
+        islandMergeAnimator.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                if (generation != islandMergeGeneration) return;
+                if (merged) {
+                    islandLabels.setVisibility(View.GONE);
+                    islandLp.height = mergedHeight;
+                } else {
+                    islandLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                }
+                islandLp.y = endY;
+                try { wm.updateViewLayout(island, islandLp); } catch (RuntimeException ignored) { }
+            }
+        });
+        islandMergeAnimator.start();
+        if (!merged) scheduleIslandMerge();
     }
 
     private void refreshCustomActions(java.util.List<String> labels) {
@@ -615,6 +699,7 @@ public final class IslandOverlayService extends Service {
                 if (showCustom) refreshCustomActions(state.customActionLabels);
             }
         }
+        scheduleIslandMerge();
     }
 
     private void showArt(android.graphics.Bitmap art) {
