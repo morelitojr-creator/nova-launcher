@@ -91,6 +91,32 @@ final class Motion {
         view.setStateListAnimator(states);
     }
 
+    /** The same press feedback without overshoot, for window chrome and tool controls. */
+    static void applyPressSoft(View view) {
+        if (view == null || !ValueAnimator.areAnimatorsEnabled()) return;
+        StateListAnimator states = new StateListAnimator();
+        AnimatorSet pressed = new AnimatorSet();
+        pressed.playTogether(
+                ObjectAnimator.ofFloat(view, View.SCALE_X, 0.96f),
+                ObjectAnimator.ofFloat(view, View.SCALE_Y, 0.96f));
+        pressed.setDuration(90L);
+        pressed.setInterpolator(EASE_OUT);
+        AnimatorSet released = new AnimatorSet();
+        released.playTogether(
+                ObjectAnimator.ofFloat(view, View.SCALE_X, 1f),
+                ObjectAnimator.ofFloat(view, View.SCALE_Y, 1f));
+        released.setDuration(180L);
+        released.setInterpolator(EASE_OUT);
+        states.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        states.addState(new int[]{}, released);
+        view.setStateListAnimator(states);
+    }
+
+    /** Fade and slide a row into place without touching the window bounds. */
+    static void revealRow(View view, long delayMs) {
+        enter(view, 10f, 0.985f, delayMs, 210L);
+    }
+
     /** Press feedback for controls that consume their own touch events. */
     static void pressDown(View view) {
         if (view == null || !ValueAnimator.areAnimatorsEnabled()) return;

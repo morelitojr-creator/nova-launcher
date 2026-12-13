@@ -32,5 +32,20 @@ android {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
     }
+
+    buildFeatures {
+        aidl true       // NovaShellService talks to Shizuku over INovaShell.aidl
+        buildConfig true // NovaHelpPane shows the version from BuildConfig
+    }
 }
-// No dependencies on purpose: the launcher uses only the Android framework.
+// The launcher itself uses only the Android framework. Shizuku is an optional,
+// externally installed privileged helper: these two small official client libraries let
+// NOVA request a user service when (and only when) the user grants access.
+dependencies {
+    implementation('dev.rikka.shizuku:api:13.1.5') {
+        exclude group: 'androidx.annotation', module: 'annotation'
+    }
+    implementation('dev.rikka.shizuku:provider:13.1.5') {
+        exclude group: 'androidx.annotation', module: 'annotation'
+    }
+}

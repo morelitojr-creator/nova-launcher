@@ -49,6 +49,8 @@ public final class IslandOverlayService extends Service {
 
     private static volatile boolean homeVisible;
     private static volatile boolean running;
+    private static volatile boolean movieMode;
+    private static volatile IslandOverlayService instance;
 
     private WindowManager wm;
     private FrameLayout islandHost;
@@ -98,6 +100,7 @@ public final class IslandOverlayService extends Service {
     private ValueAnimator islandHeightAnimator;
     private int islandAnimGeneration;
     private WindowManager.LayoutParams islandLp;
+    private View islandRestore;
     private final Runnable collapseIsland = () -> setIslandExpanded(false);
     private int batteryPercent = -1;
     private boolean charging;
@@ -141,7 +144,18 @@ public final class IslandOverlayService extends Service {
     };
 
     /** Called by HomeActivity so the overlay does not duplicate the home-screen island. */
-    public static void setHomeVisible(boolean visible) { homeVisible = visible; }
+    public static void setHomeVisible(boolean visible) {
+        homeVisible = visible;
+        IslandOverlayService service = instance;
+        if (service != null) service.handler.post(service::render);
+    }
+
+    /** Hide the overlay island while a full-screen video owns the display. */
+    public static void setMovieMode(boolean active) {
+        movieMode = active;
+        IslandOverlayService service = instance;
+        if (service != null) service.handler.post(service::render);
+    }
 
     public static boolean isRunning() { return running; }
 
@@ -167,6 +181,7 @@ public final class IslandOverlayService extends Service {
     public void onCreate() {
         super.onCreate();
         running = true;
+        instance = this;
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         updateBattery(registerReceiver(batteryReceiver,
                 new IntentFilter(Intent.ACTION_BATTERY_CHANGED)));
@@ -197,6 +212,7 @@ public final class IslandOverlayService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        if (instance == this) instance = null;
         handler.removeCallbacks(watchdog);
         handler.removeCallbacks(collapseIsland);
         handler.removeCallbacks(mergeIsland);
@@ -248,7 +264,7 @@ public final class IslandOverlayService extends Service {
         island.setBackground(NovaTheme.panel(this, 26));
         NovaTheme.elevate(island, this, 16);
         island.setClickable(true);
-        island.setContentDescription("NOVA Dynamic Island. Tap to expand controls; long press to open its app.");
+        island.setContentDescription("NOVA Dynamic Island. Tap to expand controls; long press to hide it.");
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -516,7 +532,7 @@ public final class IslandOverlayService extends Service {
                 render();
             }
         });
-        island.setOnLongClickListener(v -> { openTarget(); return true; });
+        island.setOnLongClickListener(v -> { setIslandHidden(true); return true; });
         Motion.applyPress(island);
 
         // Window root stays put while the island itself grows/shrinks; resizing the
@@ -526,6 +542,51 @@ public final class IslandOverlayService extends Service {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         islandHost.addView(island, islandChildLp);
+
+        // Restore target after a long-press hide. It is invisible and only present while
+        // the island is hidden, so it cannot steal touches from the normal island.
+        islandRestore = new View(this);
+        islandRestore.setBackgroundColor(0x00000000);
+        islandRestore.setClickable(true);
+        islandRestore.setFocusable(false);
+        islandRestore.setContentDescription("Show the NOVA Dynamic Island");
+        islandHost.addView(islandRestore, new FrameLayout.LayoutParams(
+                dp(96), dp(30), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+        islandRestore.setVisibility(View.GONE);
+        islandRestore.setOnLongClickListener(v -> {
+            setIslandHidden(false);
+            return true;
+        });
+    }
+
+    private boolean isIslandHidden() {
+        return getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getBoolean("island_hidden", false);
+    }
+
+    private void setIslandHidden(boolean hidden) {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putBoolean("island_hidden", hidden).apply();
+        islandExpanded = false;
+        islandMerged = false;
+        mergePending = false;
+        handler.removeCallbacks(collapseIsland);
+        handler.removeCallbacks(mergeIsland);
+        if (islandHeightAnimator != null) islandHeightAnimator.cancel();
+        if (island != null && islandChildLp != null) {
+            islandChildLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            island.setLayoutParams(islandChildLp);
+        }
+        if (islandLp != null && islandHost != null && wm != null) {
+            islandLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            islandLp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            try { wm.updateViewLayout(islandHost, islandLp); } catch (RuntimeException ignored) { }
+        }
+        Toast.makeText(this, hidden
+                        ? "Island hidden · long-press the top edge to restore"
+                        : "Dynamic Island restored",
+                Toast.LENGTH_SHORT).show();
+        render();
     }
 
     private TextView islandSeekTimeLabel() {
@@ -955,7 +1016,13 @@ public final class IslandOverlayService extends Service {
 
     private void render() {
         if (island == null) return;
-        island.setVisibility(homeVisible ? View.GONE : View.VISIBLE);
+        boolean hidden = isIslandHidden() || homeVisible || movieMode;
+        island.setVisibility(hidden ? View.GONE : View.VISIBLE);
+        if (islandRestore != null) {
+            islandRestore.setVisibility(isIslandHidden() && !homeVisible && !movieMode
+                    ? View.VISIBLE : View.GONE);
+        }
+        if (hidden) return;
         DynamicIslandService.Snapshot state = DynamicIslandService.snapshot();
         resolveIslandKind(state);
         islandPackage = null;

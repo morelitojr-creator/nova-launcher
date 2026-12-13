@@ -169,6 +169,9 @@ public class HomeActivity extends Activity {
     private int islandAnimGeneration;
     private final Runnable collapseIsland = () -> setIslandExpanded(false);
     private Dialog movieDialog;
+    private View dynamicIslandRestore;
+    private boolean movieMode;
+    private Runnable movieChromeHider;
 
     // control panel
     private FrameLayout panel;
@@ -204,6 +207,8 @@ public class HomeActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        NovaShizuku.init(this);
+        IslandOverlayService.setMovieMode(false);
         applySavedOrientation();
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -535,6 +540,14 @@ public class HomeActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (dynamicIslandEqAnimator != null) dynamicIslandEqAnimator.cancel();
+        if (movieChromeHider != null) main.removeCallbacks(movieChromeHider);
+        movieMode = false;
+        IslandOverlayService.setMovieMode(false);
+        if (movieDialog != null) {
+            movieDialog.setOnDismissListener(null);
+            if (movieDialog.isShowing()) movieDialog.dismiss();
+            movieDialog = null;
+        }
         io.shutdown();
         super.onDestroy();
     }
@@ -733,6 +746,12 @@ public class HomeActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == NovaWorkspace.REQUEST_PICK_FILE) {
+            if (novaWorkspace != null) {
+                novaWorkspace.onActivityResult(requestCode, resultCode, data);
+            }
+            return;
+        }
         if (requestCode == REQUEST_MOVIE && resultCode == RESULT_OK && data != null && data.getData() != null) {
             Uri videoUri = data.getData();
             try { getContentResolver().takePersistableUriPermission(videoUri, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
@@ -765,16 +784,44 @@ public class HomeActivity extends Activity {
 
         Dialog dialog = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
         movieDialog = dialog;
+        movieMode = true;
+        IslandOverlayService.setMovieMode(true);
+        renderDynamicIsland();
         dialog.setContentView(stage);
         dialog.setOnDismissListener(d -> {
+            movieMode = false;
+            IslandOverlayService.setMovieMode(false);
+            if (movieChromeHider != null) main.removeCallbacks(movieChromeHider);
             video.stopPlayback();
             video.setKeepScreenOn(false);
             if (movieDialog == dialog) movieDialog = null;
+            renderDynamicIsland();
         });
         close.setOnClickListener(v -> dialog.dismiss());
+
+        // The video owns the screen: fade the exit button out after a few seconds and bring
+        // it back with a tap, so the controls never sit on top of the picture while watching.
+        movieChromeHider = () -> {
+            if (movieDialog != dialog || close.getVisibility() != View.VISIBLE) return;
+            close.animate().alpha(0f).setDuration(220L)
+                    .withEndAction(() -> close.setVisibility(View.GONE)).start();
+        };
+        main.postDelayed(movieChromeHider, 3000L);
+        stage.setOnClickListener(v -> {
+            main.removeCallbacks(movieChromeHider);
+            if (close.getVisibility() == View.VISIBLE) {
+                movieChromeHider.run();
+            } else {
+                close.setVisibility(View.VISIBLE);
+                close.setAlpha(0f);
+                close.animate().alpha(1f).setDuration(160L).start();
+                main.postDelayed(movieChromeHider, 3000L);
+            }
+        });
         MediaController controls = new MediaController(this);
         controls.setAnchorView(stage);
         video.setMediaController(controls);
+        video.setOnClickListener(v -> stage.performClick());
         video.setOnPreparedListener(player -> {
             hideDialogSystemBars(dialog);
             video.start();
@@ -1248,6 +1295,28 @@ public class HomeActivity extends Activity {
         int top = Math.max(dp(24), dm.heightPixels - height - dp(88));
         Rect bounds = new Rect(left, top, left + width, top + height);
 
+        // Shizuku can ask Android for a real freeform task from the shell identity, which
+        // Vivo cannot silently downgrade the way it does for a normal app request.
+        if (NovaShizuku.granted()) {
+            Toast.makeText(this, "Opening " + sizeName + " freeform window…",
+                    Toast.LENGTH_SHORT).show();
+            NovaShizuku.launchFloating(this, e.pkg, e.cls, bounds, (ok, output) -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (ok) {
+                    RecentApps.record(this, e.pkg);
+                    Toast.makeText(this, "Opened in a freeform window", Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(this, "Shizuku could not open it; trying NOVA's fallback",
+                            Toast.LENGTH_SHORT).show();
+                    launchFloatingLegacy(e, bounds, sizeName);
+                }
+            });
+            return;
+        }
+        launchFloatingLegacy(e, bounds, sizeName);
+    }
+
+    private void launchFloatingLegacy(AppEntry e, Rect bounds, String sizeName) {
         // Vivo silently ignores freeform windowing for most apps. Split-primary (the same
         // bundle key the split-pair feature uses) is honoured there, so try it first and
         // fall back to a freeform request, then a normal launch.
@@ -1317,7 +1386,7 @@ public class HomeActivity extends Activity {
         dynamicIsland.setBackground(NovaTheme.glassStrong(this, 26));
         NovaTheme.elevate(dynamicIsland, this, 16);
         dynamicIsland.setClickable(true);
-        dynamicIsland.setContentDescription("NOVA Dynamic Island. Tap to expand controls; long press to open its app.");
+        dynamicIsland.setContentDescription("NOVA Dynamic Island. Tap to expand controls; long press to hide it.");
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -1586,7 +1655,7 @@ public class HomeActivity extends Activity {
             }
         });
         dynamicIsland.setOnLongClickListener(v -> {
-            openDynamicIslandTarget();
+            setIslandHidden(true);
             return true;
         });
         Motion.applyPress(dynamicIsland);
@@ -1595,6 +1664,55 @@ public class HomeActivity extends Activity {
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         params.topMargin = cutoutTop() + dp(6);   // clear the punch-hole camera
         host.addView(dynamicIsland, params);
+
+        // A quiet touch strip remains where the island was. Long-press it to bring the
+        // island back after a long-press hide; it is GONE whenever the island is visible.
+        dynamicIslandRestore = new View(this);
+        dynamicIslandRestore.setBackgroundColor(0x00000000);
+        dynamicIslandRestore.setClickable(true);
+        dynamicIslandRestore.setFocusable(false);
+        dynamicIslandRestore.setContentDescription("Show the NOVA Dynamic Island");
+        FrameLayout.LayoutParams restoreLp = new FrameLayout.LayoutParams(
+                dp(96), dp(30), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        restoreLp.topMargin = cutoutTop() + dp(4);
+        host.addView(dynamicIslandRestore, restoreLp);
+        dynamicIslandRestore.setVisibility(View.GONE);
+        dynamicIslandRestore.setOnLongClickListener(v -> {
+            setIslandHidden(false);
+            return true;
+        });
+        renderDynamicIsland();
+    }
+
+    private boolean isIslandHidden() {
+        return getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE)
+                .getBoolean("island_hidden", false);
+    }
+
+    private void setIslandHidden(boolean hidden) {
+        getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE).edit()
+                .putBoolean("island_hidden", hidden).apply();
+        islandExpanded = false;
+        islandMerged = false;
+        mergePending = false;
+        main.removeCallbacks(collapseIsland);
+        main.removeCallbacks(mergeIsland);
+        if (islandHeightAnimator != null) islandHeightAnimator.cancel();
+        if (dynamicIsland != null) {
+            ViewGroup.LayoutParams lp = dynamicIsland.getLayoutParams();
+            if (lp != null) {
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                dynamicIsland.setLayoutParams(lp);
+            }
+            dynamicIsland.setVisibility(hidden || movieMode ? View.GONE : View.VISIBLE);
+        }
+        if (dynamicIslandRestore != null) {
+            dynamicIslandRestore.setVisibility(hidden && !movieMode ? View.VISIBLE : View.GONE);
+        }
+        Toast.makeText(this, hidden
+                        ? "Island hidden · long-press the top edge to restore"
+                        : "Dynamic Island restored",
+                Toast.LENGTH_SHORT).show();
         renderDynamicIsland();
     }
 
@@ -1969,6 +2087,12 @@ public class HomeActivity extends Activity {
 
     private void renderDynamicIsland() {
         if (dynamicIsland == null) return;
+        boolean hidden = isIslandHidden() || movieMode;
+        dynamicIsland.setVisibility(hidden ? View.GONE : View.VISIBLE);
+        if (dynamicIslandRestore != null) {
+            dynamicIslandRestore.setVisibility(hidden && !movieMode ? View.VISIBLE : View.GONE);
+        }
+        if (hidden) return;
         DynamicIslandService.Snapshot state = DynamicIslandService.snapshot();
         resolveIslandKind(state);
         islandPackage = null;

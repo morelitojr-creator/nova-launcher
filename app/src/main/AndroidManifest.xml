@@ -7,6 +7,8 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- Optional privileged helper; NOVA only looks for it, it is never bundled. -->
+        <package android:name="moe.shizuku.privileged.api" />
     </queries>
 
     <!-- No internet, storage, camera or account access. Wi-Fi and Bluetooth state are read-only.
@@ -129,5 +131,22 @@
         <service
             android:name=".NavGuardService"
             android:exported="false" />
+
+        <!-- Read-only access to NOVA's own files when another app is asked to open one.
+             The provider refuses shared storage and write modes. -->
+        <provider
+            android:name=".NovaFileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+        <!-- Shizuku delivers its privileged binder through this provider. Only the
+             Shizuku server (shell/root) and this app can reach it. -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
     </application>
 </manifest>
