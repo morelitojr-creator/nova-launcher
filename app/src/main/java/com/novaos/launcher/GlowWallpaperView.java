@@ -44,7 +44,11 @@ final class GlowWallpaperView extends View {
         animator.setRepeatCount(ValueAnimator.INFINITE);
         animator.setInterpolator(new LinearInterpolator());
         animator.addUpdateListener(value -> {
-            phase = (float) value.getAnimatedValue();
+            float next = (float) value.getAnimatedValue();
+            // This glow drifts over 11 seconds; skipping sub-pixel steps halves the
+            // full-screen redraws with no visible difference.
+            if (Math.abs(next - phase) < 0.0035f) return;
+            phase = next;
             invalidate();
         });
         animator.start();

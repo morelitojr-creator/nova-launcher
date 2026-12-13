@@ -95,6 +95,7 @@ public class HomeActivity extends Activity {
         String pkg;
         String cls;
         Drawable icon;
+        String searchLabel;   // lowercased once, not on every keystroke
     }
 
     private interface AppSelectionListener { void onSelected(AppEntry entry); }
@@ -118,6 +119,7 @@ public class HomeActivity extends Activity {
     private FrameLayout appDrawerCard;
     private boolean drawerRecentTab;
     private TextView drawerCount, drawerAllTab, drawerRecentTabView, drawerEmpty;
+    private boolean showAppNames = true;
     private boolean receiversRegistered;
     private static boolean bootAnimationShown;
     private int batteryPercent = -1;
@@ -882,6 +884,7 @@ public class HomeActivity extends Activity {
                     if (ai == null || ai.packageName.equals(getPackageName())) continue;
                     AppEntry e = new AppEntry();
                     e.label = String.valueOf(ri.loadLabel(pm));
+                    e.searchLabel = e.label.toLowerCase(Locale.ROOT);
                     e.pkg = ai.packageName;
                     e.cls = ai.name;
                     e.icon = ri.loadIcon(pm);
@@ -906,7 +909,8 @@ public class HomeActivity extends Activity {
             for (String pkg : RecentApps.get(this)) {
                 for (AppEntry e : all) {
                     if (e.pkg.equals(pkg)
-                            && (q.isEmpty() || e.label.toLowerCase(Locale.ROOT).contains(q))) {
+                            && (q.isEmpty() || (e.searchLabel != null
+                                    ? e.searchLabel : e.label.toLowerCase(Locale.ROOT)).contains(q))) {
                         shown.add(e);
                         break;
                     }
@@ -914,11 +918,17 @@ public class HomeActivity extends Activity {
             }
         } else {
             for (AppEntry e : all) {
-                if (q.isEmpty() || e.label.toLowerCase(Locale.ROOT).contains(q)) shown.add(e);
+                if (q.isEmpty() || (e.searchLabel != null
+                        ? e.searchLabel : e.label.toLowerCase(Locale.ROOT)).contains(q)) {
+                    shown.add(e);
+                }
             }
         }
         adapter.notifyDataSetChanged();
-        if (homeAdapter != null) homeAdapter.notifyDataSetChanged();
+        if (homeAdapter != null && homeGrid != null
+                && homeGrid.getVisibility() == View.VISIBLE) {
+            homeAdapter.notifyDataSetChanged();
+        }
         if (drawerCount != null) {
             drawerCount.setText(shown.size() + (drawerRecentTab ? " recent" : " apps"));
         }
@@ -1061,6 +1071,7 @@ public class HomeActivity extends Activity {
                     .getBoolean("show_app_names", true);
             getSharedPreferences("nova_launcher", MODE_PRIVATE).edit()
                     .putBoolean("show_app_names", !show).apply();
+            showAppNames = !show;
             updateDrawerNamesToggle();
             if (adapter != null) adapter.notifyDataSetChanged();
             Motion.pop(drawerNamesToggle, 0.85f, 0L, 200L);
@@ -1157,6 +1168,8 @@ public class HomeActivity extends Activity {
     }
 
     private void openAppDrawer() {
+        showAppNames = getSharedPreferences("nova_launcher", MODE_PRIVATE)
+                .getBoolean("show_app_names", true);
         if (novaWorkspace != null) novaWorkspace.hideWorkspace();
         if (panel != null) closePanel();
         if (appDrawer != null) {
@@ -2624,6 +2637,7 @@ public class HomeActivity extends Activity {
     private final class ToggleView extends View {
         private float progress;
         private ValueAnimator animator;
+        private final android.animation.ArgbEvaluator evaluator = new android.animation.ArgbEvaluator();
         private final android.graphics.Paint trackPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         private final android.graphics.Paint knobPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         private final android.graphics.RectF rect = new android.graphics.RectF();
@@ -2649,7 +2663,7 @@ public class HomeActivity extends Activity {
         protected void onDraw(android.graphics.Canvas canvas) {
             float width = getWidth();
             float height = getHeight();
-            trackPaint.setColor((Integer) new android.animation.ArgbEvaluator().evaluate(progress, 0x33FFFFFF, ACCENT));
+            trackPaint.setColor((Integer) evaluator.evaluate(progress, 0x33FFFFFF, ACCENT));
             rect.set(0f, 0f, width, height);
             canvas.drawRoundRect(rect, height / 2f, height / 2f, trackPaint);
             float radius = height / 2f - dp(3);
@@ -3119,8 +3133,8 @@ public class HomeActivity extends Activity {
             AppEntry e = source.get(position);
             h.icon.setImageDrawable(e.icon);
             h.label.setText(e.label);
-            h.label.setVisibility(!iconsOnly && getSharedPreferences("nova_launcher", MODE_PRIVATE)
-                    .getBoolean("show_app_names", true) ? View.VISIBLE : View.GONE);
+            h.label.setVisibility(!iconsOnly && showAppNames
+                    ? View.VISIBLE : View.GONE);
             v.setContentDescription(e.label);
             return v;
         }
