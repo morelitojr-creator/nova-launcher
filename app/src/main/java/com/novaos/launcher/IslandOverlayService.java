@@ -185,6 +185,7 @@ public final class IslandOverlayService extends Service {
         super.onCreate();
         running = true;
         instance = this;
+        Motion.setPowerSaver(QuickControls.batterySaver(this));
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         updateBattery(registerReceiver(batteryReceiver,
                 new IntentFilter(Intent.ACTION_BATTERY_CHANGED)));
@@ -584,25 +585,51 @@ public final class IslandOverlayService extends Service {
         // Same keyboard rule as HomeActivity: while the IME is up the island collapses
         // so its controls do not compete with typing; it returns when the IME closes.
         islandHost.getViewTreeObserver().addOnGlobalLayoutListener(this::checkKeyboardState);
+        if (Build.VERSION.SDK_INT >= 30) {
+            islandHost.setOnApplyWindowInsetsListener((v, insets) -> {
+                checkKeyboardState(insets);
+                return insets;
+            });
+        }
     }
 
     /** Collapses the floating island while the soft keyboard is visible. */
     private void checkKeyboardState() {
+        checkKeyboardState(null);
+    }
+
+    private void checkKeyboardState(WindowInsets insets) {
         if (islandHost == null) return;
         android.graphics.Rect visible = new android.graphics.Rect();
         islandHost.getWindowVisibleDisplayFrame(visible);
         int screenH = getResources().getDisplayMetrics().heightPixels;
         boolean keyboard = screenH - visible.bottom > dp(140);
         if (!keyboard && Build.VERSION.SDK_INT >= 30) {
-            WindowInsets insets = islandHost.getRootWindowInsets();
+            if (insets == null) insets = islandHost.getRootWindowInsets();
             keyboard = insets != null && insets.isVisible(WindowInsets.Type.ime());
         }
+        if (!keyboard) keyboard = imeWindowHeight() > dp(140);
         if (keyboard == keyboardShown) return;
         keyboardShown = keyboard;
         if (keyboard && getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getBoolean("island_keyboard_collapse", true)) {
             setIslandExpanded(false);
             setIslandMerged(false);
+        }
+    }
+
+    /** Best-effort IME height for overlay windows that never get the IME insets. */
+    private int imeWindowHeight() {
+        try {
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm == null) return 0;
+            java.lang.reflect.Method method = imm.getClass()
+                    .getMethod("getInputMethodWindowVisibleHeight");
+            Object value = method.invoke(imm);
+            return value instanceof Integer ? (Integer) value : 0;
+        } catch (Throwable ignored) {
+            return 0;
         }
     }
 
@@ -1097,6 +1124,7 @@ public final class IslandOverlayService extends Service {
                     ? View.VISIBLE : View.GONE);
         }
         if (hidden) return;
+        checkKeyboardState();
         DynamicIslandService.Snapshot state = DynamicIslandService.snapshot();
         resolveIslandKind(state);
         islandPackage = null;
