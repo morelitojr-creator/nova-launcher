@@ -652,7 +652,10 @@ public final class IslandOverlayService extends Service {
                 islandDown[1] = event.getRawY();
                 // Hide only after a deliberate 3s hold; any movement cancels it so
                 // swiping through notifications is never swallowed.
-                islandHoldHide[0] = () -> setIslandHidden(true);
+                islandHoldHide[0] = () -> {
+                    v.setPressed(false);
+                    setIslandHidden(true);
+                };
                 v.postDelayed(islandHoldHide[0], 3000L);
                 return false;
             }
@@ -675,10 +678,12 @@ public final class IslandOverlayService extends Service {
                 float dx = event.getRawX() - islandDown[0];
                 float dy = event.getRawY() - islandDown[1];
                 if (Math.abs(dx) > dp(40) && Math.abs(dx) > Math.abs(dy) * 1.2f) {
+                    v.setPressed(false);
                     cycleIslandBySwipe(dx < 0 ? 1 : -1);
                     return true;
                 }
                 if (dy > dp(56) && dy > Math.abs(dx) * 1.4f) {
+                    v.setPressed(false);
                     openQuickControls();
                     return true;
                 }
