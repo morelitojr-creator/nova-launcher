@@ -429,12 +429,7 @@ final class NovaMusicPane extends NovaToolPane {
                 }
                 startPlayer(() -> {
                     try {
-                        java.util.Map<String, String> headers = new java.util.HashMap<>();
-                        headers.put("User-Agent",
-                                "com.google.android.apps.youtube.vr.oculus/1.65.10 "
-                                        + "(Linux; U; Android 12L; "
-                                        + "eureka-user Build/SQ3A.220605.009.A1) gzip");
-                        player.setDataSource(context, Uri.parse(url), headers);
+                        player.setDataSource(new HttpMediaSource(url));
                         player.prepareAsync();
                     } catch (Exception e) {
                         playerBar.setVisibility(GONE);
@@ -446,6 +441,96 @@ final class NovaMusicPane extends NovaToolPane {
         }));
     }
 
+    /** HTTP transport with the VR client's identity (the headers overload of
+     *  MediaPlayer.setDataSource misroutes https on this ROM). */
+    private static final class HttpMediaSource extends android.media.MediaDataSource {
+        private final String url;
+        private HttpURLConnection conn;
+        private InputStream in;
+        private long pos = -1;
+        private long totalSize = -1;
+
+        HttpMediaSource(String url) {
+            this.url = url;
+        }
+
+        private HttpURLConnection open(long offset) throws java.io.IOException {
+            HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(20000);
+            c.setRequestProperty("User-Agent",
+                    "com.google.android.apps.youtube.vr.oculus/1.65.10 "
+                            + "(Linux; U; Android 12L; "
+                            + "eureka-user Build/SQ3A.220605.009.A1) gzip");
+            c.setRequestProperty("Referer", "https://music.youtube.com/");
+            if (offset > 0) {
+                c.setRequestProperty("Range", "bytes=" + offset + "-");
+            }
+            c.connect();
+            String range = c.getHeaderField("Content-Range");
+            if (range != null) {
+                int slash = range.lastIndexOf('/');
+                if (slash >= 0) {
+                    try {
+                        totalSize = Long.parseLong(range.substring(slash + 1).trim());
+                    } catch (NumberFormatException ignored) { }
+                }
+            }
+            if (totalSize < 0) {
+                totalSize = c.getContentLengthLong();
+            }
+            return c;
+        }
+
+        @Override
+        public synchronized int readAt(long position, byte[] buffer, int offset, int size) {
+            try {
+                if (position != pos || in == null) {
+                    if (in != null) {
+                        try { in.close(); } catch (Exception ignored) { }
+                    }
+                    if (conn != null) conn.disconnect();
+                    conn = open(position);
+                    in = conn.getInputStream();
+                    pos = position;
+                }
+                int total = 0;
+                while (total < size) {
+                    int r = in.read(buffer, offset + total, size - total);
+                    if (r < 0) break;
+                    total += r;
+                }
+                if (total > 0) pos += total;
+                return total;
+            } catch (Exception e) {
+                return -1;
+            }
+        }
+
+        @Override
+        public synchronized long getSize() {
+            try {
+                if (totalSize < 0) {
+                    HttpURLConnection c = open(0);
+                    try (InputStream ignored = c.getInputStream()) { }
+                    c.disconnect();
+                }
+            } catch (Exception ignored) { }
+            return totalSize > 0 ? totalSize : -1;
+        }
+
+        @Override
+        public synchronized void close() {
+            try {
+                if (in != null) in.close();
+            } catch (Exception ignored) { }
+            if (conn != null) conn.disconnect();
+            in = null;
+            conn = null;
+            pos = -1;
+        }
+    }
+
     private void startPlayer(Runnable prepare) {
         player = new MediaPlayer();
         player.setOnPreparedListener(mp -> {
@@ -454,7 +539,8 @@ final class NovaMusicPane extends NovaToolPane {
             publishSession(true);
         });
         player.setOnErrorListener((mp, what, extra) -> {
-            android.util.Log.d("NovaMusic", "play error what=" + what + " extra=" + extra);
+            android.util.Log.d("NovaMusic", "play error what=" + what + " extra=" + extra
+                    + " track=" + currentTitle);
             onPlayError("Playback failed");
             return true;
         });
