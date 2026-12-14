@@ -134,6 +134,7 @@ public class HomeActivity extends Activity {
     private GlowWallpaperView glowWallpaper;
     private FrameLayout contentFrame;   // whole NOVA screen, captured for frosted glass
     private LinearLayout dynamicIsland;
+    private FrameLayout islandHost;
     private LinearLayout dynamicIslandLabels;
     private ImageView dynamicIslandIcon;
     private TextView dynamicIslandTitle, dynamicIslandDetail;
@@ -1602,11 +1603,18 @@ public class HomeActivity extends Activity {
             return true;
         });
         Motion.applyPress(dynamicIsland);
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+        // The island lives inside its own host: during a morph the host is pinned
+        // once to the union size and only the island view inside is resized, so the
+        // activity's layout is never re-measured frame by frame.
+        islandHost = new FrameLayout(this);
+        FrameLayout.LayoutParams childParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        params.topMargin = cutoutTop() + dp(6);   // clear the punch-hole camera
-        host.addView(dynamicIsland, params);
+        childParams.topMargin = cutoutTop() + dp(6);   // clear the punch-hole camera
+        islandHost.addView(dynamicIsland, childParams);
+        host.addView(islandHost, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL));
 
         // A quiet touch strip remains where the island was. Long-press it to bring the
         // island back after a long-press hide; it is GONE whenever the island is visible.
@@ -1648,6 +1656,14 @@ public class HomeActivity extends Activity {
                 lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
                 lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
                 dynamicIsland.setLayoutParams(lp);
+            }
+            if (islandHost != null) {
+                ViewGroup.LayoutParams hostLp = islandHost.getLayoutParams();
+                if (hostLp != null) {
+                    hostLp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+                    hostLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                    islandHost.setLayoutParams(hostLp);
+                }
             }
             if (dynamicIslandLabels != null) {
                 dynamicIslandLabels.setAlpha(1f);
@@ -1899,7 +1915,7 @@ public class HomeActivity extends Activity {
      * composed target, so concurrent transitions can never fight over layout params.
      */
     private void animateIslandLayout() {
-        if (dynamicIsland == null || dynamicIslandLabels == null) return;
+        if (dynamicIsland == null || dynamicIslandLabels == null || islandHost == null) return;
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) dynamicIsland.getLayoutParams();
         if (lp == null) return;
         final int generation = ++islandAnimGeneration;
@@ -1912,11 +1928,6 @@ public class HomeActivity extends Activity {
         final int startTop = lp.topMargin;
         final float startAlpha = dynamicIslandLabels.getAlpha();
 
-        int visControls = dynamicIslandControls == null ? View.GONE : dynamicIslandControls.getVisibility();
-        int visNav = dynamicIslandNavRow == null ? View.GONE : dynamicIslandNavRow.getVisibility();
-        int visMusic = dynamicIslandMusicRow == null ? View.GONE : dynamicIslandMusicRow.getVisibility();
-        int visSeek = dynamicIslandSeekRow == null ? View.GONE : dynamicIslandSeekRow.getVisibility();
-        int visCustom = dynamicIslandCustomWrap == null ? View.GONE : dynamicIslandCustomWrap.getVisibility();
         applyExpandedRows(expanded);
 
         int width = getResources().getDisplayMetrics().widthPixels;
@@ -1933,7 +1944,7 @@ public class HomeActivity extends Activity {
         } else {
             dynamicIslandLabels.setVisibility(View.VISIBLE);
             // Compact pill is the base; the expanded island spans the screen
-            // (seek bar to the bezels) and is capped at 20% of the screen height.
+            // (seek bar to the bezels).
             applyExpandedRows(false);
             dynamicIsland.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
@@ -1950,21 +1961,23 @@ public class HomeActivity extends Activity {
         android.util.Log.d("NovaIslandMorph", "start merged=" + merged + " expanded=" + expanded
                 + " from=" + startWidth + "x" + startHeight + " to=" + endWidth + "x" + endHeight);
 
-        if (!expanded) {
-            // Keep the old rows on screen while the island shrinks; hide at the end.
-            if (dynamicIslandControls != null) dynamicIslandControls.setVisibility(visControls);
-            if (dynamicIslandNavRow != null) dynamicIslandNavRow.setVisibility(visNav);
-            if (dynamicIslandMusicRow != null) dynamicIslandMusicRow.setVisibility(visMusic);
-            if (dynamicIslandSeekRow != null) dynamicIslandSeekRow.setVisibility(visSeek);
-            if (dynamicIslandCustomWrap != null) dynamicIslandCustomWrap.setVisibility(visCustom);
-        }
-
         if (startWidth <= 0 || startHeight <= 0 || endWidth <= 0 || endHeight <= 0) {
             finishIslandLayout(merged, expanded, endTop, endAlpha, endWidth, endHeight);
             return;
         }
-        islandMorphElevation = dynamicIsland.getElevation();
-        dynamicIsland.setElevation(0f);
+
+        // Pin the host once to cover both ends of the morph; only the island
+        // view's own size changes from here, so the activity layout is untouched.
+        lp.width = startWidth;
+        lp.height = startHeight;
+        dynamicIsland.setLayoutParams(lp);
+        FrameLayout.LayoutParams hostLp = (FrameLayout.LayoutParams) islandHost.getLayoutParams();
+        if (hostLp != null) {
+            hostLp.width = Math.max(startWidth, endWidth);
+            hostLp.height = Math.max(startTop + startHeight, endTop + endHeight);
+            islandHost.setLayoutParams(hostLp);
+        }
+
         islandLayoutAnimator = ValueAnimator.ofFloat(0f, 1f);
         islandLayoutAnimator.setDuration(merged ? 360L : expanded ? 380L : 300L);
         islandLayoutAnimator.setInterpolator(merged
@@ -1977,23 +1990,14 @@ public class HomeActivity extends Activity {
             lp.height = startHeight + Math.round((endHeight - startHeight) * f);
             lp.topMargin = startTop + Math.round((endTop - startTop) * f);
             dynamicIsland.setLayoutParams(lp);
+            dynamicIslandLabels.setAlpha(startAlpha + (endAlpha - startAlpha) * f);
             android.util.Log.d("NovaIslandMorph", "f=" + f + " lp=" + lp.width + "x" + lp.height
                     + " actual=" + dynamicIsland.getWidth() + "x" + dynamicIsland.getHeight());
-            dynamicIslandLabels.setAlpha(startAlpha + (endAlpha - startAlpha) * f);
-            // Rows share the same progress as the size, so content can never
-            // appear before the pill has widened to make room for it.
-            float rows = expanded ? f : 1f - f;
-            if (dynamicIslandControls != null) dynamicIslandControls.setAlpha(rows);
-            if (dynamicIslandNavRow != null) dynamicIslandNavRow.setAlpha(rows);
-            if (dynamicIslandMusicRow != null) dynamicIslandMusicRow.setAlpha(rows);
-            if (dynamicIslandSeekRow != null) dynamicIslandSeekRow.setAlpha(rows);
-            if (dynamicIslandCustomWrap != null) dynamicIslandCustomWrap.setAlpha(rows);
         });
         islandLayoutAnimator.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
                 if (generation != islandAnimGeneration) return;
                 islandLayoutAnimator = null;
-                dynamicIsland.setElevation(islandMorphElevation);
                 finishIslandLayout(merged, expanded, endTop, endAlpha, endWidth, endHeight);
             }
         });
@@ -2028,6 +2032,14 @@ public class HomeActivity extends Activity {
                 : expanded ? endHeight : ViewGroup.LayoutParams.WRAP_CONTENT;
         lp.topMargin = endTop;
         dynamicIsland.setLayoutParams(lp);
+        if (islandHost != null) {
+            FrameLayout.LayoutParams hostLp = (FrameLayout.LayoutParams) islandHost.getLayoutParams();
+            if (hostLp != null) {
+                hostLp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+                hostLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                islandHost.setLayoutParams(hostLp);
+            }
+        }
     }
 
     /** Swipe on the island: next/previous notification when there are several, else next update. */
