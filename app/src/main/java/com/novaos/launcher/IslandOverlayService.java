@@ -1044,6 +1044,7 @@ public final class IslandOverlayService extends Service {
         islandLayoutAnimator.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
                 if (generation != islandAnimGeneration) return;
+                islandLayoutAnimator = null;
                 finishIslandLayout(merged, expanded, endY, endAlpha);
             }
         });
@@ -1054,6 +1055,14 @@ public final class IslandOverlayService extends Service {
     private void finishIslandLayout(boolean merged, boolean expanded, int endY, float endAlpha) {
         if (island == null || islandHost == null || islandChildLp == null
                 || islandLp == null || wm == null) return;
+        // Hide/restore the rows and labels *before* the final layout pass: applying
+        // wrap-content while the old rows are still visible makes the island flash
+        // back to its expanded size for one frame (the close flicker).
+        if (!expanded) applyExpandedRows(false);
+        if (islandLabels != null) {
+            islandLabels.setAlpha(endAlpha);
+            islandLabels.setVisibility(merged ? View.GONE : View.VISIBLE);
+        }
         island.setTranslationY(0f);
         islandChildLp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
         islandChildLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -1063,11 +1072,6 @@ public final class IslandOverlayService extends Service {
         islandLp.height = merged ? dp(44) : ViewGroup.LayoutParams.WRAP_CONTENT;
         islandLp.y = endY;
         try { wm.updateViewLayout(islandHost, islandLp); } catch (RuntimeException ignored) { }
-        if (islandLabels != null) {
-            islandLabels.setAlpha(endAlpha);
-            islandLabels.setVisibility(merged ? View.GONE : View.VISIBLE);
-        }
-        if (!expanded) applyExpandedRows(false);
     }
 
     /** Opens Quick Controls over the current app, via NavService when available. */

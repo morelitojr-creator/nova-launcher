@@ -1978,6 +1978,7 @@ public class HomeActivity extends Activity {
         islandLayoutAnimator.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
                 if (generation != islandAnimGeneration) return;
+                islandLayoutAnimator = null;
                 dynamicIsland.setLayerType(View.LAYER_TYPE_NONE, null);
                 finishIslandLayout(merged, expanded, endTop, endAlpha);
             }
@@ -1990,15 +1991,18 @@ public class HomeActivity extends Activity {
         if (dynamicIsland == null) return;
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) dynamicIsland.getLayoutParams();
         if (lp == null) return;
-        lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
-        lp.height = merged ? dp(44) : ViewGroup.LayoutParams.WRAP_CONTENT;
-        lp.topMargin = endTop;
-        dynamicIsland.setLayoutParams(lp);
+        // Hide/restore the rows and labels *before* the final layout pass: applying
+        // wrap-content while the old rows are still visible makes the island flash
+        // back to its expanded size for one frame (the close flicker).
+        if (!expanded) applyExpandedRows(false);
         if (dynamicIslandLabels != null) {
             dynamicIslandLabels.setAlpha(endAlpha);
             dynamicIslandLabels.setVisibility(merged ? View.GONE : View.VISIBLE);
         }
-        if (!expanded) applyExpandedRows(false);
+        lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+        lp.height = merged ? dp(44) : ViewGroup.LayoutParams.WRAP_CONTENT;
+        lp.topMargin = endTop;
+        dynamicIsland.setLayoutParams(lp);
     }
 
     /** Swipe on the island: next/previous notification when there are several, else next update. */
