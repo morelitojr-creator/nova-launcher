@@ -142,6 +142,104 @@ many sweeps a transition fires (opening Recents used to fire one per card — th
 **`GlowWallpaperView`**: slow 11s reversed `ValueAnimator`, LinearInterpolator. Stopped when
 home is not resumed (`setActive(false)` in `onStop`) and in battery-saver mode.
 
+### 4.1 UI redesign guide — tokens first, then components, then surfaces
+
+Redesigns must work token-first: change the shared tokens/components below and let surfaces
+inherit, instead of restyling screen-by-screen with new hardcoded values.
+
+**Colour tokens** (single source: `NovaTheme` constants — change there):
+`BG #05070C`, `SURFACE #121826` (opaque fallback), `TEXT #F4F7FC`, `DIM #9BA7BE`,
+`ACCENT #7AA2FF`, `ACCENT_2 #B98CFF`. Known hardcoded accents to keep consistent when
+recolouring: island icon tints (music `#9BC2FF`, timer `#7AA2FF`, charging `#FFD166`,
+notification `#B98CFF`), nav button tint `#EAF7FF`, QC active tile fill `#C47AA2FF` with
+`#33D7F2FF` stroke and BG-coloured text/icon, inactive tile fill `#1AFFFFFF`/stroke
+`#1FFFFFFF`. IME has its own palette in `NovaImeService.applyThemeColors()` (dark/light
+fg/dim/accent, key fills) plus the panel gradient arrays in `buildRoot()` — redesign both
+themes together.
+
+**Radius scale:** chips/tabs 13–19dp, tiles 18–20dp, Recents cards 24dp, island 26dp,
+cards/panels 28dp, IME panel 24dp (top corners only), IME keys 11dp. Keep at most two radii
+per surface. **Elevation:** dock icons 3dp, nav backing 14dp, island 16dp, drawer card 22dp,
+QC card 24dp (all via `NovaTheme.elevate`, shadow shape follows the rounded background).
+
+**Spacing scale:** use dp steps 2/3/4/6/8/10/12/14/16/20/24. Reference paddings: QC card
+14/12dp portrait, 10/8dp landscape; drawer card 12/10dp; island 14/8/16/8dp; settings rows
+16/13/14/13dp. Touch targets: nav buttons 52×48dp, dock icons 46dp, QC tiles 62dp portrait /
+44dp landscape min-height (intrinsic height is taller — icon+text stacks), settings rows
+≈46–52dp, island controls 38dp (don't go smaller).
+
+**Typography ladder:** clock 54sp thin; boot wordmark 30sp bold (letterSpacing 0.32);
+settings title 22sp bold; drawer/dialog titles 16–16.5sp bold; row names 15sp bold;
+search 14.5sp; island hero 15sp bold; island title 12sp bold / detail 10sp;
+QC tile 12sp bold / sub 9.5sp (landscape 10/8sp); section labels 13sp bold accent;
+captions/hints 10–11sp dim. Fonts: system sans, `DEFAULT_BOLD` headings,
+`sans-serif-thin` clock, `sans-serif-medium` IME keys/suggestions.
+
+**State styling:** active = accent fill + dark text/icon; inactive = translucent white pill +
+light icon; focused (QC tiles) = brighter pill via StateListDrawable in `styleTile()`;
+unavailable = 0.55 alpha + honest label; busy = "Working…" + disabled; hidden-in-editor
+tiles dimmed (`0x66/0x80` alpha colours). Every visual state must mirror the real feature
+state (§7/§10) — that rule outranks any restyle.
+
+### 4.2 Component recipes (reuse these, don't reinvent per screen)
+
+- **Glass card/panel:** vertical LinearLayout + `NovaTheme.panel(ctx, 28)` + `elevate` +
+  padding; call `FrostedGlass.capture(contentFrame)` before opening home-hosted panels so
+  the live blur has content. Overlay-service surfaces use `glassStrong` (tint-only).
+- **Pill/chip/icon button:** `NovaTheme.pill(...)` + `Motion.applyPress/applyPressSoft` +
+  `contentDescription`. Dock icons: 46dp, 11dp padding, pill radius 16.
+- **QC tile:** single `TextView` with top compound drawable + two-line spannable
+  (bold title / dim sub). Restyle **only** in `QuickControls.styleTile()` — all 16 tiles and
+  the editor follow. Tile registry (`TILES` + `iconOf/titleOf`) is the only place to add one.
+- **Island:** `glassStrong(26)`, elevate 16, row = icon 26dp/art 30dp + labels column fixed
+  206dp wide; expanded controls are 38dp pills with 3dp margins. **Home and overlay copies
+  must be edited together.**
+- **Nav bar:** separate windows per button over one non-touchable backing (never one
+  fullscreen touch window). Rail geometry lives in `NavService.createButtonNavigation()`.
+- **Drawer:** `panel(28)` card, segmented tabs (pill-16 container, `accentWash` selected),
+  search field `glass(18)`, app wells `pill(14)` with 42dp icons.
+- **Settings row:** flat fill `#1CFFFFFF` radius 20 (no elevation), custom 48×28 ToggleView
+  or 20dp choice dot or chevron. Titles are keys into `TOGGLE_ROWS/STATUS_ROWS/CHOICE_ROWS`.
+- **Recents card:** `glass(24)`, 76dp app icon, 17sp bold name, 36dp close pill top-end;
+  swipe up dismisses, swipe down closes all.
+- **IME key:** `pill(11)` — **never share one Drawable instance between views** (bounds are
+  per-instance; `NovaImeService.own()` copies). Pressed = accent fill.
+- **Workspace window:** `sheet(22)` chrome with min/max/close icon buttons (NovaWorkspace).
+
+### 4.3 Iconography
+
+All icons are vector drawables in `res/drawable/`: 24dp, viewport 24, stroke `#E8EBF2`
+1.8dp round caps/joins; fills only where established (moon, battery level, sparkle).
+Tint at runtime (`setTint`/`setColorFilter`) so active/inactive states recolour one asset.
+New icon recipe: add the vector → add its id to the local javac R stub (§2) → reference it
+from the tile registry/component. Categories: nav (back/home/recents/controls), status
+(battery/bolt/bell/timer/note), transport (prev/play/pause/next/open/send/reply), QC
+(wifi/bluetooth/data/airplane/moon/sun/rotate/flashlight/capture/power), keyboard
+(shift/backspace/mic/clipboard/emoji/undo), window (close/min/max/grip).
+
+### 4.4 Redesign workflow + QA checklist
+
+1. **Tokens:** `NovaTheme` colours/radii, `Motion` press scales, shared type sizes
+   (`styleTile`, settings row helper). 2. **Shared components:** `pill()`, glass/panel
+   factories, `islandControlButton` (both files), QC `chip()`, dock icon helper.
+3. **Surfaces in order:** home dock/clock → drawer → Quick Controls → island → nav/Recents →
+   Settings → IME → workspace. Screenshot each before/after.
+4. **Landscape pass is mandatory** (§6): QC sheet caps/insets, drawer compressed rows,
+   IME slab, nav rail. The phone is landscape-locked by default.
+5. **State-honesty + copy passes** (§7, §10): no fake toggles, no instructional text,
+   keep `contentDescription`s.
+6. **Motion pass** (§5): QC slides (no fades), drawer pop-up, island height/merge,
+   alpha-only where already established (Settings/Recents).
+7. Verify per §12. Screenshot set: home, drawer, QC compact+expanded+landscape+edit,
+   island compact/expanded/merged, Recents, Settings (top+bottom), IME portrait+landscape,
+   nav bar/rail over an app.
+
+Anti-patterns that have caused real bugs here: hardcoding new colours per screen instead of
+`NovaTheme`; sharing one Drawable across views; one fullscreen touch overlay; animating
+WindowManager layout every frame; long tile labels (landscape tiles ≈140dp wide truncation);
+renaming Settings rows without the title sets; re-adding deliberately removed things
+(floating launches, drawer drag, black drawer backdrop, hint/count text, QC/drawer fades).
+
 ## 5. Animation system — how to switch/change any animation
 
 ### 5.1 `Motion.java` — the shared vocabulary
