@@ -786,7 +786,10 @@ public final class IslandOverlayService extends Service {
                     qcSnapshot();
                     qcCancelTimers();
                     islandAnimGeneration++;
-                    if (islandLayoutAnimator != null) islandLayoutAnimator.cancel();
+                    if (islandLayoutAnimator != null) {
+                        islandLayoutAnimator.cancel();
+                        islandLayoutAnimator = null;
+                    }
                     morphing = true;
                     applyExpandedRows(false);
                     qcSheet.set(qcSheetEstimate());
@@ -1240,7 +1243,10 @@ public final class IslandOverlayService extends Service {
     private void animateIslandLayout() {
         if (island == null || islandHost == null || islandChildLp == null || wm == null) return;
         final int generation = ++islandAnimGeneration;
-        if (islandLayoutAnimator != null) islandLayoutAnimator.cancel();
+        if (islandLayoutAnimator != null) {
+            islandLayoutAnimator.cancel();
+            islandLayoutAnimator = null;
+        }
 
         final boolean merged = islandMerged;
         final boolean expanded = islandExpanded;

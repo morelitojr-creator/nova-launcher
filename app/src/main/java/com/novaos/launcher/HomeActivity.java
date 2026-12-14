@@ -1623,7 +1623,10 @@ public class HomeActivity extends Activity {
                     qcSnapshot();
                     qcCancelTimers();
                     islandAnimGeneration++;
-                    if (islandLayoutAnimator != null) islandLayoutAnimator.cancel();
+                    if (islandLayoutAnimator != null) {
+                        islandLayoutAnimator.cancel();
+                        islandLayoutAnimator = null;
+                    }
                     applyExpandedRows(false);
                     qcSheet.set(qcSheetEstimate());
                     qcComputeSheetTopMargin();
@@ -1995,7 +1998,10 @@ public class HomeActivity extends Activity {
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) dynamicIsland.getLayoutParams();
         if (lp == null) return;
         final int generation = ++islandAnimGeneration;
-        if (islandLayoutAnimator != null) islandLayoutAnimator.cancel();
+        if (islandLayoutAnimator != null) {
+            islandLayoutAnimator.cancel();
+            islandLayoutAnimator = null;
+        }
 
         final boolean merged = islandMerged;
         final boolean expanded = islandExpanded;
