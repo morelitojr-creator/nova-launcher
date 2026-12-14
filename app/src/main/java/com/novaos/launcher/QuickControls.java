@@ -81,9 +81,12 @@ final class QuickControls {
     static final String T_DND = "dnd";
     static final String T_BATTERY = "battery";
     static final String T_ROTATE = "rotate";
+    static final String T_AUTO_BRIGHTNESS = "auto_brightness";
     static final String T_FLASHLIGHT = "flashlight";
     static final String T_SCREENSHOT = "screenshot";
     static final String T_POWER = "power";
+    static final String T_NOTIFICATIONS = "notifications";
+    static final String T_ISLAND = "island";
     static final String T_SETTINGS = "settings";
     static final String T_CLOCK = "clock";
 
@@ -110,9 +113,12 @@ final class QuickControls {
             new Tile(T_DND, "Do not disturb", R.drawable.ic_bell),
             new Tile(T_BATTERY, "Battery saver", R.drawable.ic_battery),
             new Tile(T_ROTATE, "Auto-rotate", R.drawable.ic_rotate),
+            new Tile(T_AUTO_BRIGHTNESS, "Auto brightness", R.drawable.ic_sun),
             new Tile(T_FLASHLIGHT, "Flashlight", R.drawable.ic_flashlight),
             new Tile(T_SCREENSHOT, "Screenshot", R.drawable.ic_capture),
             new Tile(T_POWER, "Power menu", R.drawable.ic_power),
+            new Tile(T_NOTIFICATIONS, "Notifications", R.drawable.ic_nav_controls),
+            new Tile(T_ISLAND, "Dynamic Island", R.drawable.ic_sparkle),
             new Tile(T_SETTINGS, "NOVA settings", R.drawable.ic_settings),
             new Tile(T_CLOCK, "Date & time", R.drawable.ic_timer),
     };
@@ -125,6 +131,7 @@ final class QuickControls {
     private FrameLayout panel;
     private ScrollView panelScroll;
     private LinearLayout panelCard;
+    private ScrollView contentScroll;
     private LinearLayout content;
     private TextView modeChip;
     private TextView editChip;
@@ -218,25 +225,48 @@ final class QuickControls {
 
         LinearLayout body = new LinearLayout(activity);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(sideInsetLeft(), topInset(), sideInsetRight(), dp(18));
+        body.setPadding(sideInsetLeft(), topInset(), sideInsetRight(),
+                dp(isLandscape() ? 10 : 18));
         panelScroll.addView(body, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         panelCard = new LinearLayout(activity);
         panelCard.setOrientation(LinearLayout.VERTICAL);
-        panelCard.setPadding(dp(14), dp(12), dp(14), dp(8));
+        panelCard.setPadding(dp(isLandscape() ? 10 : 14), dp(isLandscape() ? 8 : 12),
+                dp(isLandscape() ? 10 : 14), dp(isLandscape() ? 4 : 8));
         panelCard.setClickable(true);
         panelCard.setBackground(NovaTheme.panel(activity, 28));
         NovaTheme.elevate(panelCard, activity, 24);
-        body.addView(panelCard, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams cardLp;
+        if (isLandscape()) {
+            // A bounded landscape sheet, not a full-screen panel: narrower than the
+            // rail-to-rail span and short enough to leave margin below the dock area.
+            cardLp = new LinearLayout.LayoutParams(
+                    landscapeCardWidth(), landscapeCardHeight());
+            cardLp.gravity = Gravity.CENTER_HORIZONTAL;
+        } else {
+            cardLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        body.addView(panelCard, cardLp);
 
         panelCard.addView(buildHeader());
 
         content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
-        panelCard.addView(content, new LinearLayout.LayoutParams(
+        contentScroll = new ScrollView(activity);
+        contentScroll.setClipToPadding(false);
+        contentScroll.setFillViewport(false);
+        contentScroll.addView(content, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (isLandscape()) {
+            // The fixed-height card scrolls its contents internally.
+            panelCard.addView(contentScroll, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        } else {
+            panelCard.addView(contentScroll, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
 
         panelCard.addView(buildHandle());
         parent.addView(panel, new FrameLayout.LayoutParams(
@@ -249,7 +279,7 @@ final class QuickControls {
         LinearLayout header = new LinearLayout(activity);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(4), dp(2), dp(2), dp(8));
+        header.setPadding(dp(4), dp(2), dp(2), dp(isLandscape() ? 4 : 8));
 
         LinearLayout titles = new LinearLayout(activity);
         titles.setOrientation(LinearLayout.VERTICAL);
@@ -283,7 +313,7 @@ final class QuickControls {
         handle.setTextColor(NovaTheme.DIM);
         handle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         handle.setGravity(Gravity.CENTER);
-        handle.setPadding(0, dp(10), 0, dp(10));
+        handle.setPadding(0, dp(isLandscape() ? 6 : 10), 0, dp(isLandscape() ? 6 : 10));
         final float[] startY = new float[1];
         handle.setOnTouchListener((v, ev) -> {
             if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
@@ -304,6 +334,7 @@ final class QuickControls {
     private void rebuildContent() {
         if (content == null) return;
         content.removeAllViews();
+        if (contentScroll != null) contentScroll.scrollTo(0, 0);
         if (modeChip != null) modeChip.setVisibility(editing ? View.GONE : View.VISIBLE);
         if (editChip != null) editChip.setText(editing ? "Done" : "Edit");
         if (editing) {
@@ -349,7 +380,8 @@ final class QuickControls {
             tileViews.put(id, tile);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+            int tileMargin = dp(isLandscape() ? 3 : 4);
+            lp.setMargins(tileMargin, tileMargin, tileMargin, tileMargin);
             row.addView(tile, lp);
         }
         // Keep the last row's tiles the same width as every other row.
@@ -364,10 +396,10 @@ final class QuickControls {
     private TextView makeTile(final String id) {
         TextView t = new TextView(activity);
         t.setTag(iconOf(id));
-        t.setCompoundDrawablePadding(dp(8));
+        t.setCompoundDrawablePadding(dp(isLandscape() ? 6 : 8));
         t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(4), dp(8), dp(4), dp(8));
-        t.setMinHeight(dp(62));
+        t.setPadding(dp(4), dp(isLandscape() ? 5 : 8), dp(4), dp(isLandscape() ? 5 : 8));
+        t.setMinHeight(dp(isLandscape() ? 42 : 62));
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         Motion.applyPress(t);
@@ -387,7 +419,8 @@ final class QuickControls {
         column.addView(brightnessNote);
         brightness = new SeekBar(activity);
         brightness.setMax(245); // 10..255, never fully black
-        brightness.setPadding(dp(14), dp(6), dp(14), dp(6));
+        brightness.setPadding(dp(isLandscape() ? 10 : 14), dp(isLandscape() ? 4 : 6),
+                dp(isLandscape() ? 10 : 14), dp(isLandscape() ? 4 : 6));
         brightness.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 if (!fromUser || updatingSlider) return;
@@ -407,6 +440,8 @@ final class QuickControls {
                 if (!Settings.System.canWrite(activity)) {
                     refreshBrightness();
                     actions.requestWriteSettings();
+                } else {
+                    refresh();
                 }
             }
         });
@@ -416,7 +451,8 @@ final class QuickControls {
         volumeNote = label("Volume");
         column.addView(volumeNote);
         volume = new SeekBar(activity);
-        volume.setPadding(dp(14), dp(6), dp(14), dp(4));
+        volume.setPadding(dp(isLandscape() ? 10 : 14), dp(isLandscape() ? 4 : 6),
+                dp(isLandscape() ? 10 : 14), dp(4));
         volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 if (!fromUser) return;
@@ -438,7 +474,7 @@ final class QuickControls {
         shizukuNote = new TextView(activity);
         shizukuNote.setTextColor(NovaTheme.DIM);
         shizukuNote.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-        shizukuNote.setPadding(dp(6), dp(10), dp(6), dp(2));
+        shizukuNote.setPadding(dp(6), dp(isLandscape() ? 6 : 10), dp(6), dp(2));
         shizukuNote.setOnClickListener(v -> openShizukuSetup());
         column.addView(shizukuNote);
         return column;
@@ -449,7 +485,7 @@ final class QuickControls {
         label.setText(text);
         label.setTextColor(NovaTheme.DIM);
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        label.setPadding(dp(6), dp(10), dp(6), 0);
+        label.setPadding(dp(6), dp(isLandscape() ? 6 : 10), dp(6), 0);
         return label;
     }
 
@@ -732,9 +768,12 @@ final class QuickControls {
                 refresh();
                 break;
             case T_ROTATE: toggleRotation(); break;
+            case T_AUTO_BRIGHTNESS: toggleAutoBrightness(); break;
             case T_FLASHLIGHT: toggleTorch(); break;
             case T_SCREENSHOT: runNavAction(NavService.NAV_SCREENSHOT); break;
             case T_POWER: runNavAction(NavService.NAV_POWER); break;
+            case T_NOTIFICATIONS: runNavAction(NavService.NAV_NOTIFICATIONS); break;
+            case T_ISLAND: toggleIsland(); break;
             case T_SETTINGS: actions.openNovaSettings(); break;
             case T_CLOCK: actions.openSettings(Settings.ACTION_DATE_SETTINGS); break;
             default: break;
@@ -827,6 +866,31 @@ final class QuickControls {
         refresh();
     }
 
+    private void toggleAutoBrightness() {
+        if (!Settings.System.canWrite(activity)) {
+            actions.requestWriteSettings();
+            return;
+        }
+        boolean on = autoBrightnessOn();
+        try {
+            Settings.System.putInt(activity.getContentResolver(),
+                    Settings.System.SCREEN_BRIGHTNESS_MODE,
+                    on ? Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+                            : Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC);
+            if (on) {
+                int cur = Settings.System.getInt(activity.getContentResolver(),
+                        Settings.System.SCREEN_BRIGHTNESS, 128);
+                if (cur < 10) {
+                    Settings.System.putInt(activity.getContentResolver(),
+                            Settings.System.SCREEN_BRIGHTNESS, 128);
+                }
+            }
+        } catch (RuntimeException ex) {
+            toast("Can't change auto brightness");
+        }
+        refresh();
+    }
+
     private void toggleTorch() {
         if (torchId == null) {
             toast("No flashlight found");
@@ -837,6 +901,14 @@ final class QuickControls {
         } catch (CameraAccessException | RuntimeException ex) {
             toast("Can't use the flashlight right now");
         }
+    }
+
+    private void toggleIsland() {
+        prefs(activity).edit()
+                .putBoolean("island_hidden", !islandHidden())
+                .apply();
+        broadcastState(activity);
+        refresh();
     }
 
     /** Runs a command through Shizuku, then re-reads the real state. */
@@ -927,6 +999,21 @@ final class QuickControls {
         }
     }
 
+    private boolean autoBrightnessOn() {
+        try {
+            return Settings.System.getInt(activity.getContentResolver(),
+                    Settings.System.SCREEN_BRIGHTNESS_MODE,
+                    Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+                    == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private boolean islandHidden() {
+        return prefs(activity).getBoolean("island_hidden", false);
+    }
+
     private boolean darkOn() {
         int mode = activity.getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK;
@@ -943,7 +1030,9 @@ final class QuickControls {
             case T_DND: return dnd(activity);
             case T_BATTERY: return batterySaver(activity);
             case T_ROTATE: return rotationOn();
+            case T_AUTO_BRIGHTNESS: return autoBrightnessOn();
             case T_FLASHLIGHT: return torchOn;
+            case T_ISLAND: return !islandHidden();
             default: return false;
         }
     }
@@ -952,7 +1041,8 @@ final class QuickControls {
         switch (id) {
             case T_FLASHLIGHT: return torchId == null;
             case T_SCREENSHOT:
-            case T_POWER: return !navReady();
+            case T_POWER:
+            case T_NOTIFICATIONS: return !navReady();
             default: return false;
         }
     }
@@ -976,12 +1066,18 @@ final class QuickControls {
                 return batterySaver(activity) ? "On · NOVA" : "Off · NOVA";
             case T_ROTATE:
                 return rotationOn() ? "On" : "Portrait";
+            case T_AUTO_BRIGHTNESS:
+                return autoBrightnessOn() ? "On" : "Off";
             case T_FLASHLIGHT:
                 return torchId == null ? "Unavailable" : (torchOn ? "On" : "Off");
             case T_SCREENSHOT:
                 return navReady() ? "Tap to capture" : "Needs NOVA nav";
             case T_POWER:
                 return navReady() ? "Tap to open" : "Needs NOVA nav";
+            case T_NOTIFICATIONS:
+                return navReady() ? "Tap to open" : "Needs NOVA nav";
+            case T_ISLAND:
+                return islandHidden() ? "Hidden" : "Visible";
             case T_SETTINGS:
                 return "Launcher";
             case T_CLOCK:
@@ -1094,6 +1190,20 @@ final class QuickControls {
 
     private int topInset() {
         return cutoutTop() + dp(isLandscape() ? 48 : 62);
+    }
+
+    /** Width of the bounded landscape sheet: wide enough for two columns, not edge-to-edge. */
+    private int landscapeCardWidth() {
+        android.util.DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
+        int available = metrics.widthPixels - sideInsetLeft() - sideInsetRight() - dp(12);
+        return Math.max(dp(300), Math.min(dp(580), available));
+    }
+
+    /** Height of the bounded landscape sheet, leaving clear space under it. */
+    private int landscapeCardHeight() {
+        android.util.DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
+        int available = metrics.heightPixels - topInset() - dp(10);
+        return Math.max(dp(220), Math.min(dp(286), available));
     }
 
     private int cutoutTop() {
