@@ -34,6 +34,7 @@ public final class DynamicIslandService extends NotificationListenerService {
     private static volatile Snapshot latest = Snapshot.empty();
 
     private final Map<String, Notice> notices = new LinkedHashMap<>();
+    private String selectedNoticeKey;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private MediaSessionManager mediaSessionManager;
     private boolean mediaListenerRegistered;
@@ -155,6 +156,26 @@ public final class DynamicIslandService extends NotificationListenerService {
         }
     }
 
+    /**
+     * Moves the island's notification preview to the next/previous remembered
+     * notification. Returns false when there is nothing to cycle between.
+     */
+    public static boolean cycleNotification(int delta) {
+        DynamicIslandService service = instance;
+        if (service == null || service.notices.size() < 2
+                || QuickControls.dnd(service)) return false;
+        service.handler.post(() -> {
+            java.util.List<String> keys = new ArrayList<>(service.notices.keySet());
+            if (keys.size() < 2) return;
+            int index = keys.indexOf(service.selectedNoticeKey);
+            if (index < 0) index = keys.size() - 1;
+            int next = Math.floorMod(index + delta, keys.size());
+            service.selectedNoticeKey = keys.get(next);
+            service.publish();
+        });
+        return true;
+    }
+
     /** Seeks the active session to a 0..1 fraction of its duration. */
     public static boolean seekToFraction(float fraction) {
         MediaController controller = activeController;
@@ -237,6 +258,7 @@ public final class DynamicIslandService extends NotificationListenerService {
             context.sendBroadcast(new android.content.Intent(ACTION_UPDATED)
                     .setPackage(context.getPackageName()));
         } catch (RuntimeException ignored) { }
+        refreshNow();
     }
 
     public static void setTimer(Context context, long totalMs) {
@@ -356,6 +378,7 @@ public final class DynamicIslandService extends NotificationListenerService {
         handler.removeCallbacks(refreshLoop);
         handler.post(refreshLoop);
         notices.clear();
+        selectedNoticeKey = null;
         try {
             StatusBarNotification[] active = getActiveNotifications();
             if (active != null) {
@@ -389,6 +412,7 @@ public final class DynamicIslandService extends NotificationListenerService {
         handler.removeCallbacks(refreshLoop);
         unregisterMediaListener();
         notices.clear();
+        selectedNoticeKey = null;
         latest = Snapshot.empty();
         sendUpdate();
         super.onListenerDisconnected();
@@ -418,6 +442,7 @@ public final class DynamicIslandService extends NotificationListenerService {
         }
         notices.remove(sbn.getKey());
         notices.put(sbn.getKey(), new Notice(title, detail, sbn.getPackageName(), sbn.getKey(), reply));
+        selectedNoticeKey = sbn.getKey();
         while (notices.size() > 40) {
             String oldest = notices.keySet().iterator().next();
             notices.remove(oldest);
@@ -484,7 +509,13 @@ public final class DynamicIslandService extends NotificationListenerService {
         MediaInfo media = findMedia();
         boolean quiet = QuickControls.dnd(this);
         Notice notice = null;
-        if (!quiet) for (Notice item : notices.values()) notice = item;
+        if (!quiet) {
+            if (selectedNoticeKey != null) notice = notices.get(selectedNoticeKey);
+            if (notice == null) {
+                for (Notice item : notices.values()) notice = item;
+                selectedNoticeKey = notice == null ? null : notice.key;
+            }
+        }
         latestNoticeKey = notice == null ? null : notice.key;
         replyAction = notice == null ? null : notice.replyAction;
         finishTimerIfDue();

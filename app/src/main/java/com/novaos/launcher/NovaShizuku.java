@@ -262,24 +262,6 @@ final class NovaShizuku {
         });
     }
 
-    static void launchFloating(Context context, String pkg, String cls, Rect bounds,
-                               Callback callback) {
-        if (TextUtils.isEmpty(pkg)) {
-            if (callback != null) callback.done(false, "No package");
-            return;
-        }
-        String component = TextUtils.isEmpty(cls)
-                ? "-p " + pkg
-                : "-n " + pkg + "/" + cls;
-        String area = bounds == null ? "" : " --bounds " + bounds.left + "," + bounds.top
-                + "," + bounds.right + "," + bounds.bottom;
-        String command = "settings put global enable_freeform_support 1; "
-                + "settings put global force_resizable_activities 1; "
-                + "am start --user current --windowingMode 5" + area
-                + " -f 0x10000000 " + component;
-        exec(context, command, callback);
-    }
-
     static void enableFreeform(Context context, Callback callback) {
         exec(context, "settings put global enable_freeform_support 1; "
                 + "settings put global force_resizable_activities 1", callback);

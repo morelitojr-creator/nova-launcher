@@ -268,7 +268,6 @@ final class QuickControls {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
 
-        panelCard.addView(buildHandle());
         parent.addView(panel, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         rebuildContent();
@@ -283,17 +282,11 @@ final class QuickControls {
 
         LinearLayout titles = new LinearLayout(activity);
         titles.setOrientation(LinearLayout.VERTICAL);
-        TextView title = new TextView(activity);
-        title.setText("Quick Controls");
-        title.setTextColor(NovaTheme.TEXT);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
         TextClock clock = new TextClock(activity);
         clock.setFormat12Hour("EEE, MMM d · h:mm");
         clock.setFormat24Hour("EEE, MMM d · HH:mm");
         clock.setTextColor(NovaTheme.DIM);
         clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-        titles.addView(title);
         titles.addView(clock);
         header.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -305,28 +298,6 @@ final class QuickControls {
                 () -> actions.openNovaSettings()));
         header.addView(iconButton(R.drawable.ic_win_close, "Close Quick Controls", this::close));
         return header;
-    }
-
-    private View buildHandle() {
-        TextView handle = new TextView(activity);
-        handle.setText("Swipe up or tap outside to close");
-        handle.setTextColor(NovaTheme.DIM);
-        handle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-        handle.setGravity(Gravity.CENTER);
-        handle.setPadding(0, dp(isLandscape() ? 4 : 10), 0, dp(isLandscape() ? 4 : 10));
-        final float[] startY = new float[1];
-        handle.setOnTouchListener((v, ev) -> {
-            if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                startY[0] = ev.getRawY();
-                return true;
-            }
-            if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
-                close();
-                return true;
-            }
-            return true;
-        });
-        return handle;
     }
 
     // ------------------------------------------------------------- panel views
@@ -496,14 +467,6 @@ final class QuickControls {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(2), dp(2), dp(2), dp(4));
 
-        TextView hint = new TextView(activity);
-        hint.setText("Reorder with the arrows. The first " + COMPACT_TILES
-                + " visible tiles make up the compact panel.");
-        hint.setTextColor(NovaTheme.DIM);
-        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-        hint.setPadding(dp(6), dp(2), dp(6), dp(8));
-        box.addView(hint);
-
         for (String id : order) box.addView(editorRow(id));
 
         LinearLayout footer = new LinearLayout(activity);
@@ -661,8 +624,7 @@ final class QuickControls {
         refreshBrightness();
         refreshVolume();
         if (shizukuNote != null) {
-            shizukuNote.setText("Shizuku: " + NovaShizuku.status(activity)
-                    + " · tap to set up real connectivity toggles");
+            shizukuNote.setText("Shizuku: " + NovaShizuku.status(activity));
         }
     }
 

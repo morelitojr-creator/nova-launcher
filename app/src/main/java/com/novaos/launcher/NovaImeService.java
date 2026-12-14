@@ -328,12 +328,24 @@ public final class NovaImeService extends InputMethodService {
         // request gets a freshly built tree.
         applyThemeColors();
         builtDark = darkTheme;
+        try {
+            android.view.Window window = getWindow() != null ? getWindow().getWindow() : null;
+            if (window != null) {
+                window.setBackgroundDrawable(
+                        new android.graphics.drawable.ColorDrawable(0x00000000));
+                window.setFormat(android.graphics.PixelFormat.TRANSLUCENT);
+            }
+            if (window != null) {
+                window.getDecorView().setBackgroundColor(0x00000000);
+            }
+        } catch (RuntimeException ignored) { }
         rootView = buildRoot();
         return rootView;
     }
 
     private View buildRoot() {
         FrameLayout frame = new FrameLayout(this);
+        frame.setBackgroundColor(0x00000000);
 
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -357,6 +369,9 @@ public final class NovaImeService extends InputMethodService {
             panelLp.width = maxW;
             panelLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
             panel.setPadding(dp(6), dp(4), dp(6), dp(6));
+            // The slab is centred, so paint the full-width root with the panel's base
+            // colour; otherwise Funtouch fills the side gaps with pure black.
+            frame.setBackgroundColor(darkTheme ? 0xFF0B1019 : 0xFFEEF3FB);
         }
         frame.addView(panel, panelLp);
 

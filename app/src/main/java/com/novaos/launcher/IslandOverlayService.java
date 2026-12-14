@@ -22,6 +22,7 @@ import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -62,7 +63,7 @@ public final class IslandOverlayService extends Service {
     private ImageView islandArt;
     private LinearLayout islandControls;
     private LinearLayout islandNavRow;
-    private ImageView islandPlayPause, islandPrev, islandNext;
+    private ImageView islandPlayPause, islandPrev, islandNext, islandStop;
     private ImageView islandReply, islandDismiss;
     private LinearLayout islandReplyRow;
     private EditText islandReplyText;
@@ -423,6 +424,11 @@ public final class IslandOverlayService extends Service {
             restartIslandCollapse();
             render();
         });
+        islandStop = islandControlButton(R.drawable.ic_win_close, "Stop timer", () -> {
+            DynamicIslandService.cancelPomodoro(this);
+            setIslandExpanded(false);
+            render();
+        });
         islandNext = islandControlButton(R.drawable.ic_next, "Next track", () -> {
             DynamicIslandService.skipNext();
             restartIslandCollapse();
@@ -430,6 +436,7 @@ public final class IslandOverlayService extends Service {
         });
         ((LinearLayout) islandControls).addView(islandPrev);
         ((LinearLayout) islandControls).addView(islandPlayPause);
+        ((LinearLayout) islandControls).addView(islandStop);
         ((LinearLayout) islandControls).addView(islandNext);
         ((LinearLayout) islandControls).addView(islandControlButton(R.drawable.ic_open, "Open app", () -> {
             restartIslandCollapse();
@@ -547,6 +554,24 @@ public final class IslandOverlayService extends Service {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         island.addView(islandCustomWrap, customWrapLp);
 
+        final float[] islandDown = {0f, 0f};
+        island.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                islandDown[0] = event.getRawX();
+                islandDown[1] = event.getRawY();
+                return false;
+            }
+            if (action == MotionEvent.ACTION_UP) {
+                float dx = event.getRawX() - islandDown[0];
+                float dy = event.getRawY() - islandDown[1];
+                if (Math.abs(dx) > dp(56) && Math.abs(dx) > Math.abs(dy) * 1.4f) {
+                    cycleIslandBySwipe(dx < 0 ? 1 : -1);
+                    return true;
+                }
+            }
+            return false;
+        });
         island.setOnClickListener(v -> {
             if (islandMerged) {
                 setIslandMerged(false);
@@ -983,6 +1008,17 @@ public final class IslandOverlayService extends Service {
         try { wm.updateViewLayout(islandHost, islandLp); } catch (RuntimeException ignored) { }
     }
 
+    /** Swipe on the island: next/previous notification when there are several, else next update. */
+    private void cycleIslandBySwipe(int delta) {
+        if (DynamicIslandService.cycleNotification(delta)) {
+            restartIslandCollapse();
+            return;
+        }
+        islandCycle = Math.floorMod(islandCycle + delta, 1_000_000);
+        restartIslandCollapse();
+        render();
+    }
+
     private void restartIslandCollapse() {
         if (!islandExpanded) return;
         handler.removeCallbacks(collapseIsland);
@@ -1150,14 +1186,20 @@ public final class IslandOverlayService extends Service {
             String timerDetail = !TextUtils.isEmpty(state.pomodoroLabel)
                     ? state.pomodoroLabel + (state.timerRunning ? "" : " · paused")
                     : (state.timerRunning ? "Timer running" : "Timer paused");
-            setTextIfChanged(islandDetail, appendStatus(timerDetail, batteryStatus));
+            String compactTimerDetail = !TextUtils.isEmpty(state.pomodoroLabel)
+                    ? ((state.pomodoroLabel.startsWith("Break") ? "Break" : "Focus")
+                            + (state.timerRunning ? "" : " · paused"))
+                    : (state.timerRunning ? "Running" : "Paused");
+            setTextIfChanged(islandDetail, islandExpanded
+                    ? appendStatus(timerDetail, batteryStatus) : compactTimerDetail);
         } else if ("music".equals(islandKind)) {
             setIconIfChanged(islandIcon, shownPlaying ? R.drawable.ic_note : R.drawable.ic_pause);
             islandIcon.setColorFilter(0xFF9BC2FF);
             setTextIfChanged(islandTitle, state.musicTitle);
             String line = (shownPlaying ? "Now playing" : "Paused")
                     + (TextUtils.isEmpty(state.musicDetail) ? "" : " · " + state.musicDetail);
-            setTextIfChanged(islandDetail, appendStatus(line, batteryStatus));
+            setTextIfChanged(islandDetail, islandExpanded
+                    ? appendStatus(line, batteryStatus) : line);
             islandPackage = state.musicPackage;
             artToShow = state.musicArt;
             String heroLine = !TextUtils.isEmpty(state.musicLyrics) ? state.musicLyrics
@@ -1175,7 +1217,8 @@ public final class IslandOverlayService extends Service {
             setTextIfChanged(islandTitle, state.notificationTitle);
             String detail = TextUtils.isEmpty(state.notificationDetail) ? "New notification" : state.notificationDetail;
             if (state.notificationCount > 1) detail += " · " + state.notificationCount + " notifications";
-            setTextIfChanged(islandDetail, appendStatus(detail, batteryStatus));
+            setTextIfChanged(islandDetail, islandExpanded
+                    ? appendStatus(detail, batteryStatus) : detail);
             islandPackage = state.notificationPackage;
         } else {
             setIconIfChanged(islandIcon, batteryPercent >= 0 ? R.drawable.ic_battery : R.drawable.ic_sparkle);
@@ -1203,6 +1246,9 @@ public final class IslandOverlayService extends Service {
                     setIconIfChanged(islandPlayPause,
                             state.timerRunning ? R.drawable.ic_pause : R.drawable.ic_play);
                 }
+            }
+            if (islandStop != null) {
+                islandStop.setVisibility(timer ? View.VISIBLE : View.GONE);
             }
             boolean notif = "notification".equals(islandKind);
             if (islandReply != null) {

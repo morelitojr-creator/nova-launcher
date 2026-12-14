@@ -82,8 +82,6 @@ import java.util.concurrent.Executors;
 public class HomeActivity extends Activity {
 
     private static final int REQUEST_MOVIE = 4102;
-    private static final int WINDOWING_MODE_SPLIT_PRIMARY = 3;
-    private static final int WINDOWING_MODE_SPLIT_SECONDARY = 4;
 
     private static final int BG = NovaTheme.BG;
     private static final int SURFACE = NovaTheme.SURFACE;
@@ -119,7 +117,7 @@ public class HomeActivity extends Activity {
     private FrameLayout appDrawer;
     private FrameLayout appDrawerCard;
     private boolean drawerRecentTab;
-    private TextView drawerCount, drawerAllTab, drawerRecentTabView, drawerEmpty;
+    private TextView drawerAllTab, drawerRecentTabView, drawerEmpty;
     private boolean showAppNames = true;
     private boolean receiversRegistered;
     private static boolean bootAnimationShown;
@@ -137,7 +135,7 @@ public class HomeActivity extends Activity {
     private ImageView dynamicIslandArt;
     private LinearLayout dynamicIslandControls;
     private LinearLayout dynamicIslandNavRow;
-    private ImageView dynamicIslandPlayPause, dynamicIslandPrev, dynamicIslandNext;
+    private ImageView dynamicIslandPlayPause, dynamicIslandPrev, dynamicIslandNext, dynamicIslandStop;
     private ImageView dynamicIslandReply, dynamicIslandDismiss;
     private LinearLayout dynamicIslandReplyRow;
     private EditText dynamicIslandReplyText;
@@ -274,7 +272,7 @@ public class HomeActivity extends Activity {
         homeAdapter = new AppAdapter(all, true);
         homeGrid.setAdapter(homeAdapter);
         homeGrid.setOnItemClickListener((p, v, pos, id) ->
-                launchFloating((AppEntry) homeAdapter.getItem(pos)));
+                launch((AppEntry) homeAdapter.getItem(pos)));
         homeGrid.setOnItemLongClickListener((p, v, pos, id) -> {
             showAppActions((AppEntry) homeAdapter.getItem(pos));
             return true;
@@ -310,7 +308,7 @@ public class HomeActivity extends Activity {
             @Override public void afterTextChanged(Editable s) { applyFilter(); }
         });
         search.setOnEditorActionListener((v, actionId, event) -> {
-            if (!shown.isEmpty()) launchFloating(shown.get(0));   // Enter tries the first match in freeform
+            if (!shown.isEmpty()) launch(shown.get(0));
             return true;
         });
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -336,7 +334,7 @@ public class HomeActivity extends Activity {
         listView.setSelector(android.R.color.transparent);
         listView.setVerticalScrollBarEnabled(false);
         listView.setAdapter(adapter);
-        listView.setOnItemClickListener((p, v, pos, id) -> launchFloating(shown.get(pos)));
+        listView.setOnItemClickListener((p, v, pos, id) -> launch(shown.get(pos)));
         listView.setOnItemLongClickListener((p, v, pos, id) -> { showAppActions(shown.get(pos)); return true; });
 
         FrameLayout frame = new FrameLayout(this);
@@ -616,76 +614,6 @@ public class HomeActivity extends Activity {
 
     // --------------------------------------------------------------- startup modes
 
-    private void openModePicker() {
-        LinearLayout choices = new LinearLayout(this);
-        choices.setOrientation(LinearLayout.VERTICAL);
-        choices.setPadding(dp(4), dp(4), dp(4), dp(4));
-        TextView note = new TextView(this);
-        note.setText("Choose two apps for split screen, open one normally, or play a video file.");
-        note.setTextColor(DIM);
-        note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        note.setPadding(dp(4), 0, dp(4), dp(12));
-        choices.addView(note);
-
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("NOVA startup modes")
-                .setView(choices)
-                .setNegativeButton("Cancel", null)
-                .create();
-        choices.addView(modeOption("Split screen", "Choose two installed apps and ask Android to place them in split screen.", () -> {
-            dialog.dismiss();
-            chooseSplitApps();
-        }));
-        choices.addView(modeOption("Full screen", "Choose an app and ask Android for a full-screen task. The app may still show system bars.", () -> {
-            dialog.dismiss();
-            chooseApp("Choose an app for full screen", all, entry -> {
-                launchFullScreen(entry);
-            });
-        }));
-        choices.addView(modeOption("Movie mode", "Choose a video file for full-screen playback. Uses Android's video player and keeps the screen awake; quality depends on the file and device.", () -> {
-            dialog.dismiss();
-            openMoviePicker();
-        }));
-        dialog.setOnShowListener(ignored -> {
-            for (int i = 1; i < choices.getChildCount(); i++) {
-                View option = choices.getChildAt(i);
-                Motion.enter(option, dp(12), 0.985f, (i - 1) * 55L, 250L);
-            }
-        });
-        showAnimatedDialog(dialog);
-    }
-
-    private View modeOption(String title, String detail, Runnable action) {
-        LinearLayout option = new LinearLayout(this);
-        option.setOrientation(LinearLayout.VERTICAL);
-        option.setGravity(Gravity.CENTER_VERTICAL);
-        option.setPadding(dp(14), dp(12), dp(14), dp(12));
-        option.setMinimumHeight(dp(72));
-        option.setBackground(makeCardBackground());
-        option.setElevation(dp(3));
-        TextView heading = new TextView(this);
-        heading.setText(title);
-        heading.setTextColor(TEXT);
-        heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        heading.setTypeface(Typeface.DEFAULT_BOLD);
-        option.addView(heading);
-        TextView description = new TextView(this);
-        description.setText(detail);
-        description.setTextColor(DIM);
-        description.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        LinearLayout.LayoutParams descriptionParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        descriptionParams.topMargin = dp(3);
-        option.addView(description, descriptionParams);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(9);
-        option.setLayoutParams(lp);
-        option.setClickable(true);
-        option.setFocusable(true);
-        option.setOnClickListener(v -> action.run());
-        Motion.applyPress(option);
-        return option;
-    }
-
     private void showAnimatedDialog(AlertDialog dialog) {
         dialog.show();
         if (dialog.getWindow() != null) {
@@ -698,75 +626,6 @@ public class HomeActivity extends Activity {
             }
             View content = dialog.getWindow().getDecorView().findViewById(android.R.id.content);
             if (content != null) Motion.pop(content, 0.88f, 0L, 280L);
-        }
-    }
-
-    private void chooseSplitApps() {
-        if (all.size() < 2) {
-            Toast.makeText(this, "At least two launchable apps are needed", Toast.LENGTH_LONG).show();
-            return;
-        }
-        chooseApp("Choose the first app", all, first -> {
-            List<AppEntry> remaining = new ArrayList<>();
-            for (AppEntry entry : all) if (!entry.pkg.equals(first.pkg) || !entry.cls.equals(first.cls)) remaining.add(entry);
-            chooseApp("Choose the second app", remaining, second -> launchSplitPair(first, second));
-        });
-    }
-
-    private void chooseApp(String title, List<AppEntry> source, AppSelectionListener listener) {
-        List<AppEntry> snapshot = new ArrayList<>(source);
-        if (snapshot.isEmpty()) {
-            Toast.makeText(this, "No launchable apps found", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        CharSequence[] labels = new CharSequence[snapshot.size()];
-        for (int i = 0; i < snapshot.size(); i++) labels[i] = snapshot.get(i).label;
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(title).setItems(labels, (d, which) -> listener.onSelected(snapshot.get(which))).setNegativeButton("Cancel", null).create();
-        showAnimatedDialog(dialog);
-    }
-
-    private Intent appIntent(AppEntry entry, int extraFlags) {
-        return new Intent(Intent.ACTION_MAIN)
-                .addCategory(Intent.CATEGORY_LAUNCHER)
-                .setClassName(entry.pkg, entry.cls)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED | extraFlags);
-    }
-
-    private void launchSplitPair(AppEntry first, AppEntry second) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
-            Toast.makeText(this, "Android split screen needs Android 7.0 or newer", Toast.LENGTH_LONG).show();
-            return;
-        }
-        try {
-            Bundle primary = ActivityOptions.makeBasic().toBundle();
-            primary.putInt("android.activity.windowingMode", WINDOWING_MODE_SPLIT_PRIMARY);
-            Bundle secondary = ActivityOptions.makeBasic().toBundle();
-            secondary.putInt("android.activity.windowingMode", WINDOWING_MODE_SPLIT_SECONDARY);
-            startActivity(appIntent(first, 0), primary);
-            RecentApps.record(this, first.pkg);
-            // Launch the second task adjacent so Android can place it in the other split pane.
-            startActivity(appIntent(second, Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT | Intent.FLAG_ACTIVITY_MULTIPLE_TASK), secondary);
-            RecentApps.record(this, second.pkg);
-        } catch (ActivityNotFoundException | SecurityException | IllegalArgumentException ex) {
-            Toast.makeText(this, "Android declined split screen. Try opening the first app, then choose Split screen in Recents.", Toast.LENGTH_LONG).show();
-            launch(first);
-        } catch (RuntimeException ex) {
-            Toast.makeText(this, "Split screen isn't available for these apps on this device.", Toast.LENGTH_LONG).show();
-            launch(first);
-        }
-    }
-
-    private void launchFullScreen(AppEntry entry) {
-        try {
-            Intent intent = appIntent(entry, 0);
-            Bundle options = ActivityOptions.makeBasic().toBundle();
-            // Android 11 accepts this best-effort request; the launched app still owns its system-bar behavior.
-            options.putInt("android.activity.windowingMode", 1);
-            startActivity(intent, options);
-            RecentApps.record(this, entry.pkg);
-        } catch (ActivityNotFoundException | SecurityException | IllegalArgumentException ex) {
-            Toast.makeText(this, "Opening with Android's normal full-screen behavior", Toast.LENGTH_SHORT).show();
-            launch(entry);
         }
     }
 
@@ -963,18 +822,12 @@ public class HomeActivity extends Activity {
                 && homeGrid.getVisibility() == View.VISIBLE) {
             homeAdapter.notifyDataSetChanged();
         }
-        if (drawerCount != null) {
-            drawerCount.setText(shown.size() + (drawerRecentTab ? " recent" : " apps"));
-        }
         if (drawerEmpty != null) {
             boolean empty = shown.isEmpty();
             drawerEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
             if (listView != null) listView.setVisibility(empty ? View.GONE : View.VISIBLE);
             if (empty) {
-                drawerEmpty.setText(drawerRecentTab
-                        ? (q.isEmpty() ? "Apps you open from NOVA will appear here."
-                                : "No recent apps match \u201c" + q + "\u201d.")
-                        : "No apps match \u201c" + q + "\u201d.");
+                drawerEmpty.setText(q.isEmpty() ? "No apps" : "No apps match \u201c" + q + "\u201d.");
             }
         }
     }
@@ -1020,6 +873,7 @@ public class HomeActivity extends Activity {
     // --------------------------------------------------------------- actions
 
     private void launch(AppEntry e) {
+        closeAppDrawer();
         Intent i = new Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
                 .setClassName(e.pkg, e.cls)
@@ -1088,12 +942,6 @@ public class HomeActivity extends Activity {
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         titlebar.addView(title, new LinearLayout.LayoutParams(0, dp(44), 1f));
-        drawerCount = new TextView(this);
-        drawerCount.setTextColor(DIM);
-        drawerCount.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        drawerCount.setPadding(0, 0, dp(8), 0);
-        titlebar.addView(drawerCount, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
         drawerNamesToggle = new ImageView(this);
         drawerNamesToggle.setImageResource(R.drawable.ic_launcher_grid);
         drawerNamesToggle.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
@@ -1121,13 +969,6 @@ public class HomeActivity extends Activity {
         titlebar.addView(close, new LinearLayout.LayoutParams(dp(40), dp(44)));
         close.setOnClickListener(v -> closeAppDrawer());
         card.addView(titlebar);
-        TextView hint = new TextView(this);
-        hint.setText("Tap to open floating · hold for sizes");
-        hint.setTextColor(DIM);
-        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-        hint.setPadding(dp(2), dp(2), dp(2), dp(4));
-        card.addView(hint);
-
         LinearLayout tabs = new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
         tabs.setPadding(dp(3), dp(3), dp(3), dp(3));
@@ -1217,7 +1058,6 @@ public class HomeActivity extends Activity {
             if (appDrawer.getVisibility() != View.VISIBLE) FrostedGlass.capture(contentFrame);
             appDrawer.setVisibility(View.VISIBLE);
             appDrawer.setClickable(true);
-            Motion.enter(appDrawer, dp(28), 0.94f, 0L, 340L);
             appDrawer.bringToFront();
             applyFilter();
         }
@@ -1225,14 +1065,7 @@ public class HomeActivity extends Activity {
 
     private void closeAppDrawer() {
         if (appDrawer != null && appDrawer.getVisibility() == View.VISIBLE) {
-            appDrawer.setClickable(false);
-            Motion.exit(appDrawer, dp(8), 0.99f, 150L, () -> {
-                appDrawer.setVisibility(View.GONE);
-                appDrawer.setAlpha(1f);
-                appDrawer.setTranslationY(0f);
-                appDrawer.setScaleX(1f); appDrawer.setScaleY(1f);
-                appDrawer.setClickable(true);
-            });
+            appDrawer.setVisibility(View.GONE);
         }
         if (search != null) search.clearFocus();
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -1245,13 +1078,7 @@ public class HomeActivity extends Activity {
         final java.util.List<android.content.pm.ShortcutInfo> shortcuts =
                 loadAppShortcuts(launcherApps, e.pkg);
         java.util.List<CharSequence> items = new java.util.ArrayList<>();
-        items.add("Open normally");
-        items.add("Convert to NOVA window");
-        items.add("Try floating · small");
-        items.add("Try floating · medium");
-        items.add("Try floating · large");
         items.add("App info");
-        items.add("Open in split screen");
         items.add("Uninstall");
         final int shortcutHeader = shortcuts.isEmpty() ? -1 : items.size();
         if (!shortcuts.isEmpty()) {
@@ -1266,25 +1093,8 @@ public class HomeActivity extends Activity {
         AlertDialog actionDialog = new AlertDialog.Builder(this)
                 .setTitle(e.label)
                 .setItems(items.toArray(new CharSequence[0]), (dialog, which) -> {
-                    if (which == 0) launch(e);
+                    if (which == 0) openAppInfo(e);
                     else if (which == 1) {
-                        closeAppDrawer();
-                        novaWorkspace.showWorkspace();
-                        novaWorkspace.openAppWindow(e.pkg, e.label, e.icon,
-                                () -> launchFloating(e), () -> launch(e));
-                    }
-                    else if (which == 2) launchFloating(e, 0.68f, 0.50f, "small");
-                    else if (which == 3) launchFloating(e, 0.82f, 0.62f, "medium");
-                    else if (which == 4) launchFloating(e, 0.94f, 0.76f, "large");
-                    else if (which == 5) openAppInfo(e);
-                    else if (which == 6) {
-                        closeAppDrawer();
-                        android.graphics.Rect bounds = new android.graphics.Rect(0, 0,
-                                getResources().getDisplayMetrics().widthPixels,
-                                getResources().getDisplayMetrics().heightPixels);
-                        if (!tryLaunchWindowingMode(e, WINDOWING_MODE_SPLIT_PRIMARY, bounds)) launch(e);
-                    }
-                    else if (which == 7) {
                         try {
                             startActivity(new Intent(Intent.ACTION_DELETE,
                                     Uri.parse("package:" + e.pkg)));
@@ -1333,100 +1143,6 @@ public class HomeActivity extends Activity {
             }
         } catch (RuntimeException ignored) { }
         return result;
-    }
-
-    /**
-     * Requests bounds from Android. Android 11 and Vivo may ignore them unless freeform
-     * windowing is enabled by the device, so ordinary full-screen launch remains the fallback.
-     */
-    private void launchFloating(AppEntry e) {
-        launchFloating(e, 0.82f, 0.62f, "medium");
-    }
-
-    /**
-     * Requests a starting size from Android. If Android opens a true freeform task, its
-     * own window controls handle resizing. The launcher cannot force another app to resize.
-     */
-    /** setLaunchWindowingMode is not in this compile SDK; invoke it reflectively when present. */
-    private void setWindowingModeReflective(ActivityOptions options, int mode) {
-        try {
-            options.getClass().getMethod("setLaunchWindowingMode", int.class).invoke(options, mode);
-        } catch (Exception ignored) { }
-    }
-
-    private void launchFloating(AppEntry e, float widthFraction, float heightFraction, String sizeName) {
-        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-        int availableWidth = Math.max(dp(240), dm.widthPixels - dp(24));
-        int availableHeight = Math.max(dp(280), dm.heightPixels - dp(96));
-        int width = Math.min(availableWidth, Math.max(dp(220), Math.round(availableWidth * widthFraction)));
-        int height = Math.min(availableHeight, Math.max(dp(260), Math.round(availableHeight * heightFraction)));
-        int left = dp(12);
-        int top = Math.max(dp(24), dm.heightPixels - height - dp(88));
-        Rect bounds = new Rect(left, top, left + width, top + height);
-
-        // Shizuku can ask Android for a real freeform task from the shell identity, which
-        // Vivo cannot silently downgrade the way it does for a normal app request.
-        if (NovaShizuku.granted()) {
-            Toast.makeText(this, "Opening " + sizeName + " freeform window…",
-                    Toast.LENGTH_SHORT).show();
-            NovaShizuku.launchFloating(this, e.pkg, e.cls, bounds, (ok, output) -> {
-                if (isFinishing() || isDestroyed()) return;
-                if (ok) {
-                    RecentApps.record(this, e.pkg);
-                    Toast.makeText(this, "Opened in a freeform window", Toast.LENGTH_SHORT).show();
-                } else {
-                    Toast.makeText(this, "Shizuku could not open it; trying NOVA's fallback",
-                            Toast.LENGTH_SHORT).show();
-                    launchFloatingLegacy(e, bounds, sizeName);
-                }
-            });
-            return;
-        }
-        launchFloatingLegacy(e, bounds, sizeName);
-    }
-
-    private void launchFloatingLegacy(AppEntry e, Rect bounds, String sizeName) {
-        // Vivo silently ignores freeform windowing for most apps. Split-primary (the same
-        // bundle key the split-pair feature uses) is honoured there, so try it first and
-        // fall back to a freeform request, then a normal launch.
-        if (tryLaunchWindowingMode(e, WINDOWING_MODE_SPLIT_PRIMARY, bounds)) {
-            Toast.makeText(this, "Opening " + sizeName + " floating (split) window.",
-                    Toast.LENGTH_SHORT).show();
-            return;
-        }
-        if (tryLaunchWindowingMode(e, 5, bounds)) {
-            Toast.makeText(this, "Requesting " + sizeName + " freeform window.",
-                    Toast.LENGTH_SHORT).show();
-            return;
-        }
-        Toast.makeText(this, "Floating was rejected; opening normally", Toast.LENGTH_LONG).show();
-        launch(e);
-    }
-
-    private boolean tryLaunchWindowingMode(AppEntry e, int mode, Rect bounds) {
-        try {
-            Intent i = new Intent(Intent.ACTION_MAIN)
-                    .addCategory(Intent.CATEGORY_LAUNCHER)
-                    .setClassName(e.pkg, e.cls)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-            getSharedPreferences("nova_launcher", MODE_PRIVATE).edit()
-                    .putString("float_target_pkg", e.pkg)
-                    .putString("float_target_cls", e.cls)
-                    .putLong("float_target_time", System.currentTimeMillis())
-                    .apply();
-            ActivityOptions options = ActivityOptions.makeBasic();
-            options.setLaunchBounds(bounds);
-            setWindowingModeReflective(options, mode);
-            android.os.Bundle launchOptions = options.toBundle();
-            if (Build.VERSION.SDK_INT == Build.VERSION_CODES.R) {
-                launchOptions.putInt("android.activity.windowingMode", mode);
-            }
-            startActivity(i, launchOptions);
-            RecentApps.record(this, e.pkg);
-            return true;
-        } catch (RuntimeException ignored) {
-            return false;
-        }
     }
 
     private void openAppInfo(AppEntry e) {
@@ -1602,6 +1318,11 @@ public class HomeActivity extends Activity {
             restartIslandCollapse();
             renderDynamicIsland();
         });
+        dynamicIslandStop = islandControlButton(R.drawable.ic_win_close, "Stop timer", () -> {
+            DynamicIslandService.cancelPomodoro(this);
+            setIslandExpanded(false);
+            renderDynamicIsland();
+        });
         dynamicIslandNext = islandControlButton(R.drawable.ic_next, "Next track", () -> {
             DynamicIslandService.skipNext();
             restartIslandCollapse();
@@ -1609,6 +1330,7 @@ public class HomeActivity extends Activity {
         });
         ((LinearLayout) dynamicIslandControls).addView(dynamicIslandPrev);
         ((LinearLayout) dynamicIslandControls).addView(dynamicIslandPlayPause);
+        ((LinearLayout) dynamicIslandControls).addView(dynamicIslandStop);
         ((LinearLayout) dynamicIslandControls).addView(dynamicIslandNext);
         ((LinearLayout) dynamicIslandControls).addView(islandControlButton(R.drawable.ic_open, "Open app", () -> {
             restartIslandCollapse();
@@ -1726,6 +1448,24 @@ public class HomeActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         dynamicIsland.addView(dynamicIslandCustomWrap, customWrapLp);
 
+        final float[] islandDown = {0f, 0f};
+        dynamicIsland.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                islandDown[0] = event.getRawX();
+                islandDown[1] = event.getRawY();
+                return false;
+            }
+            if (action == MotionEvent.ACTION_UP) {
+                float dx = event.getRawX() - islandDown[0];
+                float dy = event.getRawY() - islandDown[1];
+                if (Math.abs(dx) > dp(56) && Math.abs(dx) > Math.abs(dy) * 1.4f) {
+                    cycleIslandBySwipe(dx < 0 ? 1 : -1);
+                    return true;
+                }
+            }
+            return false;
+        });
         dynamicIsland.setOnClickListener(v -> {
             if (islandMerged) {
                 setIslandMerged(false);
@@ -2082,6 +1822,17 @@ public class HomeActivity extends Activity {
         islandHeightAnimator.start();
     }
 
+    /** Swipe on the island: next/previous notification when there are several, else next update. */
+    private void cycleIslandBySwipe(int delta) {
+        if (DynamicIslandService.cycleNotification(delta)) {
+            restartIslandCollapse();
+            return;
+        }
+        islandCycle = Math.floorMod(islandCycle + delta, 1_000_000);
+        restartIslandCollapse();
+        renderDynamicIsland();
+    }
+
     private void restartIslandCollapse() {
         if (!islandExpanded) return;
         main.removeCallbacks(collapseIsland);
@@ -2226,7 +1977,12 @@ public class HomeActivity extends Activity {
             String timerDetail = !TextUtils.isEmpty(state.pomodoroLabel)
                     ? state.pomodoroLabel + (state.timerRunning ? "" : " · paused")
                     : (state.timerRunning ? "Timer running" : "Timer paused");
-            setTextIfChanged(dynamicIslandDetail, appendStatus(timerDetail, batteryStatus));
+            String compactTimerDetail = !TextUtils.isEmpty(state.pomodoroLabel)
+                    ? ((state.pomodoroLabel.startsWith("Break") ? "Break" : "Focus")
+                            + (state.timerRunning ? "" : " · paused"))
+                    : (state.timerRunning ? "Running" : "Paused");
+            setTextIfChanged(dynamicIslandDetail, islandExpanded
+                    ? appendStatus(timerDetail, batteryStatus) : compactTimerDetail);
         } else if ("music".equals(islandKind)) {
             setIconIfChanged(dynamicIslandIcon, shownPlaying ? R.drawable.ic_note : R.drawable.ic_pause);
             dynamicIslandIcon.setColorFilter(0xFF9BC2FF);
@@ -2234,7 +1990,8 @@ public class HomeActivity extends Activity {
             String detail = state.musicDetail;
             String line = (shownPlaying ? "Now playing" : "Paused")
                     + (TextUtils.isEmpty(detail) ? "" : " · " + detail);
-            setTextIfChanged(dynamicIslandDetail, appendStatus(line, batteryStatus));
+            setTextIfChanged(dynamicIslandDetail, islandExpanded
+                    ? appendStatus(line, batteryStatus) : line);
             islandPackage = state.musicPackage;
             artToShow = state.musicArt;
             String heroLine = !TextUtils.isEmpty(state.musicLyrics) ? state.musicLyrics
@@ -2252,7 +2009,8 @@ public class HomeActivity extends Activity {
             setTextIfChanged(dynamicIslandTitle, state.notificationTitle);
             String detail = TextUtils.isEmpty(state.notificationDetail) ? "New notification" : state.notificationDetail;
             if (state.notificationCount > 1) detail += " · " + state.notificationCount + " notifications";
-            setTextIfChanged(dynamicIslandDetail, appendStatus(detail, batteryStatus));
+            setTextIfChanged(dynamicIslandDetail, islandExpanded
+                    ? appendStatus(detail, batteryStatus) : detail);
             islandPackage = state.notificationPackage;
         } else {
             setIconIfChanged(dynamicIslandIcon, batteryPercent >= 0 ? R.drawable.ic_battery : R.drawable.ic_sparkle);
@@ -2278,6 +2036,9 @@ public class HomeActivity extends Activity {
                     setIconIfChanged(dynamicIslandPlayPause,
                             state.timerRunning ? R.drawable.ic_pause : R.drawable.ic_play);
                 }
+            }
+            if (dynamicIslandStop != null) {
+                dynamicIslandStop.setVisibility(timer ? View.VISIBLE : View.GONE);
             }
             boolean notif = "notification".equals(islandKind);
             if (dynamicIslandReply != null) {
@@ -2381,8 +2142,6 @@ public class HomeActivity extends Activity {
                 openSettings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION);
                 return;
             } catch (RuntimeException ignored) { }
-            Toast.makeText(this, "Open Settings → Apps → NOVA Launcher → Display over other apps",
-                    Toast.LENGTH_LONG).show();
         }
     }
 
@@ -2430,69 +2189,56 @@ public class HomeActivity extends Activity {
 
         content.addView(settingsSection("NAVIGATION"));
         String style = getSharedPreferences("nova-navigation", MODE_PRIVATE).getString("style", "buttons3");
-        addSettingsOption(content, "Three-button bar", "Back · Home · Recents (default)",
+        addSettingsOption(content, "Three-button bar", "Default",
                 !"buttons".equals(style) && !"gestures".equals(style), () -> {
                     getSharedPreferences("nova-navigation", MODE_PRIVATE).edit().putString("style", "buttons3").apply();
                     if (dialogRef[0] != null) dialogRef[0].dismiss();
-                    Toast.makeText(this, "Three-button navigation selected", Toast.LENGTH_SHORT).show();
                     rebuildSettings();
                 });
-        addSettingsOption(content, "Four-button bar", "Back · Home · Recents · Quick Controls",
+        addSettingsOption(content, "Four-button bar", "",
                 "buttons".equals(style), () -> {
                     getSharedPreferences("nova-navigation", MODE_PRIVATE).edit().putString("style", "buttons").apply();
                     if (dialogRef[0] != null) dialogRef[0].dismiss();
-                    Toast.makeText(this, "Four-button navigation selected", Toast.LENGTH_SHORT).show();
                     rebuildSettings();
                 });
-        addSettingsOption(content, "Gesture navigation", "Swipe inward for Back; swipe up for Home; swipe up and hold for NOVA Recents.",
+        addSettingsOption(content, "Gesture navigation", "",
                 "gestures".equals(style), () -> {
                     getSharedPreferences("nova-navigation", MODE_PRIVATE).edit().putString("style", "gestures").apply();
                     if (dialogRef[0] != null) dialogRef[0].dismiss();
-                    Toast.makeText(this, "Gesture navigation selected", Toast.LENGTH_SHORT).show();
                     rebuildSettings();
                 });
         long autoHide = getSharedPreferences("nova-navigation", MODE_PRIVATE)
                 .getLong("autohide_ms", 8000L);
         addSettingsOption(content, "Navigation auto-hide",
-                autoHide <= 0 ? "Off - the bar stays visible"
-                        : (autoHide / 1000) + " seconds - tap to change (5/8/10/off)",
+                autoHide <= 0 ? "Off" : (autoHide / 1000) + " seconds",
                 false, () -> {
                     long next = autoHide <= 0 ? 5000L : autoHide >= 10000L ? 0L : autoHide + 3000L;
                     if (next > 10000L) next = 0L;
                     getSharedPreferences("nova-navigation", MODE_PRIVATE).edit()
                             .putLong("autohide_ms", next).apply();
-                    Toast.makeText(this, next <= 0 ? "Navigation stays visible"
-                            : "Navigation hides after " + (next / 1000) + " seconds",
-                            Toast.LENGTH_SHORT).show();
                     rebuildSettings();
                 });
         String side = getSharedPreferences("nova-navigation", MODE_PRIVATE)
                 .getString("nav_side", "right");
         addSettingsOption(content, "Landscape navigation side",
-                "Currently " + side + " - tap to switch the side rail",
+                "right".equals(side) ? "Right" : "Left",
                 false, () -> {
                     String next = "right".equals(side) ? "left" : "right";
                     getSharedPreferences("nova-navigation", MODE_PRIVATE).edit()
                             .putString("nav_side", next).apply();
-                    Toast.makeText(this, "Navigation rail on the " + next + " side",
-                            Toast.LENGTH_SHORT).show();
                     rebuildSettings();
                 });
         boolean kbCollapse = getSharedPreferences("nova_launcher", MODE_PRIVATE)
                 .getBoolean("island_keyboard_collapse", true);
         addSettingsOption(content, "Island while typing",
-                kbCollapse ? "Collapses when the keyboard opens - tap to keep it open"
-                        : "Stays open when the keyboard opens - tap to collapse it",
+                "",
                 kbCollapse, () -> {
                     getSharedPreferences("nova_launcher", MODE_PRIVATE).edit()
                             .putBoolean("island_keyboard_collapse", !kbCollapse).apply();
-                    Toast.makeText(this, !kbCollapse ? "Island will collapse while typing"
-                            : "Island will stay open while typing", Toast.LENGTH_SHORT).show();
                     rebuildSettings();
                 });
         addSettingsOption(content, "Set up NOVA navigation", isNavEnabled()
-                        ? "NOVA’s navigation service is enabled. Change its Android accessibility permission."
-                        : "Enable NOVA’s accessibility service so its Back, Home, Recents, and gesture controls can work.",
+                        ? "Enabled" : "Off",
                 false, () -> {
                     if (dialogRef[0] != null) dialogRef[0].dismiss();
                     openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS);
@@ -2501,8 +2247,7 @@ public class HomeActivity extends Activity {
         boolean keepAwake = getSharedPreferences("nova_launcher", MODE_PRIVATE)
                 .getBoolean("keep_awake", false);
         addSettingsOption(content, "Keep screen awake",
-                keepAwake ? "On · NOVA home stays awake while open. Tap to turn off."
-                        : "Off · screen follows the system timeout. Tap to stay awake.",
+                "",
                 keepAwake, () -> {
                     boolean next = !getSharedPreferences("nova_launcher", MODE_PRIVATE)
                             .getBoolean("keep_awake", false);
@@ -2517,9 +2262,7 @@ public class HomeActivity extends Activity {
         boolean keepAlive = getSharedPreferences(NavGuardService.PREFS, MODE_PRIVATE)
                 .getBoolean(NavGuardService.KEY_KEEP_ALIVE, true);
         addSettingsOption(content, "Keep NOVA alive",
-                keepAlive
-                        ? "On · a silent notification stops Funtouch closing navigation and the island."
-                        : "Off · Funtouch may close navigation and the island in the background.",
+                "",
                 keepAlive, () -> {
                     boolean next = !getSharedPreferences(NavGuardService.PREFS, MODE_PRIVATE)
                             .getBoolean(NavGuardService.KEY_KEEP_ALIVE, true);
@@ -2531,22 +2274,17 @@ public class HomeActivity extends Activity {
                 });
 
         content.addView(settingsSection("STARTUP MODES"));
-        addSettingsOption(content, "Split screen · Full screen · Movie mode",
-                "Choose how an app or video opens.", false, () -> {
-                    if (dialogRef[0] != null) dialogRef[0].dismiss();
-                    openModePicker();
-                });
+        addSettingsOption(content, "Movie mode", "", false, () -> {
+            if (dialogRef[0] != null) dialogRef[0].dismiss();
+            openMoviePicker();
+        });
 
         content.addView(settingsSection("DYNAMIC ISLAND"));
         boolean overlayOn = getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE)
                 .getBoolean(IslandOverlayService.KEY_OVERLAY_ON, false);
         boolean canOverlay = Settings.canDrawOverlays(this);
         addSettingsOption(content, "Dynamic Island over other apps",
-                !canOverlay ? "Off · needs Display over other apps permission first."
-                        : overlayOn ? (IslandOverlayService.isRunning()
-                                ? "On · showing over other apps. Also auto-starts after reboot. Tap to turn off."
-                                : "On · tap to start showing over other apps.")
-                        : "Off · show battery, music and notifications over every app. Tap to turn on.",
+                !canOverlay ? "Permission needed" : "",
                 overlayOn && canOverlay, () -> {
                     if (dialogRef[0] != null) dialogRef[0].dismiss();
                     if (!Settings.canDrawOverlays(this)) {
@@ -2554,8 +2292,6 @@ public class HomeActivity extends Activity {
                         // onResume starts the island once permission is granted.
                         getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE)
                                 .edit().putBoolean(IslandOverlayService.KEY_OVERLAY_ON, true).apply();
-                        Toast.makeText(this, "Allow “Display over other apps”, then go Back — the island starts automatically",
-                                Toast.LENGTH_LONG).show();
                         openOverlayPermission();
                         return;
                     }
@@ -2564,35 +2300,29 @@ public class HomeActivity extends Activity {
                                 .edit().putBoolean(IslandOverlayService.KEY_OVERLAY_ON, false).apply();
                         IslandOverlayService.stop(this);
                         IslandKeepAliveJobService.cancel(this);
-                        Toast.makeText(this, "Island over other apps OFF", Toast.LENGTH_SHORT).show();
                     } else {
                         getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE)
                                 .edit().putBoolean(IslandOverlayService.KEY_OVERLAY_ON, true).apply();
                         IslandOverlayService.start(this);
-                        Toast.makeText(this, "Island over other apps ON", Toast.LENGTH_SHORT).show();
                     }
                     rebuildSettings();
                 });
         addSettingsOption(content, "Display over other apps",
-                canOverlay ? "Allowed · the island may draw over other apps."
-                        : "Not allowed · tap to allow NOVA to display over other apps.",
+                canOverlay ? "Allowed" : "Not allowed",
                 canOverlay, () -> {
                     if (dialogRef[0] != null) dialogRef[0].dismiss();
                     openOverlayPermission();
                 });
         boolean ignoringBattery = isIgnoringBatteryOptimizations();
         addSettingsOption(content, "Auto-start & keep alive",
-                ignoringBattery
-                        ? "Battery optimization is off for NOVA · also allow Auto-start in i Manager so Vivo cannot kill the island."
-                        : "Tap to stop battery killing NOVA. On Vivo also enable Auto-start for NOVA in i Manager.",
+                "",
                 ignoringBattery, () -> {
                     if (dialogRef[0] != null) dialogRef[0].dismiss();
                     openAutoStartSettings();
                 });
         boolean notificationAccess = isNotificationAccessEnabled();
         addSettingsOption(content, "Notification and music access",
-                notificationAccess ? "Enabled · island can show notification previews and active media."
-                        : "Grant notification access to show notifications and music. Charging works without it.",
+                notificationAccess ? "Allowed" : "Off",
                 notificationAccess, () -> {
                     if (dialogRef[0] != null) dialogRef[0].dismiss();
                     openSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
@@ -2606,9 +2336,7 @@ public class HomeActivity extends Activity {
         boolean novaDefault = currentIme != null && currentIme.contains(".NovaImeService");
         boolean novaEnabled = enabledImes != null && enabledImes.contains(".NovaImeService");
         addSettingsOption(content, "NOVA Keys keyboard",
-                novaDefault ? "On · NOVA Keys is your keyboard. Tap to change keyboard."
-                        : novaEnabled ? "Installed · tap to choose NOVA Keys as your keyboard."
-                        : "Off · tap to enable the NOVA Keys glass keyboard (English + Taglish).",
+                novaDefault ? "On" : novaEnabled ? "Installed" : "",
                 novaDefault, () -> {
                     if (dialogRef[0] != null) dialogRef[0].dismiss();
                     openSettings(Settings.ACTION_INPUT_METHOD_SETTINGS);
@@ -2616,8 +2344,7 @@ public class HomeActivity extends Activity {
         boolean micGranted = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
                 == android.content.pm.PackageManager.PERMISSION_GRANTED;
         addSettingsOption(content, "Keyboard voice typing",
-                micGranted ? "Allowed · the microphone button in NOVA Keys works."
-                        : "Off · tap to allow the microphone for NOVA Keys voice typing.",
+                micGranted ? "Allowed" : "",
                 micGranted, () -> {
                     if (dialogRef[0] != null) dialogRef[0].dismiss();
                     if (micGranted) {
@@ -2628,21 +2355,19 @@ public class HomeActivity extends Activity {
                         } catch (RuntimeException ignored) { }
                     } else {
                         requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 7707);
-                        Toast.makeText(this, "Allow microphone, then use the mic button in NOVA Keys",
-                                Toast.LENGTH_LONG).show();
                     }
                 });
 
         content.addView(settingsSection("APP DRAWER"));
         boolean showAppNames = getSharedPreferences("nova_launcher", MODE_PRIVATE).getBoolean("show_app_names", true);
-        addSettingsOption(content, "Icons with app names", "Show the app label under every icon.",
+        addSettingsOption(content, "Icons with app names", "",
                 showAppNames, () -> {
                     getSharedPreferences("nova_launcher", MODE_PRIVATE).edit().putBoolean("show_app_names", true).apply();
                     if (adapter != null) adapter.notifyDataSetChanged();
                     if (dialogRef[0] != null) dialogRef[0].dismiss();
                     rebuildSettings();
                 });
-        addSettingsOption(content, "Icons only", "Hide app labels for a compact grid.",
+        addSettingsOption(content, "Icons only", "",
                 !showAppNames, () -> {
                     getSharedPreferences("nova_launcher", MODE_PRIVATE).edit().putBoolean("show_app_names", false).apply();
                     if (adapter != null) adapter.notifyDataSetChanged();
@@ -2652,8 +2377,7 @@ public class HomeActivity extends Activity {
         boolean homeIcons = getSharedPreferences("nova_launcher", MODE_PRIVATE)
                 .getBoolean("home_icons", false);
         addSettingsOption(content, "Home icons grid",
-                homeIcons ? "On · icons-only grid sits above the dock. Tap to turn off."
-                        : "Off · show an icons-only app grid on the home screen.",
+                "",
                 homeIcons, () -> {
                     boolean next = !getSharedPreferences("nova_launcher", MODE_PRIVATE)
                             .getBoolean("home_icons", false);
@@ -2666,7 +2390,7 @@ public class HomeActivity extends Activity {
 
         content.addView(settingsSection("DISPLAY"));
         boolean landscapeOn = getSharedPreferences("nova_launcher", MODE_PRIVATE).getBoolean("lock_landscape", false);
-        addSettingsOption(content, "Lock NOVA to landscape", "Only affects the NOVA home screen.",
+        addSettingsOption(content, "Lock NOVA to landscape", "",
                 landscapeOn, () -> {
                     boolean next = !getSharedPreferences("nova_launcher", MODE_PRIVATE).getBoolean("lock_landscape", false);
                     getSharedPreferences("nova_launcher", MODE_PRIVATE).edit().putBoolean("lock_landscape", next).apply();
@@ -2722,12 +2446,7 @@ public class HomeActivity extends Activity {
         title.setTextColor(TEXT);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        TextView subtitle = new TextView(this);
-        subtitle.setText("Navigation, island, keyboard and display");
-        subtitle.setTextColor(DIM);
-        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         titles.addView(title);
-        titles.addView(subtitle);
         header.addView(titles);
         page.addView(header);
 
@@ -2842,6 +2561,7 @@ public class HomeActivity extends Activity {
         name.setTypeface(Typeface.DEFAULT_BOLD);
         TextView description = new TextView(this);
         description.setText(detail);
+        description.setVisibility(TextUtils.isEmpty(detail) ? View.GONE : View.VISIBLE);
         description.setTextColor(DIM);
         description.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         description.setPadding(0, dp(3), dp(10), 0);
@@ -2957,7 +2677,6 @@ public class HomeActivity extends Activity {
     // ---- panel actions ----
 
     private void requestWriteSettings() {
-        Toast.makeText(this, "Allow NOVA Launcher to modify system settings, then come back", Toast.LENGTH_LONG).show();
         try {
             startActivity(new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:" + getPackageName())));
         } catch (ActivityNotFoundException ex) {
@@ -3020,7 +2739,6 @@ public class HomeActivity extends Activity {
                 lp.topMargin = dp(4);
                 row.addView(h.label, lp);
                 Motion.applyPress(row);
-                Motion.enter(row, dp(5), 0.97f, (position % 8) * 18L, 210L);
                 row.setTag(h);
                 v = row;
             } else {
