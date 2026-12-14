@@ -777,7 +777,6 @@ final class NovaMusicPane extends NovaToolPane {
             c.setConnectTimeout(15000);
             c.setReadTimeout(20000);
             c.setRequestProperty("User-Agent", userAgent);
-            c.setRequestProperty("Referer", "https://music.youtube.com/");
             if (offset > 0) {
                 c.setRequestProperty("Range", "bytes=" + offset + "-");
             }
@@ -817,6 +816,7 @@ final class NovaMusicPane extends NovaToolPane {
             socket.bind(new java.net.InetSocketAddress(local, 0));
             socket.connect(new java.net.InetSocketAddress(remote, 443), 15000);
             socket.setSoTimeout(20000);
+            dbg("bound local=" + socket.getLocalAddress() + " remote=" + remote);
             try {
                 javax.net.ssl.SSLParameters params = socket.getSSLParameters();
                 params.setServerNames(java.util.Collections.singletonList(
@@ -830,7 +830,7 @@ final class NovaMusicPane extends NovaToolPane {
             req.append("GET ").append(path).append(" HTTP/1.1\r\n");
             req.append("Host: ").append(u.getHost()).append("\r\n");
             req.append("User-Agent: ").append(userAgent).append("\r\n");
-            req.append("Referer: https://music.youtube.com/\r\n");
+
             req.append("Connection: close\r\n");
             if (offset > 0) req.append("Range: bytes=").append(offset).append("-\r\n");
             req.append("\r\n");
@@ -963,10 +963,11 @@ final class NovaMusicPane extends NovaToolPane {
         @Override
         public synchronized long getSize() {
             try {
-                if (totalSize < 0) {
-                    InputStream probe = openStreamAt(0);
-                    try { probe.close(); } catch (Exception ignored) { }
-                    closeQuietly();
+                if (totalSize < 0 && in == null) {
+                    // Keep this stream: readAt(0) must reuse the same
+                    // connection (a second open can burn a bound token).
+                    in = openStreamAt(0);
+                    pos = 0;
                 }
             } catch (Exception e) {
                 dbg( "getSize failed e=" + e.getClass().getSimpleName());
@@ -1139,9 +1140,8 @@ final class NovaMusicPane extends NovaToolPane {
                 startPlayer(() -> {
                     try {
                         player.setDataSource(new HttpMediaSource(url,
-                                "Mozilla/5.0 (Linux; Android 11; K) "
-                                        + "AppleWebKit/537.36 (KHTML, like Gecko) "
-                                        + "Chrome/120.0 Mobile Safari/537.36"));
+                                "com.google.ios.youtube/19.29.1 "
+                                        + "(iPhone16,2; U; CPU iOS 17_5 like Mac OS X) gzip"));
                         player.prepareAsync();
                     } catch (Exception e) {
                         dbg( "setDataSource failed: "
@@ -1702,7 +1702,12 @@ final class NovaMusicPane extends NovaToolPane {
     private static String withPot(String url, String poToken) {
         if (url == null || poToken == null || poToken.isEmpty()
                 || url.contains("pot=")) return url;
-        return url + (url.contains("?") ? "&" : "?") + "pot=" + poToken;
+        try {
+            return url + (url.contains("?") ? "&" : "?") + "pot="
+                    + URLEncoder.encode(poToken, "UTF-8");
+        } catch (Exception e) {
+            return url + (url.contains("?") ? "&" : "?") + "pot=" + poToken;
+        }
     }
 
     // ---- PO token minting (bgutils protocol via a hidden WebView) ----
