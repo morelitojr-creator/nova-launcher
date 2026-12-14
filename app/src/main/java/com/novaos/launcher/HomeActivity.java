@@ -1933,9 +1933,15 @@ public class HomeActivity extends Activity {
             dynamicIslandLabels.setVisibility(View.VISIBLE);
         } else {
             dynamicIslandLabels.setVisibility(View.VISIBLE);
+            // The expanded island keeps the compact pill's width: only the height
+            // grows, so the width cannot snap as the seek/controls rows come and go.
+            applyExpandedRows(false);
             dynamicIsland.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
             endWidth = dynamicIsland.getMeasuredWidth();
+            applyExpandedRows(expanded);
+            dynamicIsland.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
             endHeight = dynamicIsland.getMeasuredHeight();
         }
         final int endTop = merged ? Math.max(0, (cutoutTop() - dp(44)) / 2) : cutoutTop() + dp(6);

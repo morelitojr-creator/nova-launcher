@@ -1087,9 +1087,15 @@ public final class IslandOverlayService extends Service {
             islandLabels.setVisibility(View.VISIBLE);
         } else {
             islandLabels.setVisibility(View.VISIBLE);
+            // The expanded island keeps the compact pill's width: only the height
+            // grows, so the width cannot snap as the seek/controls rows come and go.
+            applyExpandedRows(false);
             island.measure(View.MeasureSpec.makeMeasureSpec(screenWidth, View.MeasureSpec.AT_MOST),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
             endWidth = island.getMeasuredWidth();
+            applyExpandedRows(expanded);
+            island.measure(View.MeasureSpec.makeMeasureSpec(screenWidth, View.MeasureSpec.AT_MOST),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
             endHeight = island.getMeasuredHeight();
         }
         final int endTop = restingTop(merged);
