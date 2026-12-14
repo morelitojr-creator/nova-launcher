@@ -97,6 +97,11 @@ final class NovaMusicPane extends NovaToolPane {
     };
 
     private MediaPlayer player;
+    private TextView sleepBtn;
+    private boolean shuffleMode;
+    private int repeatMode;
+    private int sleepIdx;
+    private Runnable sleepTimerTask;
     private TextView downloadBtn;
     private volatile boolean downloading;
     private volatile boolean downloadCancelled;
@@ -232,39 +237,52 @@ final class NovaMusicPane extends NovaToolPane {
         page.addView(lyricsScroll, lyricsLp);
 
         playerBar = new LinearLayout(context);
-        playerBar.setOrientation(LinearLayout.HORIZONTAL);
-        playerBar.setGravity(Gravity.CENTER_VERTICAL);
+        playerBar.setOrientation(LinearLayout.VERTICAL);
         playerBar.setPadding(dp(10), dp(6), dp(10), dp(6));
         playerBar.setBackground(cell(14));
         playerBar.setVisibility(GONE);
+        LinearLayout topRow = row();
         nowPlaying = text("", 12.5f, NovaTheme.TEXT);
         nowPlaying.setTypeface(NovaType.strong());
         nowPlaying.setSingleLine(true);
         nowPlaying.setEllipsize(TextUtils.TruncateAt.END);
-        playerBar.addView(nowPlaying, new LinearLayout.LayoutParams(0,
+        topRow.addView(nowPlaying, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         playPause = deskButton("Pause", true);
         playPause.setOnClickListener(v -> togglePlay());
+        topRow.addView(playPause, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+        playerBar.addView(topRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout actionsRow = row();
+        LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(32));
+        actionsLp.topMargin = dp(6);
+        playerBar.addView(actionsRow, actionsLp);
         TextView radioBtn = deskButton("Radio", false);
-        LinearLayout.LayoutParams radioLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
-        radioLp.rightMargin = dp(6);
-        playerBar.addView(radioBtn, radioLp);
         radioBtn.setOnClickListener(v -> startRadio());
         downloadBtn = deskButton("Download", false);
-        LinearLayout.LayoutParams dlLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
-        dlLp.rightMargin = dp(6);
-        playerBar.addView(downloadBtn, dlLp);
         downloadBtn.setOnClickListener(v -> downloadCurrent());
-        playerBar.addView(playPause, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
-        embedHost = new FrameLayout(context);
-        embedHost.setVisibility(GONE);
-        LinearLayout.LayoutParams embedLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(170));
-        embedLp.topMargin = dp(8);
-        page.addView(embedHost, embedLp);
+        TextView shuffleBtn = deskButton("Shuffle off", false);
+        shuffleBtn.setOnClickListener(v -> {
+            shuffleMode = !shuffleMode;
+            shuffleBtn.setText(shuffleMode ? "Shuffle on" : "Shuffle off");
+        });
+        TextView repeatBtn = deskButton("Repeat off", false);
+        repeatBtn.setOnClickListener(v -> {
+            repeatMode = (repeatMode + 1) % 3;
+            repeatBtn.setText(repeatMode == 0 ? "Repeat off"
+                    : repeatMode == 1 ? "Repeat all" : "Repeat one");
+        });
+        sleepBtn = deskButton("Sleep off", false);
+        sleepBtn.setOnClickListener(v -> cycleSleep());
+        TextView[] barButtons = {radioBtn, downloadBtn, shuffleBtn, repeatBtn, sleepBtn};
+        for (int i = 0; i < barButtons.length; i++) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1f);
+            if (i > 0) lp.leftMargin = dp(6);
+            actionsRow.addView(barButtons[i], lp);
+        }
         page.addView(playerBar);
 
         mediaSession = new android.media.session.MediaSession(context, "NovaMusic");
@@ -313,6 +331,20 @@ final class NovaMusicPane extends NovaToolPane {
         });
         mediaSession.setFlags(android.media.session.MediaSession.FLAG_HANDLES_MEDIA_BUTTONS
                 | android.media.session.MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+    sleepTimerTask = () -> {
+        if (embedActive && embedView != null) {
+            embedView.evaluateJavascript("if (player) { player.pauseVideo(); }", null);
+            playPause.setText("Play");
+            publishSession(false);
+        } else if (player != null && player.isPlaying()) {
+            try { player.pause(); } catch (RuntimeException ignored) { }
+            playPause.setText("Play");
+            publishSession(false);
+        }
+        sleepIdx = 0;
+        if (sleepBtn != null) sleepBtn.setText("Sleep off");
+        toast("Sleep timer \u2014 paused");
+    };
     }
 
     private void publishSession(boolean playing) {
@@ -531,6 +563,14 @@ final class NovaMusicPane extends NovaToolPane {
                 if (!embedActive) return;
                 playPause.setText("Pause");
                 publishSession(true);
+                fetchLyricsForCurrent();
+            });
+        }
+
+        @android.webkit.JavascriptInterface
+        public void onEnded() {
+            main.post(() -> {
+                if (embedActive) handleTrackEnded();
             });
         }
 
@@ -564,6 +604,7 @@ final class NovaMusicPane extends NovaToolPane {
                 + "player=new YT.Player('p',{width:'100%',height:'100%',videoId:'"
                 + track.videoId + "',playerVars:{autoplay:1,playsinline:1,rel:0,modestbranding:1},"
                 + "events:{onReady:function(e){NovaBg.onReady();},"
+                + "onStateChange:function(e){if(e.data===0)NovaBg.onEnded();},"
                 + "onError:function(e){NovaBg.onError(''+e.data);}}});}</script>"
                 + "</body></html>";
         embedView.loadDataWithBaseURL("https://www.youtube.com/", html,
@@ -737,19 +778,58 @@ final class NovaMusicPane extends NovaToolPane {
             onPlayError("Playback failed");
             return true;
         });
-        player.setOnCompletionListener(mp -> {
-            if (queueIndex + 1 < queue.size()) {
-                playAt(queueIndex + 1);
-            } else {
-                playPause.setText("Play");
-            }
-        });
+        player.setOnCompletionListener(mp -> handleTrackEnded());
         prepare.run();
     }
 
     private void onPlayError(String message) {
         playPause.setText("Play");
         toast(message);
+    }
+
+    private void cycleSleep() {
+        sleepIdx = (sleepIdx + 1) % 4;
+        long[] minutes = {0, 15, 30, 60};
+        main.removeCallbacks(sleepTimerTask);
+        if (sleepIdx > 0) {
+            main.postDelayed(sleepTimerTask, minutes[sleepIdx] * 60000L);
+            sleepBtn.setText("Sleep " + minutes[sleepIdx] + "m");
+        } else {
+            sleepBtn.setText("Sleep off");
+        }
+    }
+
+    private void handleTrackEnded() {
+        if (repeatMode == 2) {
+            if (embedActive && embedView != null) {
+                embedView.evaluateJavascript(
+                        "if (player) { player.seekTo(0); player.playVideo(); }", null);
+                playPause.setText("Pause");
+                publishSession(true);
+            } else if (player != null) {
+                try {
+                    player.seekTo(0);
+                    player.start();
+                    playPause.setText("Pause");
+                    publishSession(true);
+                } catch (RuntimeException ignored) { }
+            }
+            return;
+        }
+        if (shuffleMode && queue.size() > 1) {
+            int next = (int) (Math.random() * queue.size());
+            if (next == queueIndex) next = (next + 1) % queue.size();
+            playAt(next);
+            return;
+        }
+        if (queueIndex + 1 < queue.size()) {
+            playAt(queueIndex + 1);
+        } else if (repeatMode == 1 && !queue.isEmpty()) {
+            playAt(0);
+        } else {
+            playPause.setText("Play");
+            publishSession(false);
+        }
     }
 
     private void togglePlay() {
@@ -2138,6 +2218,7 @@ final class NovaMusicPane extends NovaToolPane {
     protected void onDetachedFromWindow() {
         if (activePane == this) activePane = null;
         searchGen++;
+        main.removeCallbacks(sleepTimerTask);
         main.removeCallbacks(lyricsTick);
         destroyPoWebView();
         poStarted = false;
