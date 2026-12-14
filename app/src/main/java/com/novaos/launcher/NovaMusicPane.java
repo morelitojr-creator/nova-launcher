@@ -70,6 +70,7 @@ final class NovaMusicPane extends NovaToolPane {
     private String failedVideoId;
     private android.media.session.MediaSession mediaSession;
     private final java.util.Map<String, String> streamCache = new java.util.HashMap<>();
+    private volatile String visitorData;
     private String currentTitle = "";
     private final List<Track> queue = new ArrayList<>();
     private int queueIndex = -1;
@@ -554,6 +555,10 @@ final class NovaMusicPane extends NovaToolPane {
             lastFetchOk = json != null;
             if (json == null) return out;
             JSONObject root = new JSONObject(json);
+            JSONObject rctx = root.optJSONObject("responseContext");
+            if (rctx != null && rctx.optString("visitorData", "").length() > 0) {
+                visitorData = rctx.optString("visitorData");
+            }
             collectTracks(root, out);
         } catch (Exception ignored) { }
         return out;
@@ -636,6 +641,7 @@ final class NovaMusicPane extends NovaToolPane {
             cachedRaw = streamCache.get(videoId);
         }
         if (cachedRaw != null) return withPot(cachedRaw, poToken);
+        if (visitorData == null) fetchVisitorId();
         String hls = null;
         String[][] clients = {
                 {"ANDROID_VR", "1.65.10",
@@ -647,38 +653,76 @@ final class NovaMusicPane extends NovaToolPane {
                                 + "\"osName\":\"Android\",\"osVersion\":\"13\","
                                 + "\"androidSdkVersion\":33"},
         };
-        for (String[] client : clients) {
-            String body = "{\"context\":{\"client\":{\"clientName\":\"" + client[0]
-                    + "\",\"clientVersion\":\"" + client[1] + "\","
-                    + client[2] + ",\"hl\":\"en\",\"gl\":\"US\"}},"
-                    + "\"videoId\":" + JSONObject.quote(videoId) + ","
-                    + "\"playbackContext\":{\"contentPlaybackContext\":{"
-                    + "\"vis\":\"0\",\"referer\":\"https://music.youtube.com/\"}}}";
-            String playerUrl = "https://www.youtube.com/youtubei/v1/player?key=" + ANDROID_KEY
-                    + (poToken != null && !poToken.isEmpty() ? "&pot=" + poToken : "");
-            String json = post(playerUrl, body, 8000);
-            android.util.Log.d("NovaMusic", "resolve " + client[0] + " resp="
-                    + (json == null ? "null" : String.valueOf(json.length())));
-            if (json == null) continue;
-            try {
-                JSONObject root = new JSONObject(json);
-                JSONObject streaming = root.optJSONObject("streamingData");
-                if (streaming == null) continue;
-                if (hls == null) {
-                    String manifest = streaming.optString("hlsManifestUrl", "");
-                    if (!manifest.isEmpty()) hls = manifest;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            for (String[] client : clients) {
+                StringBuilder ctx = new StringBuilder();
+                ctx.append("{\"clientName\":\"").append(client[0]).append("\",")
+                        .append("\"clientVersion\":\"").append(client[1]).append("\",")
+                        .append(client[2]).append(",\"hl\":\"en\",\"gl\":\"US\"");
+                if (visitorData != null && !visitorData.isEmpty()) {
+                    ctx.append(",\"visitorData\":").append(JSONObject.quote(visitorData));
                 }
-                String direct = pickDirectAudio(streaming);
-                if (direct != null) {
-                    synchronized (streamCache) {
-                        if (streamCache.size() > 32) streamCache.clear();
-                        streamCache.put(videoId, direct);
+                ctx.append('}');
+                String body = "{\"context\":{\"client\":" + ctx + "},"
+                        + "\"videoId\":" + JSONObject.quote(videoId) + ","
+                        + "\"playbackContext\":{\"contentPlaybackContext\":{"
+                        + "\"vis\":\"0\",\"referer\":\"https://music.youtube.com/\"}}}";
+                if (poToken != null && !poToken.isEmpty()) {
+                    body = body.substring(0, body.length() - 1)
+                            + ",\"serviceIntegrityDimensions\":{\"poToken\":"
+                            + JSONObject.quote(poToken) + "}}";
+                }
+                String json = post("https://www.youtube.com/youtubei/v1/player?key="
+                        + ANDROID_KEY, body, 8000);
+                if (json == null) {
+                    android.util.Log.d("NovaMusic", "resolve " + client[0] + " null resp");
+                    continue;
+                }
+                try {
+                    JSONObject root = new JSONObject(json);
+                    JSONObject streaming = root.optJSONObject("streamingData");
+                    JSONObject playability = root.optJSONObject("playabilityStatus");
+                    String status = playability == null ? "?"
+                            : playability.optString("status", "?");
+                    if (streaming == null) {
+                        android.util.Log.d("NovaMusic", "resolve " + client[0]
+                                + " status=" + status + " no streamingData");
+                        continue;
                     }
-                    return withPot(direct, poToken);
-                }
-            } catch (Exception ignored) { }
+                    if (hls == null) {
+                        String manifest = streaming.optString("hlsManifestUrl", "");
+                        if (!manifest.isEmpty()) hls = manifest;
+                    }
+                    String direct = pickDirectAudio(streaming);
+                    android.util.Log.d("NovaMusic", "resolve " + client[0]
+                            + " status=" + status + " direct=" + (direct != null)
+                            + " hls=" + (hls != null));
+                    if (direct != null) {
+                        synchronized (streamCache) {
+                            if (streamCache.size() > 32) streamCache.clear();
+                            streamCache.put(videoId, direct);
+                        }
+                        return withPot(direct, poToken);
+                    }
+                } catch (Exception ignored) { }
+            }
+            if (attempt == 0) fetchVisitorId();
         }
         return hls == null ? null : withPot(hls, poToken);
+    }
+
+    private void fetchVisitorId() {
+        try {
+            String json = post("https://youtubei.googleapis.com/youtubei/v1/visitor_id?key="
+                    + ANDROID_KEY, "{}", 8000);
+            if (json == null) return;
+            JSONObject root = new JSONObject(json);
+            JSONObject rctx = root.optJSONObject("responseContext");
+            if (rctx != null) {
+                String vd = rctx.optString("visitorData", "");
+                if (!vd.isEmpty()) visitorData = vd;
+            }
+        } catch (Exception ignored) { }
     }
 
     private static String withPot(String url, String poToken) {
