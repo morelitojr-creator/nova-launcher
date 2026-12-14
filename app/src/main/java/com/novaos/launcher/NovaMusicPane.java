@@ -1642,8 +1642,15 @@ final class NovaMusicPane extends NovaToolPane {
                             + ",\"serviceIntegrityDimensions\":{\"poToken\":"
                             + JSONObject.quote(poToken) + "}}";
                 }
+                java.util.Map<String, String> headers = null;
+                if ("WEB".equals(client[0])) {
+                    headers = new java.util.HashMap<>();
+                    headers.put("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                            + "AppleWebKit/537.36 (KHTML, like Gecko) "
+                            + "Chrome/120.0 Safari/537.36");
+                }
                 String json = post("https://www.youtube.com/youtubei/v1/player?key="
-                        + ("WEB".equals(client[0]) ? WEB_KEY : ANDROID_KEY), body, 8000);
+                        + ("WEB".equals(client[0]) ? WEB_KEY : ANDROID_KEY), body, 8000, headers);
                 if (json == null) {
                     dbg( "resolve " + client[0] + " null resp");
                     continue;
