@@ -305,29 +305,13 @@ public final class IslandOverlayService extends Service {
      */
     private void syncTouchWindow() {
         if (wm == null || islandTouch == null || islandTouch.getParent() == null
-                || islandTouchLp == null || island == null) {
-            android.util.Log.d("NovaIslandTouch", "early wm=" + (wm != null)
-                    + " touch=" + (islandTouch != null)
-                    + " parent=" + (islandTouch != null && islandTouch.getParent() != null)
-                    + " lp=" + (islandTouchLp != null) + " island=" + (island != null));
-            handler.removeCallbacks(syncTouch);
-            handler.postDelayed(syncTouch, 500L);
-            return;
-        }
+                || islandTouchLp == null || island == null) return;
         boolean hiddenMode = isIslandHidden() && !homeVisible && !movieMode;
-        // The home island hides itself while this overlay runs, so the touch
-        // window must stay active on the home screen too.
+        // On the home screen this island is GONE (shown=false) and the home
+        // island takes the taps; over other apps this touch window is the target.
         boolean shown = !hiddenMode && !movieMode
                 && island.getVisibility() == View.VISIBLE
                 && island.getWidth() > 0 && island.getHeight() > 0 && !morphing;
-        android.util.Log.d("NovaIslandTouch", "shown=" + shown + " hiddenMode=" + hiddenMode
-                + " movie=" + movieMode + " vis=" + island.getVisibility()
-                + " size=" + island.getWidth() + "x" + island.getHeight()
-                + " morphing=" + morphing + " home=" + homeVisible);
-        if (island.getWidth() <= 0 || island.getHeight() <= 0) {
-            handler.removeCallbacks(syncTouch);
-            handler.postDelayed(syncTouch, 250L);
-        }
         int w = 1;
         int h = 1;
         int y = 0;
@@ -687,7 +671,6 @@ public final class IslandOverlayService extends Service {
                 return false;
             }
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                v.setPressed(false);
                 if (islandHoldHide[0] != null) {
                     v.removeCallbacks(islandHoldHide[0]);
                     islandHoldHide[0] = null;
@@ -1151,8 +1134,6 @@ public final class IslandOverlayService extends Service {
             endHeight = expanded ? island.getMeasuredHeight() : compactHeight;
         }
         final int endTop = restingTop(merged);
-        android.util.Log.d("NovaIslandMorph", "OVL start merged=" + merged + " expanded=" + expanded
-                + " from=" + startWidth + "x" + startHeight + " to=" + endWidth + "x" + endHeight);
         final float endAlpha = merged ? 0f : 1f;
 
         if (!expanded) {
@@ -1191,8 +1172,6 @@ public final class IslandOverlayService extends Service {
             islandChildLp.topMargin = startTop + Math.round((endTop - startTop) * f);
             island.setLayoutParams(islandChildLp);
             islandLabels.setAlpha(startAlpha + (endAlpha - startAlpha) * f);
-            android.util.Log.d("NovaIslandMorph", "OVL f=" + f + " lp=" + islandChildLp.width
-                    + "x" + islandChildLp.height + " actual=" + island.getWidth() + "x" + island.getHeight());
             // Rows share the same progress as the size, so content can never
             // appear before the pill has widened to make room for it.
             float rows = expanded ? f : 1f - f;
@@ -1217,8 +1196,6 @@ public final class IslandOverlayService extends Service {
         if (island == null || islandChildLp == null) return;
         island.setLayerType(View.LAYER_TYPE_NONE, null);
         island.setElevation(islandMorphElevation);
-        android.util.Log.d("NovaIslandMorph", "OVL finish merged=" + merged + " expanded=" + expanded
-                + " actual=" + island.getWidth() + "x" + island.getHeight());
         // Hide/restore the rows and labels *before* the final layout pass: applying
         // wrap-content while the old rows are still visible makes the island flash
         // back to its expanded size for one frame (the close flicker).
