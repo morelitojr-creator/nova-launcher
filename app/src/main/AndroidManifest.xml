@@ -98,6 +98,9 @@
             android:name=".IslandOverlayService"
             android:exported="false"
             android:label="NOVA Dynamic Island (over apps)" />
+        <service
+            android:name=".FloatToolsService"
+            android:exported="false" />
 
         <!-- Microphone-permission trampoline for in-keyboard voice typing. -->
         <activity

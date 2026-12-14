@@ -122,7 +122,9 @@ public class HomeActivity extends Activity {
     private FrameLayout appDrawer;
     private FrameLayout appDrawerCard;
     private boolean drawerRecentTab;
-    private TextView drawerAllTab, drawerRecentTabView, drawerEmpty;
+    private boolean drawerToolsTab;
+    private TextView drawerAllTab, drawerRecentTabView, drawerToolsTabView, drawerEmpty;
+    private android.widget.ScrollView drawerToolsView;
     private boolean showAppNames = true;
     private boolean receiversRegistered;
     private static boolean bootAnimationShown;
@@ -286,7 +288,6 @@ public class HomeActivity extends Activity {
         dock.setBackground(NovaTheme.glassStrong(this, 26));
         NovaTheme.elevate(dock, this, 12);
         addDockIcon(dock, R.drawable.ic_launcher_grid, "Apps", this::openAppDrawer);
-        addDockIcon(dock, R.drawable.ic_tools, "NOVA tools", () -> novaWorkspace.showWorkspace());
         addDockIcon(dock, R.drawable.ic_nav_controls, "Controls", this::openPanel);
         addDockIcon(dock, R.drawable.ic_settings, "Home settings", this::openHomeSettings);
         homeGrid = new GridView(this);
@@ -914,6 +915,15 @@ public class HomeActivity extends Activity {
     }
 
     private void applyFilter() {
+        if (drawerToolsTab) {
+            if (drawerToolsView != null) drawerToolsView.setVisibility(View.VISIBLE);
+            if (listView != null) listView.setVisibility(View.GONE);
+            if (drawerEmpty != null) drawerEmpty.setVisibility(View.GONE);
+            if (search != null) search.setVisibility(View.GONE);
+            return;
+        }
+        if (drawerToolsView != null) drawerToolsView.setVisibility(View.GONE);
+        if (search != null) search.setVisibility(View.VISIBLE);
         String q = search.getText().toString().trim().toLowerCase(Locale.ROOT);
         shown.clear();
         if (drawerRecentTab) {
@@ -971,8 +981,9 @@ public class HomeActivity extends Activity {
     }
 
     private void styleDrawerTabs() {
-        if (drawerAllTab != null) styleDrawerTab(drawerAllTab, !drawerRecentTab);
-        if (drawerRecentTabView != null) styleDrawerTab(drawerRecentTabView, drawerRecentTab);
+        if (drawerAllTab != null) styleDrawerTab(drawerAllTab, !drawerRecentTab && !drawerToolsTab);
+        if (drawerRecentTabView != null) styleDrawerTab(drawerRecentTabView, drawerRecentTab && !drawerToolsTab);
+        if (drawerToolsTabView != null) styleDrawerTab(drawerToolsTabView, drawerToolsTab);
     }
 
     private void styleDrawerTab(TextView tab, boolean selected) {
@@ -983,8 +994,76 @@ public class HomeActivity extends Activity {
 
     private void selectDrawerTab(boolean recent) {
         drawerRecentTab = recent;
+        drawerToolsTab = false;
         styleDrawerTabs();
         applyFilter();
+    }
+
+    private void selectToolsTab() {
+        drawerToolsTab = true;
+        drawerRecentTab = false;
+        styleDrawerTabs();
+        applyFilter();
+    }
+
+    /** Mini app tapped in the drawer: close the drawer, then float it over any app. */
+    private void launchNovaTool(String toolId) {
+        closeAppDrawer();
+        main.postDelayed(() -> FloatToolsService.openTool(this, toolId), 230L);
+    }
+
+    private android.widget.ScrollView buildDrawerTools() {
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setVisibility(View.GONE);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(4), dp(6), dp(4), dp(6));
+        String[][] tools = {
+                {"notes", "Notes", "Create and edit notes", String.valueOf(R.drawable.ic_app_notes)},
+                {"calculator", "Calculator", "Quick calculations", String.valueOf(R.drawable.ic_app_calc)},
+                {"files", "Files", "App storage and picked files", String.valueOf(R.drawable.ic_app_files)},
+                {"optimizer", "Optimizer", "Device status and Shizuku", String.valueOf(R.drawable.ic_app_optimizer)},
+                {"timer", "Timer", "Focus and Pomodoro", String.valueOf(R.drawable.ic_timer)},
+                {"help", "NOVA Help", "Gestures and features", String.valueOf(R.drawable.ic_app_help)},
+        };
+        for (String[] tool : tools) {
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(10), dp(9), dp(10), dp(9));
+            row.setClickable(true);
+            ImageView icon = new ImageView(this);
+            icon.setImageResource(Integer.parseInt(tool[3]));
+            icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            icon.setPadding(dp(4), dp(4), dp(4), dp(4));
+            row.addView(icon, new LinearLayout.LayoutParams(dp(40), dp(40)));
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            TextView name = new TextView(this);
+            name.setText(tool[1]);
+            name.setTextColor(TEXT);
+            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            name.setTypeface(NovaType.strong());
+            texts.addView(name);
+            TextView desc = new TextView(this);
+            desc.setText(tool[2]);
+            desc.setTextColor(DIM);
+            desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            texts.addView(desc);
+            LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            textsLp.leftMargin = dp(10);
+            row.addView(texts, textsLp);
+            Motion.applyPress(row);
+            String id = tool[0];
+            row.setContentDescription(tool[1]);
+            row.setOnClickListener(v -> launchNovaTool(id));
+            col.addView(row, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        scroll.addView(col, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return scroll;
     }
 
     // --------------------------------------------------------------- actions
@@ -1131,11 +1210,14 @@ public class HomeActivity extends Activity {
         tabs.setBackground(NovaTheme.pill(this, 16, 0x1AFFFFFF, 0x14FFFFFF));
         drawerAllTab = drawerTab("All apps", () -> selectDrawerTab(false));
         drawerRecentTabView = drawerTab("Recent", () -> selectDrawerTab(true));
+        drawerToolsTabView = drawerTab("NOVA tools", this::selectToolsTab);
         tabs.addView(drawerAllTab);
         tabs.addView(drawerRecentTabView);
+        tabs.addView(drawerToolsTabView);
         if (drawerLandscape) {
             drawerAllTab.setPadding(dp(8), dp(4), dp(8), dp(4));
             drawerRecentTabView.setPadding(dp(8), dp(4), dp(8), dp(4));
+            drawerToolsTabView.setPadding(dp(8), dp(4), dp(8), dp(4));
         }
         LinearLayout.LayoutParams tabsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1149,6 +1231,8 @@ public class HomeActivity extends Activity {
         searchParams.bottomMargin = dp(drawerLandscape ? 6 : 8);
         card.addView(search, searchParams);
         card.addView(listView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        drawerToolsView = buildDrawerTools();
+        card.addView(drawerToolsView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         drawerEmpty = new TextView(this);
         drawerEmpty.setGravity(Gravity.CENTER);
         drawerEmpty.setTextColor(DIM);
@@ -1202,6 +1286,7 @@ public class HomeActivity extends Activity {
         closePanel();
         if (appDrawer != null) {
             drawerRecentTab = false;
+            drawerToolsTab = false;
             styleDrawerTabs();
             updateDrawerNamesToggle();
             if (appDrawerCard != null) {
@@ -1237,6 +1322,7 @@ public class HomeActivity extends Activity {
 
     /** Island morphs into the full-screen Nova tools surface. */
     private boolean homeTryShowToolsMorph() {
+        if (FloatToolsService.isFloating()) return false;
         if (toolsCloseAnim != null && toolsCloseAnim.isRunning()) {
             toolsCloseAnim.removeAllListeners();
             toolsCloseAnim.cancel();
@@ -1294,6 +1380,7 @@ public class HomeActivity extends Activity {
     }
 
     private boolean homeTryHideToolsMorph() {
+        if (FloatToolsService.isFloating()) return false;
         if (!qcMorphActive || !qcTargetTools || novaWorkspace == null) return false;
         if (toolsCloseAnim != null && toolsCloseAnim.isRunning()) return true;
         toolsCloseAnim = ValueAnimator.ofFloat(0f, 1f);
@@ -1343,6 +1430,7 @@ public class HomeActivity extends Activity {
         qcOpenPhase = false;
         qcRevealed = false;
         drawerRecentTab = false;
+        drawerToolsTab = false;
         styleDrawerTabs();
         updateDrawerNamesToggle();
         if (appDrawerCard != null) {

@@ -53,6 +53,25 @@ final class NovaWorkspace extends FrameLayout {
     private LinearLayout picker;
     private boolean hiding;
     private MorphHooks morphHooks;
+    private Runnable onHiddenListener;
+
+    static volatile NovaWorkspace current;
+
+    void setOnHiddenListener(Runnable listener) { this.onHiddenListener = listener; }
+
+    /** Show as the floating overlay surface (no island morph). */
+    void showInOverlay() {
+        hiding = false;
+        animate().cancel();
+        setAlpha(1f);
+        setTranslationY(0f);
+        setScaleX(1f);
+        setScaleY(1f);
+        setVisibility(VISIBLE);
+        requestFocus();
+    }
+
+    void launchTool(String id) { openTool(id); }
 
     interface Dp { int px(int value); }
 
@@ -85,6 +104,7 @@ final class NovaWorkspace extends FrameLayout {
         setTranslationY(0f);
         setScaleX(1f);
         setScaleY(1f);
+        if (onHiddenListener != null) onHiddenListener.run();
     }
 
     private static final class Window {
@@ -114,6 +134,7 @@ final class NovaWorkspace extends FrameLayout {
 
     NovaWorkspace(Context context, Dp dp) {
         super(context);
+        current = this;
         this.context = context;
         this.dp = dp;
         this.landscape = context.getResources().getConfiguration().orientation
@@ -384,6 +405,7 @@ final class NovaWorkspace extends FrameLayout {
             setTranslationY(0f);
             setScaleX(1f);
             setScaleY(1f);
+            if (onHiddenListener != null) onHiddenListener.run();
         });
     }
 
