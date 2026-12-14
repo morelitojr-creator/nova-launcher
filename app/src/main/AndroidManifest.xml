@@ -110,6 +110,8 @@
             android:name=".QuickControlsActivity"
             android:exported="false"
             android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- NOVA Keys: the docked glass keyboard. Suggestions come from a bundled

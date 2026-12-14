@@ -66,6 +66,13 @@ public final class QuickControlsActivity extends Activity {
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (quickControls != null && !quickControls.isOpen()) quickControls.open();
+    }
+
+    @Override
     protected void onStart() {
         super.onStart();
         if (quickControls != null) quickControls.start();
