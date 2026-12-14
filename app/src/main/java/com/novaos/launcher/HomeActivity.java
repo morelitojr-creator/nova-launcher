@@ -184,6 +184,8 @@ public class HomeActivity extends Activity {
     private int qcSheetTopMargin;
     private boolean qcTargetDrawer;
     private ValueAnimator drawerCloseAnim;
+    private boolean qcTargetTools;
+    private ValueAnimator toolsCloseAnim;
     private final android.graphics.Rect qcSheet = new android.graphics.Rect();
     private final Runnable mergeIsland = () -> {
         mergePending = false;
@@ -367,6 +369,10 @@ public class HomeActivity extends Activity {
         buildDynamicIsland(frame);
         buildAppDrawer(frame, sp);
         novaWorkspace = new NovaWorkspace(this, this::dp);
+        novaWorkspace.setMorphHooks(new NovaWorkspace.MorphHooks() {
+            @Override public boolean tryShowMorph() { return homeTryShowToolsMorph(); }
+            @Override public boolean tryHideMorph() { return homeTryHideToolsMorph(); }
+        });
         frame.addView(novaWorkspace, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         quickControls = new QuickControls(this, frame, new QuickControls.Actions() {
             @Override public void openSettings(String action) { HomeActivity.this.openSettings(action); }
@@ -1227,7 +1233,106 @@ public class HomeActivity extends Activity {
         }
     }
 
-    /** Island morphs into the drawer card (same treatment as Quick Controls). */
+    /** Island morphs into the full-screen Nova tools surface. */
+    private boolean homeTryShowToolsMorph() {
+        if (toolsCloseAnim != null && toolsCloseAnim.isRunning()) {
+            toolsCloseAnim.removeAllListeners();
+            toolsCloseAnim.cancel();
+            toolsCloseAnim = null;
+            if (novaWorkspace != null) novaWorkspace.setAlpha(1f);
+            qcFadeIslandOut();
+            return true;
+        }
+        if (novaWorkspace == null || novaWorkspace.getVisibility() == View.VISIBLE) return false;
+        if (dynamicIsland == null || dynamicIsland.getVisibility() != View.VISIBLE
+                || isIslandHidden() || movieMode) return false;
+        if (qcMorphActive || (quickControls != null && quickControls.isOpen())) return false;
+        if (appDrawer != null && appDrawer.getVisibility() == View.VISIBLE) return false;
+        qcSnapshot();
+        qcCancelTimers();
+        qcMorphActive = true;
+        qcTargetTools = true;
+        qcTargetDrawer = false;
+        qcOpenPhase = false;
+        qcRevealed = false;
+        novaWorkspace.prepareMorphShow();
+        novaWorkspace.requestLayout();
+        final boolean[] done = {false};
+        final Runnable finishMeasure = () -> {
+            if (done[0]) return;
+            done[0] = true;
+            int[] loc = new int[2];
+            novaWorkspace.getLocationOnScreen(loc);
+            int w = novaWorkspace.getWidth();
+            int h = novaWorkspace.getHeight();
+            if (w > 0 && h > 0) {
+                qcSheet.set(loc[0], loc[1], loc[0] + w, loc[1] + h);
+            } else {
+                qcSheet.set(0, 0, getResources().getDisplayMetrics().widthPixels,
+                        getResources().getDisplayMetrics().heightPixels);
+            }
+            qcComputeSheetTopMargin();
+            qcPinHostForScrub();
+            qcMorphToSheet(270L, () -> {
+                qcFadeIslandOut();
+                novaWorkspace.animate().alpha(1f).setDuration(150L).start();
+            });
+        };
+        novaWorkspace.getViewTreeObserver().addOnGlobalLayoutListener(
+                new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+                    @Override public void onGlobalLayout() {
+                        if (novaWorkspace.getWidth() > 0 && novaWorkspace.getHeight() > 0) {
+                            novaWorkspace.getViewTreeObserver().removeOnGlobalLayoutListener(this);
+                            finishMeasure.run();
+                        }
+                    }
+                });
+        novaWorkspace.postDelayed(finishMeasure, 400L);
+        return true;
+    }
+
+    private boolean homeTryHideToolsMorph() {
+        if (!qcMorphActive || !qcTargetTools || novaWorkspace == null) return false;
+        if (toolsCloseAnim != null && toolsCloseAnim.isRunning()) return true;
+        toolsCloseAnim = ValueAnimator.ofFloat(0f, 1f);
+        toolsCloseAnim.setDuration(190L);
+        toolsCloseAnim.setInterpolator(new SpringInterpolator(1f, 190L));
+        toolsCloseAnim.addUpdateListener(a -> {
+            float p = (Float) a.getAnimatedValue();
+            qcRevealScrub(p);
+            novaWorkspace.setAlpha(1f - p);
+        });
+        toolsCloseAnim.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                toolsCloseAnim = null;
+                novaWorkspace.resetAfterMorphHide();
+                qcLandedClosed();
+            }
+        });
+        toolsCloseAnim.start();
+        return true;
+    }
+
+    /** Exact drawer card rect from the same formula buildAppDrawer uses. */
+    private android.graphics.Rect drawerCardEstimateRect() {
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        boolean wide = getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        int w = Math.max(dp(280), Math.min(dp(wide ? 520 : 360), m.widthPixels - dp(28)));
+        int h = Math.max(dp(240), Math.min(dp(wide ? 420 : 480),
+                m.heightPixels - dp(wide ? 120 : 150)));
+        int leftMargin = Math.max(dp(14), (m.widthPixels - w) / 2);
+        int topMargin = Math.max(dp(40), m.heightPixels - h - dp(96));
+        int[] hostLoc = new int[2];
+        if (islandHost != null) islandHost.getLocationOnScreen(hostLoc);
+        return new android.graphics.Rect(hostLoc[0] + leftMargin, hostLoc[1] + topMargin,
+                hostLoc[0] + leftMargin + w, hostLoc[1] + topMargin + h);
+    }
+
+    /** Island morphs into the drawer card (same treatment as Quick Controls).
+     *  The morph starts immediately to the card's formula rect; the backdrop
+     *  capture and list filter happen behind the holding island instead of
+     *  freezing the animation start for a beat. */
     private void openDrawerFromIsland() {
         qcSnapshot();
         qcCancelTimers();
@@ -1245,41 +1350,61 @@ public class HomeActivity extends Activity {
             appDrawerCard.setTranslationY(0f);
             appDrawerCard.setAlpha(0f);
         }
-        FrostedGlass.capture(contentFrame);
         appDrawer.setVisibility(View.VISIBLE);
         appDrawer.setClickable(true);
         appDrawer.setAlpha(1f);
         appDrawer.bringToFront();
-        applyFilter();
         appDrawerCard.requestLayout();
-        final boolean[] done = {false};
-        final Runnable finishMeasure = () -> {
-            if (done[0]) return;
-            done[0] = true;
-            int[] loc = new int[2];
-            appDrawerCard.getLocationOnScreen(loc);
-            int w = appDrawerCard.getWidth();
-            int h = appDrawerCard.getHeight();
-            if (w > 0 && h > 0) {
-                qcSheet.set(loc[0], loc[1], loc[0] + w, loc[1] + h);
-            }
-            qcComputeSheetTopMargin();
-            qcPinHostForScrub();
-            qcMorphToSheet(270L, () -> {
+        qcSheet.set(drawerCardEstimateRect());
+        qcComputeSheetTopMargin();
+        qcPinHostForScrub();
+        qcMorphToSheet(270L, () -> {
+            // Island is holding at the sheet rect: capture/filter now, invisible
+            // behind it (island alpha-0 during capture so it is not baked into
+            // the backdrop texture the card samples).
+            if (dynamicIsland != null) dynamicIsland.setAlpha(0f);
+            FrostedGlass.capture(contentFrame);
+            if (dynamicIsland != null) dynamicIsland.setAlpha(1f);
+            applyFilter();
+            final boolean[] done = {false};
+            final Runnable crossfade = () -> {
                 qcFadeIslandOut();
                 appDrawerCard.animate().alpha(1f).setDuration(150L).start();
-            });
-        };
-        appDrawerCard.getViewTreeObserver().addOnGlobalLayoutListener(
-                new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
-                    @Override public void onGlobalLayout() {
-                        if (appDrawerCard.getWidth() > 0 && appDrawerCard.getHeight() > 0) {
-                            appDrawerCard.getViewTreeObserver().removeOnGlobalLayoutListener(this);
-                            finishMeasure.run();
-                        }
+            };
+            final Runnable finishMeasure = () -> {
+                if (done[0]) return;
+                done[0] = true;
+                int[] loc = new int[2];
+                appDrawerCard.getLocationOnScreen(loc);
+                int w = appDrawerCard.getWidth();
+                int h = appDrawerCard.getHeight();
+                if (w > 0 && h > 0) {
+                    qcSheet.set(loc[0], loc[1], loc[0] + w, loc[1] + h);
+                    qcComputeSheetTopMargin();
+                    FrameLayout.LayoutParams lp = qcLp();
+                    int curW = lp != null && lp.width > 0 ? lp.width : dynamicIsland.getWidth();
+                    int curH = lp != null && lp.height > 0 ? lp.height : dynamicIsland.getHeight();
+                    int curTop = lp != null ? lp.topMargin : 0;
+                    if (Math.abs(curW - w) > 2 || Math.abs(curH - h) > 2
+                            || Math.abs(curTop - qcSheetTopMargin) > 2) {
+                        qcPinHostForScrub();
+                        qcMorphToSheet(120L, crossfade);
+                        return;
                     }
-                });
-        appDrawerCard.postDelayed(finishMeasure, 400L);
+                }
+                crossfade.run();
+            };
+            appDrawerCard.getViewTreeObserver().addOnGlobalLayoutListener(
+                    new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+                        @Override public void onGlobalLayout() {
+                            if (appDrawerCard.getWidth() > 0 && appDrawerCard.getHeight() > 0) {
+                                appDrawerCard.getViewTreeObserver().removeOnGlobalLayoutListener(this);
+                                finishMeasure.run();
+                            }
+                        }
+                    });
+            appDrawerCard.postDelayed(finishMeasure, 400L);
+        });
     }
 
     /** Drawer close: card fades while the island morphs back to its saved state. */
@@ -3182,6 +3307,7 @@ public class HomeActivity extends Activity {
     private void qcLandedClosed() {
         qcMorphActive = false;
         qcTargetDrawer = false;
+        qcTargetTools = false;
         qcOpenPhase = false;
         qcRevealed = false;
         if (dynamicIsland == null) return;

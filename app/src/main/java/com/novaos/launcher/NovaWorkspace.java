@@ -52,8 +52,40 @@ final class NovaWorkspace extends FrameLayout {
     private int z = 10;
     private LinearLayout picker;
     private boolean hiding;
+    private MorphHooks morphHooks;
 
     interface Dp { int px(int value); }
+
+    /** Island morph bridge: return true when the host island takes over the transition. */
+    interface MorphHooks {
+        boolean tryShowMorph();
+        boolean tryHideMorph();
+    }
+
+    void setMorphHooks(MorphHooks hooks) { this.morphHooks = hooks; }
+
+    /** Morph show stage 1: visible but fully transparent, ready to crossfade in. */
+    void prepareMorphShow() {
+        hiding = false;
+        animate().cancel();
+        setAlpha(0f);
+        setTranslationY(0f);
+        setScaleX(1f);
+        setScaleY(1f);
+        setVisibility(VISIBLE);
+        bringToFront();
+        requestFocus();
+    }
+
+    void resetAfterMorphHide() {
+        hiding = false;
+        animate().cancel();
+        setVisibility(GONE);
+        setAlpha(1f);
+        setTranslationY(0f);
+        setScaleX(1f);
+        setScaleY(1f);
+    }
 
     private static final class Window {
         final String id;
@@ -321,6 +353,7 @@ final class NovaWorkspace extends FrameLayout {
     }
 
     void showWorkspace() {
+        if (morphHooks != null && morphHooks.tryShowMorph()) return;
         hiding = false;
         animate().cancel();
         setAlpha(1f);
@@ -342,6 +375,7 @@ final class NovaWorkspace extends FrameLayout {
         closePicker();
         hideKeyboard();
         if (getVisibility() != VISIBLE) return;
+        if (morphHooks != null && morphHooks.tryHideMorph()) return;
         hiding = true;
         Motion.exit(this, px(8), 0.99f, 170L, () -> {
             if (!hiding) return;
