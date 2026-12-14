@@ -421,7 +421,7 @@ final class NovaMusicPane extends NovaToolPane {
             main.post(() -> {
                 if (url == null) {
                     playerBar.setVisibility(GONE);
-                    toast("Stream unavailable \u2014 opening in Spotify");
+                    toast("Stream unavailable");
                     openSpotifySearch(track);
                     return;
                 }
@@ -431,7 +431,7 @@ final class NovaMusicPane extends NovaToolPane {
                         player.prepareAsync();
                     } catch (Exception e) {
                         playerBar.setVisibility(GONE);
-                        toast("Stream unavailable \u2014 opening in Spotify");
+                        toast("Stream unavailable");
                         openSpotifySearch(track);
                     }
                 });
