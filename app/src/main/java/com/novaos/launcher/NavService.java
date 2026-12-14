@@ -818,6 +818,12 @@ public class NavService extends AccessibilityService {
             return;
         }
 
+        handler.removeCallbacks(hideGestureHint);
+        if (gestureHandle != null) {
+            gestureHandle.animate().cancel();
+            gestureHandle.setAlpha(0f);
+            gestureHandle.setVisibility(View.INVISIBLE);
+        }
         FrameLayout overlay = new FrameLayout(this);
         overlay.setBackgroundResource(R.drawable.nova_wallpaper);
         View scrim = new View(this);
@@ -861,12 +867,12 @@ public class NavService extends AccessibilityService {
         panelNav.setElevation(dp(14));
         add(panelNav, R.drawable.ic_nav_back, "Close Recents (hold to lock)", this::removeRecents, this::lockScreen);
         add(panelNav, R.drawable.ic_nav_home, "Home (hold for screenshot)", () -> {
-            removeRecents();
+            removeRecentsNow();
             performGlobalAction(GLOBAL_ACTION_HOME);
         }, this::takeScreenshot);
         add(panelNav, R.drawable.ic_nav_recents, "Close Recents (hold to clear)", this::removeRecents, this::clearRecentsHistory);
         add(panelNav, R.drawable.ic_nav_controls, "Notifications and quick settings", () -> {
-            removeRecents();
+            removeRecentsNow();
             performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
         });
         FrameLayout.LayoutParams panelNavParams = new FrameLayout.LayoutParams(
@@ -891,7 +897,8 @@ public class NavService extends AccessibilityService {
         try {
             wm.addView(overlay, lp);
             recentsOverlay = overlay;
-            Motion.enter(overlay, dp(14), 0.99f, 0L, 230L);
+            overlay.setAlpha(0f);
+            overlay.animate().alpha(1f).setDuration(160L).start();
             requestImmersive(overlay);
             scheduleImmersiveReapply();
             refreshRecentList();
@@ -1036,7 +1043,8 @@ public class NavService extends AccessibilityService {
                     return true;
             }
         });
-        Motion.enter(card, dp(10), 0.96f, delayMs, 220L);
+        card.setAlpha(0f);
+        card.animate().alpha(1f).setStartDelay(delayMs).setDuration(180L).start();
         return card;
     }
 
@@ -1072,11 +1080,12 @@ public class NavService extends AccessibilityService {
         if (recentList == null) { clearRecentsHistory(); return; }
         for (String packageName : RecentApps.get(this)) stopPackage(packageName);
         LinearLayout list = recentList;
-        Motion.exit(list, dp(6), 0.99f, 150L, () -> {
+        list.animate().cancel();
+        list.animate().alpha(0f).setDuration(130L).withEndAction(() -> {
             RecentApps.clear(this);
             list.setAlpha(1f); list.setTranslationY(0f); list.setScaleX(1f); list.setScaleY(1f);
             if (recentList == list) refreshRecentList();
-        });
+        }).start();
     }
 
     private void launchRecent(String packageName, String label) {
@@ -1087,7 +1096,7 @@ public class NavService extends AccessibilityService {
         }
         // No RESET_TASK_IF_NEEDED: the existing task keeps its state when reopened.
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        removeRecents();
+        removeRecentsNow();
         try {
             startActivity(intent);
             RecentApps.record(this, packageName);
@@ -1101,14 +1110,29 @@ public class NavService extends AccessibilityService {
         recentsOverlay = null;
         recentList = null;
         if (wm != null && oldOverlay != null) {
-            Motion.exit(oldOverlay, dp(10), 0.99f, 170L, () -> {
+            oldOverlay.animate().cancel();
+            oldOverlay.animate().alpha(0f).setDuration(140L).withEndAction(() -> {
                 try { wm.removeView(oldOverlay); } catch (RuntimeException ignored) { }
-            });
+                showGestureHint();
+            }).start();
             // Safety net: never let a stale full-screen overlay keep blocking the display.
             handler.postDelayed(() -> {
                 try { wm.removeView(oldOverlay); } catch (RuntimeException ignored) { }
             }, 300L);
         }
+        scheduleImmersiveReapply();
+    }
+
+    /** Removes Recents immediately (used when another window is about to open). */
+    private void removeRecentsNow() {
+        final View oldOverlay = recentsOverlay;
+        recentsOverlay = null;
+        recentList = null;
+        if (wm != null && oldOverlay != null) {
+            oldOverlay.animate().cancel();
+            try { wm.removeView(oldOverlay); } catch (RuntimeException ignored) { }
+        }
+        showGestureHint();
         scheduleImmersiveReapply();
     }
 
@@ -1120,7 +1144,7 @@ public class NavService extends AccessibilityService {
         }
         handler.removeCallbacks(hideGestureHint);
         barGeneration++;
-        removeRecents();
+        removeRecentsNow();
         removeGestureWindows();
         removeBarButtons();
     }

@@ -82,6 +82,7 @@ import java.util.concurrent.Executors;
 public class HomeActivity extends Activity {
 
     private static final int REQUEST_MOVIE = 4102;
+    static final String EXTRA_OPEN_SETTINGS = "nova_open_settings";
 
     private static final int BG = NovaTheme.BG;
     private static final int SURFACE = NovaTheme.SURFACE;
@@ -354,6 +355,9 @@ public class HomeActivity extends Activity {
         });
         quickControls.build();
         setContentView(frame);
+        if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_SETTINGS, false)) {
+            openHomeSettings();
+        }
         // Keyboard state: while the IME is up the island collapses so its controls do not
         // compete with typing; it returns to its normal compact state when the IME closes.
         final View decor = getWindow().getDecorView();
@@ -590,6 +594,11 @@ public class HomeActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && intent.getBooleanExtra(EXTRA_OPEN_SETTINGS, false)) {
+            openHomeSettings();
+            return;
+        }
         applyHomeIcons();
         closePanel();
         novaWorkspace.hideWorkspace();
@@ -867,7 +876,11 @@ public class HomeActivity extends Activity {
         drawerRecentTab = recent;
         styleDrawerTabs();
         applyFilter();
-        if (listView != null) Motion.enter(listView, dp(6), 0.985f, 0L, 200L);
+        if (listView != null) {
+            listView.animate().cancel();
+            listView.setAlpha(0f);
+            listView.animate().alpha(1f).setDuration(180L).start();
+        }
     }
 
     // --------------------------------------------------------------- actions
@@ -938,6 +951,9 @@ public class HomeActivity extends Activity {
         card.setClickable(true);
         card.setOnClickListener(v -> { });
 
+        boolean drawerLandscape = getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        int barHeight = dp(drawerLandscape ? 36 : 44);
         LinearLayout titlebar = new LinearLayout(this);
         titlebar.setOrientation(LinearLayout.HORIZONTAL);
         titlebar.setGravity(Gravity.CENTER_VERTICAL);
@@ -946,7 +962,7 @@ public class HomeActivity extends Activity {
         title.setTextColor(TEXT);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        titlebar.addView(title, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        titlebar.addView(title, new LinearLayout.LayoutParams(0, barHeight, 1f));
         drawerNamesToggle = new ImageView(this);
         drawerNamesToggle.setImageResource(R.drawable.ic_launcher_grid);
         drawerNamesToggle.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
@@ -963,7 +979,7 @@ public class HomeActivity extends Activity {
             if (adapter != null) adapter.notifyDataSetChanged();
             Motion.pop(drawerNamesToggle, 0.85f, 0L, 200L);
         });
-        titlebar.addView(drawerNamesToggle, new LinearLayout.LayoutParams(dp(38), dp(44)));
+        titlebar.addView(drawerNamesToggle, new LinearLayout.LayoutParams(dp(38), barHeight));
         ImageView close = new ImageView(this);
         close.setImageResource(R.drawable.ic_win_close);
         close.setColorFilter(TEXT);
@@ -971,7 +987,7 @@ public class HomeActivity extends Activity {
         close.setPadding(dp(10), dp(10), dp(10), dp(10));
         close.setContentDescription("Close installed apps");
         Motion.applyPress(close);
-        titlebar.addView(close, new LinearLayout.LayoutParams(dp(40), dp(44)));
+        titlebar.addView(close, new LinearLayout.LayoutParams(dp(40), barHeight));
         close.setOnClickListener(v -> closeAppDrawer());
         card.addView(titlebar);
         LinearLayout tabs = new LinearLayout(this);
@@ -982,6 +998,10 @@ public class HomeActivity extends Activity {
         drawerRecentTabView = drawerTab("Recent", () -> selectDrawerTab(true));
         tabs.addView(drawerAllTab);
         tabs.addView(drawerRecentTabView);
+        if (drawerLandscape) {
+            drawerAllTab.setPadding(dp(8), dp(4), dp(8), dp(4));
+            drawerRecentTabView.setPadding(dp(8), dp(4), dp(8), dp(4));
+        }
         LinearLayout.LayoutParams tabsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tabsLp.topMargin = dp(4);
@@ -989,8 +1009,9 @@ public class HomeActivity extends Activity {
         card.addView(tabs, tabsLp);
         styleDrawerTabs();
 
-        searchParams.topMargin = dp(6);
-        searchParams.bottomMargin = dp(8);
+        if (drawerLandscape) search.setPadding(dp(12), dp(6), dp(12), dp(6));
+        searchParams.topMargin = dp(drawerLandscape ? 4 : 6);
+        searchParams.bottomMargin = dp(drawerLandscape ? 6 : 8);
         card.addView(search, searchParams);
         card.addView(listView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         drawerEmpty = new TextView(this);
@@ -1331,6 +1352,10 @@ public class HomeActivity extends Activity {
             restartIslandCollapse();
             renderDynamicIsland();
         }));
+        ((LinearLayout) dynamicIslandControls).addView(islandControlButton(R.drawable.ic_nav_controls, "Quick Controls", () -> {
+            restartIslandCollapse();
+            openPanel();
+        }));
         dynamicIslandReply = islandControlButton(R.drawable.ic_reply, "Reply", () -> showIslandReply());
         dynamicIslandDismiss = islandControlButton(R.drawable.ic_win_close, "Dismiss notification", () -> {
             DynamicIslandService.dismissLatestNotification();
@@ -1451,6 +1476,10 @@ public class HomeActivity extends Activity {
                 float dy = event.getRawY() - islandDown[1];
                 if (Math.abs(dx) > dp(56) && Math.abs(dx) > Math.abs(dy) * 1.4f) {
                     cycleIslandBySwipe(dx < 0 ? 1 : -1);
+                    return true;
+                }
+                if (dy > dp(56) && dy > Math.abs(dx) * 1.4f) {
+                    openPanel();
                     return true;
                 }
             }
@@ -2455,12 +2484,12 @@ public class HomeActivity extends Activity {
         fillSettings(settingsList);
         contentFrame.addView(overlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        Motion.enter(overlay, dp(24), 0.97f, 0L, 260L);
+        overlay.setAlpha(0f);
+        overlay.animate().alpha(1f).setDuration(200L).start();
         for (int i = 0; i < settingsList.getChildCount(); i++) {
             View row = settingsList.getChildAt(i);
             row.setAlpha(0f);
-            row.setTranslationY(dp(14));
-            row.animate().alpha(1f).translationY(0f).setStartDelay(60L + Math.min(i, 14) * 24L)
+            row.animate().alpha(1f).setStartDelay(60L + Math.min(i, 14) * 24L)
                     .setDuration(240L).start();
         }
     }
@@ -2480,7 +2509,10 @@ public class HomeActivity extends Activity {
         settingsOverlay = null;
         settingsScroll = null;
         settingsList = null;
-        Motion.exit(overlay, dp(20), 0.97f, 200L, () -> contentFrame.removeView(overlay));
+        overlay.animate().cancel();
+        overlay.animate().alpha(0f).setDuration(160L)
+                .withEndAction(() -> { if (contentFrame != null) contentFrame.removeView(overlay); })
+                .start();
     }
 
     /** Small animated on/off switch. */

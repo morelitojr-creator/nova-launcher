@@ -447,6 +447,10 @@ public final class IslandOverlayService extends Service {
             restartIslandCollapse();
             render();
         }));
+        ((LinearLayout) islandControls).addView(islandControlButton(R.drawable.ic_nav_controls, "Quick Controls", () -> {
+            restartIslandCollapse();
+            openQuickControls();
+        }));
         islandReply = islandControlButton(R.drawable.ic_reply, "Reply", () -> showIslandReply());
         islandDismiss = islandControlButton(R.drawable.ic_win_close, "Dismiss notification", () -> {
             DynamicIslandService.dismissLatestNotification();
@@ -567,6 +571,10 @@ public final class IslandOverlayService extends Service {
                 float dy = event.getRawY() - islandDown[1];
                 if (Math.abs(dx) > dp(56) && Math.abs(dx) > Math.abs(dy) * 1.4f) {
                     cycleIslandBySwipe(dx < 0 ? 1 : -1);
+                    return true;
+                }
+                if (dy > dp(56) && dy > Math.abs(dx) * 1.4f) {
+                    openQuickControls();
                     return true;
                 }
             }
@@ -1006,6 +1014,14 @@ public final class IslandOverlayService extends Service {
         islandLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
         islandLp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
         try { wm.updateViewLayout(islandHost, islandLp); } catch (RuntimeException ignored) { }
+    }
+
+    /** Opens Quick Controls over the current app. */
+    private void openQuickControls() {
+        try {
+            startActivity(new Intent(this, QuickControlsActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (RuntimeException ignored) { }
     }
 
     /** Swipe on the island: next/previous notification when there are several, else next update. */

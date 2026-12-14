@@ -27,6 +27,7 @@ import android.text.style.StyleSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.animation.DecelerateInterpolator;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -149,6 +150,7 @@ final class QuickControls {
     private boolean expanded;
     private boolean editing;
     private boolean started;
+    private Runnable onClose;
 
     private CameraManager cam;
     private String torchId;
@@ -268,6 +270,7 @@ final class QuickControls {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
 
+        panelCard.addView(buildSwipeHandle());
         parent.addView(panel, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         rebuildContent();
@@ -298,6 +301,39 @@ final class QuickControls {
                 () -> actions.openNovaSettings()));
         header.addView(iconButton(R.drawable.ic_win_close, "Close Quick Controls", this::close));
         return header;
+    }
+
+    /** Small grab pill at the card's foot: swipe up (or tap) here closes the panel. */
+    private View buildSwipeHandle() {
+        FrameLayout handle = new FrameLayout(activity);
+        handle.setClickable(true);
+        handle.setContentDescription("Close Quick Controls");
+        View pill = new View(activity);
+        pill.setBackground(NovaTheme.pill(activity, 2, 0x4DFFFFFF, 0x00000000));
+        FrameLayout.LayoutParams pillLp = new FrameLayout.LayoutParams(
+                dp(44), dp(4), Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+        pillLp.bottomMargin = dp(5);
+        handle.addView(pill, pillLp);
+        final float[] downY = {0f};
+        handle.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                downY[0] = event.getRawY();
+                return true;
+            }
+            if (action == MotionEvent.ACTION_MOVE) {
+                if (event.getRawY() - downY[0] < -dp(24)) close();
+                return true;
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                close();
+                return true;
+            }
+            return true;
+        });
+        handle.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(isLandscape() ? 18 : 22)));
+        return handle;
     }
 
     // ------------------------------------------------------------- panel views
@@ -554,22 +590,53 @@ final class QuickControls {
         refresh();
         if (panel.getVisibility() != View.VISIBLE) FrostedGlass.capture(parent);
         panel.setVisibility(View.VISIBLE);
-        Motion.enter(panel, -dp(18), 0.99f, 0L, 220L);
-        Motion.pop(panelCard, 0.84f, 25L, 320L);
-        for (int i = 0; i < content.getChildCount(); i++) {
-            Motion.pop(content.getChildAt(i), 0.92f, 70L + i * 40L, 260L);
+        panel.animate().cancel();
+        panel.setAlpha(1f);
+        panelCard.animate().cancel();
+        panelCard.setAlpha(0f);
+        panelCard.setTranslationY(-dp(360));
+        panelCard.animate().alpha(1f).translationY(0f).setDuration(300L)
+                .setInterpolator(new DecelerateInterpolator(1.6f)).start();
+        int fadeDelay = 80;
+        for (String id : visibleOrder()) {
+            TextView tile = tileViews.get(id);
+            if (tile == null) continue;
+            float targetAlpha = tile.getAlpha();
+            tile.animate().cancel();
+            tile.setAlpha(0f);
+            tile.animate().alpha(targetAlpha).setStartDelay(fadeDelay)
+                    .setDuration(180L).start();
+            fadeDelay += 25;
         }
     }
 
+    void setOnClose(Runnable onClose) { this.onClose = onClose; }
+
     void close() {
         if (panel == null || panel.getVisibility() != View.VISIBLE) return;
-        Motion.exit(panel, -dp(12), 0.99f, 160L, () -> {
-            panel.setVisibility(View.GONE);
-            panel.setAlpha(1f);
-            panel.setTranslationY(0f);
-            panel.setScaleX(1f);
-            panel.setScaleY(1f);
-        });
+        panel.animate().cancel();
+        panelCard.animate().cancel();
+        float offscreen = panelCard.getHeight() > 0
+                ? -(panelCard.getHeight() + dp(4)) : -dp(360);
+        panelCard.animate().translationY(offscreen).alpha(0f).setDuration(200L)
+                .setInterpolator(new DecelerateInterpolator(1.4f))
+                .withEndAction(() -> {
+                    panel.setVisibility(View.GONE);
+                    panel.setAlpha(1f);
+                    panel.setTranslationY(0f);
+                    panelCard.setTranslationY(0f);
+                    panelCard.setAlpha(1f);
+                    panelCard.setScaleX(1f); panelCard.setScaleY(1f);
+                    if (onClose != null) onClose.run();
+                }).start();
+    }
+
+    /** Gentle alpha-only transition used when switching compact/edit content. */
+    private void fadeContent() {
+        if (content == null) return;
+        content.animate().cancel();
+        content.setAlpha(0f);
+        content.animate().alpha(1f).setDuration(180L).start();
     }
 
     boolean isOpen() {
@@ -1112,14 +1179,14 @@ final class QuickControls {
         expanded = !expanded;
         saveConfig();
         rebuildContent();
-        Motion.pop(content, 0.99f, 0L, 180L);
+        fadeContent();
         refresh();
     }
 
     private void toggleEdit() {
         editing = !editing;
         rebuildContent();
-        Motion.pop(content, 0.99f, 0L, 180L);
+        fadeContent();
         refresh();
     }
 

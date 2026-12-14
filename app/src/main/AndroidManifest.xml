@@ -105,6 +105,13 @@
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- Quick Controls over other apps (opened from the Dynamic Island). -->
+        <activity
+            android:name=".QuickControlsActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- NOVA Keys: the docked glass keyboard. Suggestions come from a bundled
              English+Taglish word list plus words learned on-device; password fields
              are never learned from. Voice typing uses the system recognizer. -->
