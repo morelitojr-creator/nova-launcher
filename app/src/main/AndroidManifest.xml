@@ -107,6 +107,11 @@
             android:name=".ToolDisableReceiver"
             android:exported="false" />
 
+        <!-- Nova mini-apps opened fullscreen, like real Android apps. -->
+        <activity
+            android:name=".NovaAppActivity"
+            android:exported="false" />
+
         <!-- Microphone-permission trampoline for in-keyboard voice typing. -->
         <activity
             android:name=".VoiceActivity"

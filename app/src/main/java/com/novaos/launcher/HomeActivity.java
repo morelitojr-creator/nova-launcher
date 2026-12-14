@@ -1021,8 +1021,13 @@ public class HomeActivity extends Activity {
         closeAppDrawer();
         main.postDelayed(() -> {
             if (fullscreen) {
-                novaWorkspace.showWorkspace();
-                novaWorkspace.openFullscreenTool(toolId);
+                Intent appIntent = new Intent(this, NovaAppActivity.class);
+                appIntent.putExtra(NovaAppActivity.EXTRA_TOOL, toolId);
+                try {
+                    startActivity(appIntent);
+                } catch (RuntimeException ex) {
+                    Toast.makeText(this, "Can't open that app", Toast.LENGTH_SHORT).show();
+                }
             } else if (android.provider.Settings.canDrawOverlays(this)) {
                 FloatToolsService.openTool(this, toolId);
             } else {

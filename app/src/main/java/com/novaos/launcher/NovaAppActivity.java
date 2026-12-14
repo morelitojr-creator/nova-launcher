@@ -1,0 +1,71 @@
+package com.novaos.launcher;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Bundle;
+import android.view.ViewGroup;
+
+/**
+ * Fullscreen host for a Nova mini-app: behaves like a real Android app
+ * (own activity, system back finishes it, no window chrome). The same
+ * pane views also run in floating windows (long-press in the drawer).
+ */
+public final class NovaAppActivity extends Activity {
+    static final String EXTRA_TOOL = "tool";
+
+    private NovaToolPane pane;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        String tool = getIntent() == null ? null : getIntent().getStringExtra(EXTRA_TOOL);
+        pane = createPane(tool);
+        if (pane == null) {
+            finish();
+            return;
+        }
+        setContentView(pane, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private NovaToolPane createPane(String tool) {
+        if (tool == null) return null;
+        switch (tool) {
+            case "notes": return new NovaNotesPane(this);
+            case "calculator": return new NovaCalculatorPane(this);
+            case "files": return new NovaFilesPane(this);
+            case "optimizer": return new NovaOptimizerPane(this, () -> { });
+            case "timer": return new NovaTimerPane(this);
+            case "help": return new NovaHelpPane(this);
+            case "search": return new NovaSearchPane(this);
+            case "diff": return new NovaDiffPane(this);
+            case "music": return new NovaMusicPane(this);
+            default: return null;
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        if (pane instanceof NovaFilesPane) {
+            if (requestCode == NovaWorkspace.REQUEST_PICK_FILE) {
+                ((NovaFilesPane) pane).onPicked(data.getData());
+            } else if (requestCode == NovaFilesPane.REQUEST_TREE) {
+                ((NovaFilesPane) pane).onTreePicked(data.getData());
+            }
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == NovaMusicPane.REQUEST_MUSIC && pane instanceof NovaMusicPane) {
+            boolean granted = grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            ((NovaMusicPane) pane).onMusicPermission(granted);
+        }
+    }
+}
