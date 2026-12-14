@@ -584,8 +584,46 @@ final class NovaMusicPane extends NovaToolPane {
         embedView.getSettings().setDomStorageEnabled(true);
         embedView.getSettings().setMediaPlaybackRequiresUserGesture(false);
         embedView.addJavascriptInterface(new EmbedBridge(), "NovaBg");
+        embedView.setWebViewClient(new EmbedWebClient());
         embedHost.addView(embedView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    /** YouTube rejects embed iframe documents without a verifiable
+     *  Referer (error 152); data-URL pages send none, so re-fetch
+     *  embed requests with explicit Referer/Origin headers. */
+    private static final class EmbedWebClient extends android.webkit.WebViewClient {
+        @Override
+        public android.webkit.WebResourceResponse shouldInterceptRequest(
+                android.webkit.WebView view, android.webkit.WebResourceRequest request) {
+            String url = request.getUrl() == null ? "" : request.getUrl().toString();
+            if (!url.contains("youtube.com/embed/")) return null;
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) new URL(url).openConnection();
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(20000);
+                conn.setRequestProperty("Referer", "https://www.youtube.com/");
+                conn.setRequestProperty("Origin", "https://www.youtube.com");
+                String ua = request.getRequestHeaders() == null ? null
+                        : request.getRequestHeaders().get("User-Agent");
+                if (ua != null) conn.setRequestProperty("User-Agent", ua);
+                int code = conn.getResponseCode();
+                dbg("embed intercept code=" + code);
+                if (code != 200) {
+                    conn.disconnect();
+                    return null;
+                }
+                String type = conn.getContentType();
+                String mime = type == null ? "text/html" : type.split(";")[0].trim();
+                String enc = "UTF-8";
+                return new android.webkit.WebResourceResponse(mime, enc, conn.getInputStream());
+            } catch (Exception e) {
+                dbg("embed intercept failed: " + e.getClass().getSimpleName());
+                if (conn != null) conn.disconnect();
+                return null;
+            }
+        }
     }
 
     private final class EmbedBridge {
