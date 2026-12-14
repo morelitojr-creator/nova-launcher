@@ -93,14 +93,12 @@ public final class IslandOverlayService extends Service {
     private String mergedMusicKey = "";
     private int mergedBattery = -1;
     private boolean mergedCharging;
-    private ValueAnimator islandMergeAnimator;
-    private int islandMergeGeneration;
+    private ValueAnimator islandLayoutAnimator;
+    private int islandAnimGeneration;
     private final Runnable mergeIsland = () -> {
         mergePending = false;
         setIslandMerged(true);
     };
-    private ValueAnimator islandHeightAnimator;
-    private int islandAnimGeneration;
     private WindowManager.LayoutParams islandLp;
     private View islandRestore;
     private final Runnable collapseIsland = () -> setIslandExpanded(false);
@@ -679,15 +677,23 @@ public final class IslandOverlayService extends Service {
         mergePending = false;
         handler.removeCallbacks(collapseIsland);
         handler.removeCallbacks(mergeIsland);
-        if (islandHeightAnimator != null) islandHeightAnimator.cancel();
+        if (islandLayoutAnimator != null) islandLayoutAnimator.cancel();
         if (island != null && islandChildLp != null) {
+            island.setTranslationY(0f);
+            islandChildLp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
             islandChildLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
             island.setLayoutParams(islandChildLp);
         }
         if (islandLp != null && islandHost != null && wm != null) {
+            islandLp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
             islandLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            islandLp.y = cutoutTop() + dp(6);
             islandLp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
             try { wm.updateViewLayout(islandHost, islandLp); } catch (RuntimeException ignored) { }
+        }
+        if (islandLabels != null) {
+            islandLabels.setAlpha(1f);
+            islandLabels.setVisibility(View.VISIBLE);
         }
         Toast.makeText(this, hidden
                         ? "Island hidden · long-press the top edge to restore"
@@ -816,7 +822,7 @@ public final class IslandOverlayService extends Service {
         }
         if (island == null || islandControls == null) return;
         if (!expanded) hideIslandReply();
-        animateIslandHeight(expanded);
+        animateIslandLayout();
         if (expanded) {
             ViewGroup row = (ViewGroup) islandControls;
             for (int i = 0; i < row.getChildCount(); i++) {
@@ -898,7 +904,7 @@ public final class IslandOverlayService extends Service {
     private void applyExpandedRows(boolean expanded) {
         // While a collapse animation runs, keep the old rows up until it lands;
         // render() calls during those 250ms must not yank them away early.
-        if (!expanded && islandHeightAnimator != null && islandHeightAnimator.isRunning()) return;
+        if (!expanded && islandLayoutAnimator != null && islandLayoutAnimator.isRunning()) return;
         DynamicIslandService.Snapshot state = DynamicIslandService.snapshot();
         String kind = resolveIslandKind(state);
         boolean music = "music".equals(kind);
@@ -937,30 +943,59 @@ public final class IslandOverlayService extends Service {
                 .setInterpolator(new DecelerateInterpolator(1.6f)).start();
     }
 
-    /** Smoothly grows/shrinks the island to the destination height (every expanded row). */
-    private void animateIslandHeight(boolean expand) {
+    /**
+     * Single morph animator for the floating island: merge/unmerge and expand/collapse
+     * share it, animating width, height, Y and label alpha to one composed target.
+     * The window is pinned once so WindowManager is not relaid out on every frame.
+     */
+    private void animateIslandLayout() {
         if (island == null || islandHost == null || islandChildLp == null
                 || islandLp == null || wm == null) return;
         final int generation = ++islandAnimGeneration;
-        if (islandHeightAnimator != null) islandHeightAnimator.cancel();
-        int start = island.getHeight();
+        if (islandLayoutAnimator != null) islandLayoutAnimator.cancel();
+
+        final boolean merged = islandMerged;
+        final boolean expanded = islandExpanded;
+        final int startWidth = island.getWidth();
+        final int startHeight = island.getHeight();
+        final int startY = islandLp.y;
+        final float startAlpha = islandLabels.getAlpha();
+
         int visControls = islandControls == null ? View.GONE : islandControls.getVisibility();
         int visNav = islandNavRow == null ? View.GONE : islandNavRow.getVisibility();
         int visMusic = islandMusicRow == null ? View.GONE : islandMusicRow.getVisibility();
         int visSeek = islandSeekRow == null ? View.GONE : islandSeekRow.getVisibility();
         int visCustom = islandCustomWrap == null ? View.GONE : islandCustomWrap.getVisibility();
-        applyExpandedRows(expand);
-        if (expand) {
+        applyExpandedRows(expanded);
+        if (expanded) {
             fadeInRow(islandNavRow, visNav);
             fadeInRow(islandMusicRow, visMusic);
             fadeInRow(islandSeekRow, visSeek);
             fadeInRow(islandCustomWrap, visCustom);
         }
-        int width = getResources().getDisplayMetrics().widthPixels;
-        island.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-        int end = island.getMeasuredHeight();
-        if (!expand) {
+
+        int screenWidth = getResources().getDisplayMetrics().widthPixels;
+        int endWidth;
+        int endHeight;
+        if (merged) {
+            // Measure the compact pill with the labels already gone.
+            islandLabels.setVisibility(View.GONE);
+            island.measure(View.MeasureSpec.makeMeasureSpec(screenWidth, View.MeasureSpec.AT_MOST),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            endWidth = island.getMeasuredWidth();
+            endHeight = dp(44);
+            islandLabels.setVisibility(View.VISIBLE);
+        } else {
+            islandLabels.setVisibility(View.VISIBLE);
+            island.measure(View.MeasureSpec.makeMeasureSpec(screenWidth, View.MeasureSpec.AT_MOST),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            endWidth = island.getMeasuredWidth();
+            endHeight = island.getMeasuredHeight();
+        }
+        final int endY = merged ? Math.max(0, (cutoutTop() - dp(44)) / 2) : cutoutTop() + dp(6);
+        final float endAlpha = merged ? 0f : 1f;
+
+        if (!expanded) {
             // Keep the old rows on screen while the island shrinks; hide at the end.
             if (islandControls != null) islandControls.setVisibility(visControls);
             if (islandNavRow != null) islandNavRow.setVisibility(visNav);
@@ -968,52 +1003,66 @@ public final class IslandOverlayService extends Service {
             if (islandSeekRow != null) islandSeekRow.setVisibility(visSeek);
             if (islandCustomWrap != null) islandCustomWrap.setVisibility(visCustom);
         }
-        if (start <= 0 || end <= 0) {
-            if (!expand) applyExpandedRows(false);
-            resetIslandWindow();
+
+        if (startWidth <= 0 || startHeight <= 0 || endWidth <= 0 || endHeight <= 0) {
+            finishIslandLayout(merged, expanded, endY, endAlpha);
             return;
         }
-        if (start == end) {
-            if (!expand) applyExpandedRows(false);
-            resetIslandWindow();
-            return;
-        }
-        // Pin the window to the larger size once. From here only the island view's
-        // height changes, so WindowManager is not relaid out on every frame.
-        islandChildLp.height = start;
+
+        // Pin the window once to cover both ends of the morph. From here only the
+        // island view's own size changes, so WindowManager stays untouched.
+        final int windowY = Math.min(startY, endY);
+        islandChildLp.width = startWidth;
+        islandChildLp.height = startHeight;
         island.setLayoutParams(islandChildLp);
+        island.setTranslationY(startY - windowY);
         islandLp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-        islandLp.height = Math.max(start, end);
+        islandLp.y = windowY;
+        islandLp.width = Math.max(startWidth, endWidth);
+        islandLp.height = Math.max(startY - windowY + startHeight, endY - windowY + endHeight);
         try { wm.updateViewLayout(islandHost, islandLp); } catch (RuntimeException ignored) { }
 
-        islandHeightAnimator = ValueAnimator.ofInt(start, end);
-        islandHeightAnimator.setDuration(expand ? 280L : 220L);
-        islandHeightAnimator.setInterpolator(expand
-                ? new PathInterpolator(0.2f, 0f, 0f, 1f)
+        islandLayoutAnimator = ValueAnimator.ofFloat(0f, 1f);
+        islandLayoutAnimator.setDuration(merged ? 320L : expanded ? 280L : 220L);
+        islandLayoutAnimator.setInterpolator(merged
+                ? new DecelerateInterpolator(1.4f)
+                : expanded ? new PathInterpolator(0.2f, 0f, 0f, 1f)
                 : new DecelerateInterpolator(1.6f));
-        islandHeightAnimator.addUpdateListener(a -> {
-            islandChildLp.height = (Integer) a.getAnimatedValue();
+        islandLayoutAnimator.addUpdateListener(a -> {
+            float f = (Float) a.getAnimatedValue();
+            islandChildLp.width = startWidth + Math.round((endWidth - startWidth) * f);
+            islandChildLp.height = startHeight + Math.round((endHeight - startHeight) * f);
             island.setLayoutParams(islandChildLp);
+            island.setTranslationY(startY + (endY - startY) * f - windowY);
+            islandLabels.setAlpha(startAlpha + (endAlpha - startAlpha) * f);
         });
-        islandHeightAnimator.addListener(new AnimatorListenerAdapter() {
+        islandLayoutAnimator.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
                 if (generation != islandAnimGeneration) return;
-                if (!expand) applyExpandedRows(false);
-                resetIslandWindow();
+                finishIslandLayout(merged, expanded, endY, endAlpha);
             }
         });
-        islandHeightAnimator.start();
+        islandLayoutAnimator.start();
     }
 
-    /** Restores wrap-content sizing and clears the transition touch block. */
-    private void resetIslandWindow() {
+    /** Restores wrap-content sizing and lands the window on its destination. */
+    private void finishIslandLayout(boolean merged, boolean expanded, int endY, float endAlpha) {
         if (island == null || islandHost == null || islandChildLp == null
                 || islandLp == null || wm == null) return;
+        island.setTranslationY(0f);
+        islandChildLp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
         islandChildLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
         island.setLayoutParams(islandChildLp);
-        islandLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
         islandLp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        islandLp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+        islandLp.height = merged ? dp(44) : ViewGroup.LayoutParams.WRAP_CONTENT;
+        islandLp.y = endY;
         try { wm.updateViewLayout(islandHost, islandLp); } catch (RuntimeException ignored) { }
+        if (islandLabels != null) {
+            islandLabels.setAlpha(endAlpha);
+            islandLabels.setVisibility(merged ? View.GONE : View.VISIBLE);
+        }
+        if (!expanded) applyExpandedRows(false);
     }
 
     /** Opens Quick Controls over the current app, via NavService when available. */
@@ -1094,66 +1143,7 @@ public final class IslandOverlayService extends Service {
             mergedBattery = batteryPercent;
             mergedCharging = charging;
         }
-        int mergedHeight = dp(44);
-        int mergedY = Math.max(0, (cutoutTop() - mergedHeight) / 2);
-        int normalY = cutoutTop() + dp(6);
-        islandLabels.animate().cancel();
-        if (!merged) {
-            islandLabels.setVisibility(View.VISIBLE);
-            islandLabels.setAlpha(0f);
-        }
-        int startWidth = island.getWidth();
-        int startHeight = island.getHeight();
-        int startY = islandLp.y;
-        // Measure the destination with the labels in their end state so the pill
-        // morphs its width as well as its height instead of snapping.
-        int endWidth;
-        int endHeight;
-        if (merged) {
-            islandLabels.setVisibility(View.GONE);
-            island.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-            endWidth = island.getMeasuredWidth();
-            endHeight = mergedHeight;
-            islandLabels.setVisibility(View.VISIBLE);
-        } else {
-            island.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-            endWidth = island.getMeasuredWidth();
-            endHeight = Math.max(startHeight, island.getMeasuredHeight());
-        }
-        int endY = merged ? mergedY : normalY;
-        final int generation = ++islandMergeGeneration;
-        if (islandMergeAnimator != null) islandMergeAnimator.cancel();
-        islandMergeAnimator = ValueAnimator.ofInt(0, 1000);
-        islandMergeAnimator.setDuration(320L);
-        islandMergeAnimator.setInterpolator(new DecelerateInterpolator(1.4f));
-        islandMergeAnimator.addUpdateListener(a -> {
-            float f = (Integer) a.getAnimatedValue() / 1000f;
-            islandChildLp.width = startWidth + Math.round((endWidth - startWidth) * f);
-            island.setLayoutParams(islandChildLp);
-            islandLp.height = startHeight + Math.round((endHeight - startHeight) * f);
-            islandLp.y = startY + Math.round((endY - startY) * f);
-            islandLabels.setAlpha(merged ? 1f - f : f);
-            try { wm.updateViewLayout(islandHost, islandLp); } catch (RuntimeException ignored) { }
-        });
-        islandMergeAnimator.addListener(new AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(Animator animation) {
-                if (generation != islandMergeGeneration) return;
-                islandChildLp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
-                island.setLayoutParams(islandChildLp);
-                if (merged) {
-                    islandLabels.setVisibility(View.GONE);
-                    islandLp.height = mergedHeight;
-                } else {
-                    islandLabels.setAlpha(1f);
-                    islandLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-                }
-                islandLp.y = endY;
-                try { wm.updateViewLayout(islandHost, islandLp); } catch (RuntimeException ignored) { }
-            }
-        });
-        islandMergeAnimator.start();
+        animateIslandLayout();
         if (!merged) scheduleIslandMerge();
     }
 
@@ -1303,7 +1293,7 @@ public final class IslandOverlayService extends Service {
             boolean musicSeek = music && state.seekFraction >= 0;
             if (islandExpanded && island != null && island.getHeight() > 0
                     && expandedRowsWouldChange()) {
-                animateIslandHeight(true);
+                animateIslandLayout();
             } else {
                 applyExpandedRows(islandExpanded);
             }
@@ -1384,8 +1374,7 @@ public final class IslandOverlayService extends Service {
     }
 
     private void removeIsland() {
-        if (islandHeightAnimator != null) islandHeightAnimator.cancel();
-        if (islandMergeAnimator != null) islandMergeAnimator.cancel();
+        if (islandLayoutAnimator != null) islandLayoutAnimator.cancel();
         if (wm != null && islandHost != null && islandHost.getParent() != null) {
             try { wm.removeView(islandHost); } catch (RuntimeException ignored) { }
         }

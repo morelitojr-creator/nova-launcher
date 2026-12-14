@@ -164,14 +164,12 @@ public class HomeActivity extends Activity {
     private boolean islandExpanded;
     private boolean islandMerged;
     private boolean mergePending;
-    private ValueAnimator islandMergeAnimator;
-    private int islandMergeGeneration;
+    private ValueAnimator islandLayoutAnimator;
+    private int islandAnimGeneration;
     private final Runnable mergeIsland = () -> {
         mergePending = false;
         setIslandMerged(true);
     };
-    private ValueAnimator islandHeightAnimator;
-    private int islandAnimGeneration;
     private final Runnable collapseIsland = () -> setIslandExpanded(false);
     private Dialog movieDialog;
     private View dynamicIslandRestore;
@@ -1574,12 +1572,18 @@ public class HomeActivity extends Activity {
         mergePending = false;
         main.removeCallbacks(collapseIsland);
         main.removeCallbacks(mergeIsland);
-        if (islandHeightAnimator != null) islandHeightAnimator.cancel();
+        if (islandLayoutAnimator != null) islandLayoutAnimator.cancel();
         if (dynamicIsland != null) {
+            dynamicIsland.setLayerType(View.LAYER_TYPE_NONE, null);
             ViewGroup.LayoutParams lp = dynamicIsland.getLayoutParams();
             if (lp != null) {
+                lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
                 lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
                 dynamicIsland.setLayoutParams(lp);
+            }
+            if (dynamicIslandLabels != null) {
+                dynamicIslandLabels.setAlpha(1f);
+                dynamicIslandLabels.setVisibility(View.VISIBLE);
             }
             dynamicIsland.setVisibility(hidden || movieMode ? View.GONE : View.VISIBLE);
         }
@@ -1713,7 +1717,7 @@ public class HomeActivity extends Activity {
         }
         if (dynamicIsland == null || dynamicIslandControls == null) return;
         if (!expanded) hideIslandReply();
-        animateIslandHeight(expanded);
+        animateIslandLayout();
         if (expanded) {
             ViewGroup row = (ViewGroup) dynamicIslandControls;
             for (int i = 0; i < row.getChildCount(); i++) {
@@ -1781,7 +1785,7 @@ public class HomeActivity extends Activity {
     private void applyExpandedRows(boolean expanded) {
         // While a collapse animation runs, keep the old rows up until it lands;
         // render() calls during those 250ms must not yank them away early.
-        if (!expanded && islandHeightAnimator != null && islandHeightAnimator.isRunning()) return;
+        if (!expanded && islandLayoutAnimator != null && islandLayoutAnimator.isRunning()) return;
         DynamicIslandService.Snapshot state = DynamicIslandService.snapshot();
         String kind = resolveIslandKind(state);
         boolean music = "music".equals(kind);
@@ -1820,37 +1824,60 @@ public class HomeActivity extends Activity {
                 .setInterpolator(new DecelerateInterpolator(1.6f)).start();
     }
 
-    /** Smoothly grows/shrinks the island to the destination height (every expanded row). */
-    private void animateIslandHeight(boolean expand) {
-        if (dynamicIsland == null) return;
+    /**
+     * Single morph animator for the island. Merge/unmerge, expand/collapse and row
+     * changes all animate width, height, top margin and label alpha together to one
+     * composed target, so concurrent transitions can never fight over layout params.
+     */
+    private void animateIslandLayout() {
+        if (dynamicIsland == null || dynamicIslandLabels == null) return;
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) dynamicIsland.getLayoutParams();
         if (lp == null) return;
         final int generation = ++islandAnimGeneration;
-        if (islandHeightAnimator != null) islandHeightAnimator.cancel();
-        int start = dynamicIsland.getHeight();
+        if (islandLayoutAnimator != null) islandLayoutAnimator.cancel();
+
+        final boolean merged = islandMerged;
+        final boolean expanded = islandExpanded;
+        final int startWidth = dynamicIsland.getWidth();
+        final int startHeight = dynamicIsland.getHeight();
+        final int startTop = lp.topMargin;
+        final float startAlpha = dynamicIslandLabels.getAlpha();
+
         int visControls = dynamicIslandControls == null ? View.GONE : dynamicIslandControls.getVisibility();
         int visNav = dynamicIslandNavRow == null ? View.GONE : dynamicIslandNavRow.getVisibility();
         int visMusic = dynamicIslandMusicRow == null ? View.GONE : dynamicIslandMusicRow.getVisibility();
         int visSeek = dynamicIslandSeekRow == null ? View.GONE : dynamicIslandSeekRow.getVisibility();
         int visCustom = dynamicIslandCustomWrap == null ? View.GONE : dynamicIslandCustomWrap.getVisibility();
-        applyExpandedRows(expand);
-        if (expand) {
+        applyExpandedRows(expanded);
+        if (expanded) {
             fadeInRow(dynamicIslandNavRow, visNav);
             fadeInRow(dynamicIslandMusicRow, visMusic);
             fadeInRow(dynamicIslandSeekRow, visSeek);
             fadeInRow(dynamicIslandCustomWrap, visCustom);
         }
+
         int width = getResources().getDisplayMetrics().widthPixels;
-        dynamicIsland.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-        int end = dynamicIsland.getMeasuredHeight();
-        if (start <= 0 || end <= 0) return;
-        if (start == end) {
-            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-            dynamicIsland.setLayoutParams(lp);
-            return;
+        int endWidth;
+        int endHeight;
+        if (merged) {
+            // Measure the compact pill with the labels already gone.
+            dynamicIslandLabels.setVisibility(View.GONE);
+            dynamicIsland.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            endWidth = dynamicIsland.getMeasuredWidth();
+            endHeight = dp(44);
+            dynamicIslandLabels.setVisibility(View.VISIBLE);
+        } else {
+            dynamicIslandLabels.setVisibility(View.VISIBLE);
+            dynamicIsland.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            endWidth = dynamicIsland.getMeasuredWidth();
+            endHeight = dynamicIsland.getMeasuredHeight();
         }
-        if (!expand) {
+        final int endTop = merged ? Math.max(0, (cutoutTop() - dp(44)) / 2) : cutoutTop() + dp(6);
+        final float endAlpha = merged ? 0f : 1f;
+
+        if (!expanded) {
             // Keep the old rows on screen while the island shrinks; hide at the end.
             if (dynamicIslandControls != null) dynamicIslandControls.setVisibility(visControls);
             if (dynamicIslandNavRow != null) dynamicIslandNavRow.setVisibility(visNav);
@@ -1858,24 +1885,50 @@ public class HomeActivity extends Activity {
             if (dynamicIslandSeekRow != null) dynamicIslandSeekRow.setVisibility(visSeek);
             if (dynamicIslandCustomWrap != null) dynamicIslandCustomWrap.setVisibility(visCustom);
         }
-        islandHeightAnimator = ValueAnimator.ofInt(start, end);
-        islandHeightAnimator.setDuration(expand ? 280L : 220L);
-        islandHeightAnimator.setInterpolator(expand
-                ? new PathInterpolator(0.2f, 0f, 0f, 1f)
+
+        if (startWidth <= 0 || startHeight <= 0 || endWidth <= 0 || endHeight <= 0) {
+            finishIslandLayout(merged, expanded, endTop, endAlpha);
+            return;
+        }
+        dynamicIsland.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        islandLayoutAnimator = ValueAnimator.ofFloat(0f, 1f);
+        islandLayoutAnimator.setDuration(merged ? 320L : expanded ? 280L : 220L);
+        islandLayoutAnimator.setInterpolator(merged
+                ? new DecelerateInterpolator(1.4f)
+                : expanded ? new PathInterpolator(0.2f, 0f, 0f, 1f)
                 : new DecelerateInterpolator(1.6f));
-        islandHeightAnimator.addUpdateListener(a -> {
-            lp.height = (Integer) a.getAnimatedValue();
+        islandLayoutAnimator.addUpdateListener(a -> {
+            float f = (Float) a.getAnimatedValue();
+            lp.width = startWidth + Math.round((endWidth - startWidth) * f);
+            lp.height = startHeight + Math.round((endHeight - startHeight) * f);
+            lp.topMargin = startTop + Math.round((endTop - startTop) * f);
             dynamicIsland.setLayoutParams(lp);
+            dynamicIslandLabels.setAlpha(startAlpha + (endAlpha - startAlpha) * f);
         });
-        islandHeightAnimator.addListener(new AnimatorListenerAdapter() {
+        islandLayoutAnimator.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
                 if (generation != islandAnimGeneration) return;
-                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-                if (!expand) applyExpandedRows(false);
-                dynamicIsland.setLayoutParams(lp);
+                dynamicIsland.setLayerType(View.LAYER_TYPE_NONE, null);
+                finishIslandLayout(merged, expanded, endTop, endAlpha);
             }
         });
-        islandHeightAnimator.start();
+        islandLayoutAnimator.start();
+    }
+
+    /** Lands the island on wrap-content at its destination state. */
+    private void finishIslandLayout(boolean merged, boolean expanded, int endTop, float endAlpha) {
+        if (dynamicIsland == null) return;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) dynamicIsland.getLayoutParams();
+        if (lp == null) return;
+        lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+        lp.height = merged ? dp(44) : ViewGroup.LayoutParams.WRAP_CONTENT;
+        lp.topMargin = endTop;
+        dynamicIsland.setLayoutParams(lp);
+        if (dynamicIslandLabels != null) {
+            dynamicIslandLabels.setAlpha(endAlpha);
+            dynamicIslandLabels.setVisibility(merged ? View.GONE : View.VISIBLE);
+        }
+        if (!expanded) applyExpandedRows(false);
     }
 
     /** Swipe on the island: next/previous notification when there are several, else next update. */
@@ -1917,66 +1970,7 @@ public class HomeActivity extends Activity {
         islandMerged = merged;
         main.removeCallbacks(mergeIsland);
         mergePending = false;
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) dynamicIsland.getLayoutParams();
-        if (lp == null) return;
-        int mergedHeight = dp(44);
-        int mergedTop = Math.max(0, (cutoutTop() - mergedHeight) / 2);
-        int normalTop = cutoutTop() + dp(6);
-        dynamicIslandLabels.animate().cancel();
-        if (!merged) {
-            dynamicIslandLabels.setVisibility(View.VISIBLE);
-            dynamicIslandLabels.setAlpha(0f);
-        }
-        int startWidth = dynamicIsland.getWidth();
-        int startHeight = dynamicIsland.getHeight();
-        int startTop = lp.topMargin;
-        // Measure the destination with the labels in their end state so the pill
-        // morphs its width as well as its height instead of snapping.
-        int endWidth;
-        int endHeight;
-        if (merged) {
-            dynamicIslandLabels.setVisibility(View.GONE);
-            dynamicIsland.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-            endWidth = dynamicIsland.getMeasuredWidth();
-            endHeight = mergedHeight;
-            dynamicIslandLabels.setVisibility(View.VISIBLE);
-        } else {
-            dynamicIsland.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-            endWidth = dynamicIsland.getMeasuredWidth();
-            endHeight = Math.max(startHeight, dynamicIsland.getMeasuredHeight());
-        }
-        int endTop = merged ? mergedTop : normalTop;
-        final int generation = ++islandMergeGeneration;
-        if (islandMergeAnimator != null) islandMergeAnimator.cancel();
-        islandMergeAnimator = ValueAnimator.ofInt(0, 1000);
-        islandMergeAnimator.setDuration(320L);
-        islandMergeAnimator.setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f));
-        islandMergeAnimator.addUpdateListener(a -> {
-            float f = (Integer) a.getAnimatedValue() / 1000f;
-            lp.width = startWidth + Math.round((endWidth - startWidth) * f);
-            lp.height = startHeight + Math.round((endHeight - startHeight) * f);
-            lp.topMargin = startTop + Math.round((endTop - startTop) * f);
-            dynamicIsland.setLayoutParams(lp);
-            dynamicIslandLabels.setAlpha(merged ? 1f - f : f);
-        });
-        islandMergeAnimator.addListener(new AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(Animator animation) {
-                if (generation != islandMergeGeneration) return;
-                lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
-                if (merged) {
-                    dynamicIslandLabels.setVisibility(View.GONE);
-                    lp.height = mergedHeight;
-                } else {
-                    dynamicIslandLabels.setAlpha(1f);
-                    lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-                }
-                lp.topMargin = endTop;
-                dynamicIsland.setLayoutParams(lp);
-            }
-        });
-        islandMergeAnimator.start();
+        animateIslandLayout();
         if (!merged) scheduleIslandMerge();
     }
 
@@ -2122,7 +2116,7 @@ public class HomeActivity extends Activity {
             boolean musicSeek = music && state.seekFraction >= 0;
             if (islandExpanded && dynamicIsland != null && dynamicIsland.getHeight() > 0
                     && expandedRowsWouldChange()) {
-                animateIslandHeight(true);
+                animateIslandLayout();
             } else {
                 applyExpandedRows(islandExpanded);
             }

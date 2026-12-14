@@ -305,8 +305,7 @@ until one of those calls runs.
 | Settings page | `buildSettingsOverlay()` / `closeSettings()` | overlay alpha 0→1 200ms in / 160ms out; rows alpha-only stagger 24ms (cap 14), 240ms |
 | Dialogs | `showAnimatedDialog()` | `Motion.pop(content, 0.88, 280ms)` |
 | Boot splash | `showBootAnimation()` | logo pop 520ms, wordmark/sub enters, progress scaleX 950ms delay 300, exit at 1550ms (tap skips) |
-| Home island height (expand/collapse) | `animateIslandHeight()` in **both** `HomeActivity` and `IslandOverlayService` | pin window/child to max(start,end) once, then animate child height only. Expand 280ms `PathInterpolator(0.2,0,0,1)`, collapse 220ms Decelerate 1.6. New rows `fadeInRow` 240ms. Guarded by `islandAnimGeneration`. **Keep home + overlay copies in sync.** |
-| Island bezel merge | `setIslandMerged()` (both classes) | 320ms Decelerate 1.4, interpolates **width + height + Y/topMargin** in one animator (destination size measured with labels in their end state); labels alpha follows the same progress (no separate fade); `islandMergeGeneration` guard; auto after ~4.5–5s idle |
+| Island morph (expand/collapse + merge/unmerge) | `animateIslandLayout()` in **both** `HomeActivity` and `IslandOverlayService` | One animator for everything: interpolates **width + height + Y/topMargin + label alpha** to the composed target (destination measured with labels in their end state). Expand 280ms `PathInterpolator(0.2,0,0,1)`, collapse 220ms Decelerate 1.6, merge 320ms Decelerate 1.4. Overlay pins the window once (max size, `FLAG_NOT_TOUCHABLE`, child translated for Y) and only resizes the island view inside; home animates its layout params and holds a hardware layer while running. New rows `fadeInRow` 240ms. Guarded by `islandAnimGeneration`. **Keep home + overlay copies in sync.** |
 | Island EQ bars | `syncEqualizer()` (both) | infinite reverse 440ms ValueAnimator, sine waves per bar; stopped when paused or battery-saver |
 | Island control pops | `setIslandExpanded(true)` | `Motion.pop` each visible control 0.55 scale, 45ms stagger |
 | Nav bar auto-hide | `NavService.hideBar` / `resetAutoHideTimer()` | exit 0.98 scale 240ms → INVISIBLE, reveal strip installed at +260ms; show = `Motion.enter` 180ms. Delay from `autohide_ms` pref clamped 5–10s (0 = off) |
@@ -317,7 +316,7 @@ until one of those calls runs.
 | Workspace windows | `NovaWorkspace` | many `Motion.*` calls (26) — grep before touching |
 | Glow wallpaper | `GlowWallpaperView.setActive()` | infinite 11s reverse, LinearInterpolator |
 
-**Generation-counter pattern** (island height/merge): every new animation increments a
+**Generation-counter pattern** (island morph): every new animation increments a
 generation int; end actions check `if (generation != islandAnimGeneration) return;`. Copy this
 pattern for any interruptible height/position animation — stale end actions hiding rows are a
 recurring bug class here.
