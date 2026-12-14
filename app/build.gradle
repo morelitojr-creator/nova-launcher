@@ -31,6 +31,9 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
+        // NewPipeExtractor targets Java 11 APIs (URLDecoder.decode(Charset)
+        // etc.) that Android 11 lacks; desugaring rewrites them at build time.
+        coreLibraryDesugaringEnabled true
     }
 
     buildFeatures {
@@ -51,4 +54,5 @@ dependencies {
     // Music stream extraction fallback (GPL-3.0): proven decipher + PO-token
     // plumbing; our WebView minter backs its PoTokenProvider.
     implementation 'com.github.TeamNewPipe:NewPipeExtractor:v0.26.1'
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'
 }

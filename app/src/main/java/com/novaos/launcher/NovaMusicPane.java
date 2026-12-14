@@ -699,30 +699,59 @@ final class NovaMusicPane extends NovaToolPane {
      *  MediaPlayer.setDataSource misroutes https on this ROM). */
     private static final class HttpMediaSource extends android.media.MediaDataSource {
         private final String url;
+        private final String userAgent;
         private HttpURLConnection conn;
         private InputStream in;
         private long pos = -1;
         private long totalSize = -1;
 
         HttpMediaSource(String url) {
-            this.url = url;
+            this(url, "com.google.android.apps.youtube.vr.oculus/1.65.10 "
+                    + "(Linux; U; Android 12L; "
+                    + "eureka-user Build/SQ3A.220605.009.A1) gzip");
         }
 
-        private HttpURLConnection open(long offset) throws java.io.IOException {
-            HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        HttpMediaSource(String url, String userAgent) {
+            this.url = url;
+            this.userAgent = userAgent;
+        }
+
+        private HttpURLConnection openOnce(String target, long offset)
+                throws java.io.IOException {
+            HttpURLConnection c = (HttpURLConnection) new URL(target).openConnection();
             c.setConnectTimeout(15000);
             c.setReadTimeout(20000);
-            c.setRequestProperty("User-Agent",
-                    "com.google.android.apps.youtube.vr.oculus/1.65.10 "
-                            + "(Linux; U; Android 12L; "
-                            + "eureka-user Build/SQ3A.220605.009.A1) gzip");
+            c.setRequestProperty("User-Agent", userAgent);
             c.setRequestProperty("Referer", "https://music.youtube.com/");
             if (offset > 0) {
                 c.setRequestProperty("Range", "bytes=" + offset + "-");
             }
             c.connect();
+            return c;
+        }
+
+        private static String stripPot(String u) {
+            int at = u.indexOf("pot=");
+            if (at < 0) return u;
+            int amp = u.indexOf('&', at);
+            // drop the whole pot=... param (at-1 is the preceding '?' or '&')
+            if (amp >= 0) return u.substring(0, at - 1) + u.substring(amp);
+            return u.substring(0, at - 1);
+        }
+
+        private HttpURLConnection open(long offset) throws java.io.IOException {
+            HttpURLConnection c = openOnce(url, offset);
             android.util.Log.d("NovaMusic", "http code=" + c.getResponseCode()
-                    + " offset=" + offset + " len=" + c.getContentLengthLong());
+                    + " offset=" + offset + " len=" + c.getContentLengthLong()
+                    + " pot=" + url.contains("pot="));
+            if (c.getResponseCode() == 403 && url.contains("pot=")) {
+                // A pot minted for a different platform than this URL's client
+                // (e.g. WEB streaming token on an ANDROID_VR url) 403s; retry bare.
+                try { c.disconnect(); } catch (Exception ignored) { }
+                c = openOnce(stripPot(url), offset);
+                android.util.Log.d("NovaMusic", "http retry-nopot code="
+                        + c.getResponseCode() + " len=" + c.getContentLengthLong());
+            }
             String range = c.getHeaderField("Content-Range");
             if (range != null) {
                 int slash = range.lastIndexOf('/');
@@ -759,7 +788,8 @@ final class NovaMusicPane extends NovaToolPane {
                 if (total > 0) pos += total;
                 return total;
             } catch (Exception e) {
-                android.util.Log.d("NovaMusic", "readAt failed pos=" + position + " e=" + e);
+                android.util.Log.d("NovaMusic", "readAt failed pos=" + position
+                        + " e=" + e.getClass().getSimpleName());
                 return -1;
             }
         }
@@ -847,7 +877,10 @@ final class NovaMusicPane extends NovaToolPane {
                 stopPlayer();
                 startPlayer(() -> {
                     try {
-                        player.setDataSource(new HttpMediaSource(url));
+                        player.setDataSource(new HttpMediaSource(url,
+                                "Mozilla/5.0 (Linux; Android 11; K) "
+                                        + "AppleWebKit/537.36 (KHTML, like Gecko) "
+                                        + "Chrome/120.0 Mobile Safari/537.36"));
                         player.prepareAsync();
                     } catch (Exception e) {
                         fallbackAfterPrepareError(track);
@@ -1215,8 +1248,9 @@ final class NovaMusicPane extends NovaToolPane {
             android.util.Log.d("NovaMusic", "newpipe streams=" + audios.size()
                     + " pick=" + (pick == null ? "none" : pick.getFormat()));
             return pick == null ? null : pick.getUrl();
-        } catch (Exception e) {
-            android.util.Log.d("NovaMusic", "newpipe failed: " + e);
+        } catch (Throwable t) {
+            android.util.Log.d("NovaMusic", "newpipe failed: "
+                    + t.getClass().getSimpleName() + ": " + t.getMessage());
             return null;
         }
     }
