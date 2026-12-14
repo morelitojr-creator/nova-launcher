@@ -1,6 +1,12 @@
 package com.novaos.launcher;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ContentValues;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.DocumentsContract;
+import android.widget.EditText;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
@@ -21,6 +27,10 @@ import android.widget.TextView;
 import org.json.JSONArray;
 
 import java.io.File;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -36,10 +46,35 @@ final class NovaFilesPane extends NovaToolPane {
     private static final String KEY_PICKS = "picked";
     private static final int MAX_PICKS = 20;
 
+    static final int REQUEST_TREE = 7202;
+    private static final String KEY_TREE = "tree_uri";
+    private static final ExecutorService IO = Executors.newSingleThreadExecutor();
+
     private final FrameLayout content;
     private final TextView path;
     private final TextView pick;
     private final List<Uri> picked = new ArrayList<>();
+    private final Handler main = new Handler(Looper.getMainLooper());
+
+    private Uri treeUri;
+    private String treeRootLabel;
+    private boolean showingTree;
+    private final List<String> treeIds = new ArrayList<>();
+    private final List<String> treeNames = new ArrayList<>();
+    private int treeGen;
+    private boolean pickingDest;
+    private TreeEntry pendingEntry;
+    private boolean pendingMove;
+
+    private static final class TreeEntry {
+        String docId;
+        String name;
+        String mime;
+        String parentId;
+        long size;
+        boolean dir;
+        Uri uri;
+    }
 
     private File base;
     private File current;
@@ -48,6 +83,7 @@ final class NovaFilesPane extends NovaToolPane {
     NovaFilesPane(Context context) {
         super(context);
         loadPicks();
+        loadTree();
 
         LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -80,7 +116,11 @@ final class NovaFilesPane extends NovaToolPane {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         back.setOnClickListener(v -> goBack());
-        pick.setOnClickListener(v -> pickFile());
+        pick.setOnClickListener(v -> {
+            if (pickingDest) finishDestPick();
+            else if (showingTree) createFolder();
+            else pickFile();
+        });
         showRoot();
     }
 
@@ -88,6 +128,10 @@ final class NovaFilesPane extends NovaToolPane {
         base = null;
         current = null;
         showingPicks = false;
+        showingTree = false;
+        pickingDest = false;
+        pendingEntry = null;
+        pick.setText("Pick");
         loadPicks();
         path.setText("NOVA storage");
         content.removeAllViews();
@@ -114,6 +158,15 @@ final class NovaFilesPane extends NovaToolPane {
                     if (external != null) openDirectory(external, "App external");
                     else toast("App external storage is unavailable");
                 });
+
+        page.addView(section("Device storage"));
+        if (treeUri == null) {
+            addRootRow(page, R.drawable.ic_app_files, "Grant device storage",
+                    "Browse the whole sdcard with Android\u2019s picker", v -> grantTree());
+        } else {
+            addRootRow(page, R.drawable.ic_app_files, "Device storage",
+                    treeRootName(), v -> openTreeRoot());
+        }
 
         page.addView(section("Shared storage"));
         addRootRow(page, R.drawable.ic_open, "Picked files",
@@ -275,6 +328,9 @@ final class NovaFilesPane extends NovaToolPane {
         base = null;
         current = null;
         showingPicks = true;
+        showingTree = false;
+        pickingDest = false;
+        pick.setText("Pick");
         loadPicks();
         path.setText("Picked files");
         content.removeAllViews();
@@ -477,6 +533,22 @@ final class NovaFilesPane extends NovaToolPane {
     }
 
     private void goBack() {
+        if (showingTree) {
+            if (pickingDest) {
+                pickingDest = false;
+                pendingEntry = null;
+                renderTree();
+                return;
+            }
+            if (treeIds.size() > 1) {
+                treeIds.remove(treeIds.size() - 1);
+                treeNames.remove(treeNames.size() - 1);
+                renderTree();
+            } else {
+                showRoot();
+            }
+            return;
+        }
         if (showingPicks) {
             showRoot();
             return;
@@ -526,4 +598,439 @@ final class NovaFilesPane extends NovaToolPane {
         }
         return String.format(Locale.US, "%.1f TB", value / 1024d);
     }
+    // ---- whole-device storage via a one-time SAF tree grant ----
+
+    private void loadTree() {
+        try {
+            String saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .getString(KEY_TREE, null);
+            treeUri = saved == null || saved.isEmpty() ? null : Uri.parse(saved);
+        } catch (RuntimeException ignored) {
+            treeUri = null;
+        }
+        treeRootLabel = null;
+    }
+
+    static void rememberTree(Context context, Uri uri) {
+        if (context == null || uri == null) return;
+        try {
+            context.getContentResolver().takePersistableUriPermission(uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        } catch (RuntimeException ignored) { }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putString(KEY_TREE, uri.toString()).apply();
+    }
+
+    void onTreePicked(Uri uri) {
+        rememberTree(context, uri);
+        treeUri = uri;
+        treeRootLabel = null;
+        openTreeRoot();
+    }
+
+    private void grantTree() {
+        if (!(context instanceof Activity)) {
+            toast("Open Files from the NOVA window to grant storage");
+            return;
+        }
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try {
+            ((Activity) context).startActivityForResult(pick, REQUEST_TREE);
+        } catch (ActivityNotFoundException ex) {
+            toast("No folder picker is available");
+        }
+    }
+
+    private String treeRootName() {
+        if (treeRootLabel != null) return treeRootLabel;
+        String name = "Device storage";
+        if (treeUri != null) {
+            try {
+                Uri doc = DocumentsContract.buildDocumentUriUsingTree(
+                        treeUri, DocumentsContract.getTreeDocumentId(treeUri));
+                try (Cursor c = context.getContentResolver().query(doc,
+                        new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME},
+                        null, null, null)) {
+                    if (c != null && c.moveToFirst()) {
+                        int col = c.getColumnIndex(
+                                DocumentsContract.Document.COLUMN_DISPLAY_NAME);
+                        if (col >= 0 && c.getString(col) != null) name = c.getString(col);
+                    }
+                }
+            } catch (RuntimeException ignored) { }
+        }
+        treeRootLabel = name;
+        return name;
+    }
+
+    private Uri treeDocUri(String docId) {
+        return DocumentsContract.buildDocumentUriUsingTree(treeUri, docId);
+    }
+
+    private String currentTreeId() {
+        return treeIds.get(treeIds.size() - 1);
+    }
+
+    private void openTreeRoot() {
+        if (treeUri == null) {
+            grantTree();
+            return;
+        }
+        showingTree = true;
+        showingPicks = false;
+        pickingDest = false;
+        pendingEntry = null;
+        treeIds.clear();
+        treeNames.clear();
+        treeIds.add(DocumentsContract.getTreeDocumentId(treeUri));
+        treeNames.add(treeRootName());
+        renderTree();
+    }
+
+    private void renderTree() {
+        if (treeUri == null || treeIds.isEmpty()) {
+            showRoot();
+            return;
+        }
+        showingTree = true;
+        showingPicks = false;
+        pick.setText(pickingDest ? (pendingMove ? "Move here" : "Copy here") : "New folder");
+        StringBuilder label = new StringBuilder();
+        if (pickingDest) label.append(pendingMove ? "Move to: " : "Copy to: ");
+        for (int i = 0; i < treeNames.size(); i++) {
+            if (i > 0) label.append(" / ");
+            label.append(treeNames.get(i));
+        }
+        path.setText(label.toString());
+        content.removeAllViews();
+        TextView loading = text("Loading\u2026", 12f, NovaTheme.DIM);
+        loading.setGravity(Gravity.CENTER);
+        content.addView(loading, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        final int gen = ++treeGen;
+        final String docId = currentTreeId();
+        IO.execute(() -> {
+            List<TreeEntry> entries = null;
+            try {
+                entries = queryChildren(docId);
+            } catch (RuntimeException ignored) { }
+            final List<TreeEntry> result = entries;
+            main.post(() -> {
+                if (gen == treeGen && showingTree) buildTreeRows(result);
+            });
+        });
+    }
+
+    private List<TreeEntry> queryChildren(String docId) {
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId);
+        List<TreeEntry> out = new ArrayList<>();
+        try (Cursor c = context.getContentResolver().query(children, new String[]{
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_SIZE}, null, null, null)) {
+            if (c == null) return out;
+            int iId = c.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID);
+            int iName = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME);
+            int iMime = c.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE);
+            int iSize = c.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE);
+            while (c.moveToNext()) {
+                TreeEntry e = new TreeEntry();
+                e.docId = iId >= 0 ? c.getString(iId) : null;
+                if (e.docId == null) continue;
+                e.name = iName >= 0 ? c.getString(iName) : null;
+                if (e.name == null || e.name.isEmpty()) e.name = e.docId;
+                e.mime = iMime >= 0 ? c.getString(iMime) : null;
+                e.size = iSize >= 0 && !c.isNull(iSize) ? c.getLong(iSize) : -1;
+                e.dir = DocumentsContract.Document.MIME_TYPE_DIR.equals(e.mime);
+                e.parentId = docId;
+                e.uri = treeDocUri(e.docId);
+                out.add(e);
+            }
+        }
+        Collections.sort(out, (a, b) -> {
+            if (a.dir != b.dir) return a.dir ? -1 : 1;
+            return a.name.compareToIgnoreCase(b.name);
+        });
+        return out;
+    }
+
+    private void buildTreeRows(List<TreeEntry> entries) {
+        content.removeAllViews();
+        ScrollView scroll = new ScrollView(context);
+        scroll.setVerticalScrollBarEnabled(false);
+        LinearLayout page = new LinearLayout(context);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(0, dp(4), 0, dp(16));
+        scroll.addView(page, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        content.addView(scroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        if (entries == null) {
+            page.addView(hintCard("Could not read this folder. "
+                    + "The grant may have been revoked in Android Settings."));
+            return;
+        }
+        if (entries.isEmpty()) {
+            page.addView(hintCard("This folder is empty"));
+            return;
+        }
+        for (int i = 0; i < entries.size(); i++) {
+            TreeEntry entry = entries.get(i);
+            LinearLayout row = row();
+            row.setPadding(dp(10), dp(7), dp(10), dp(7));
+            row.setBackground(cell(12));
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.addView(icon(entry.dir ? R.drawable.ic_app_files : R.drawable.ic_open,
+                    30, entry.name));
+            LinearLayout labels = new LinearLayout(context);
+            labels.setOrientation(LinearLayout.VERTICAL);
+            labels.setPadding(dp(12), 0, 0, 0);
+            TextView name = text(entry.name, 13.5f, NovaTheme.TEXT);
+            name.setTypeface(NovaType.strong());
+            name.setSingleLine(true);
+            name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+            labels.addView(name);
+            TextView detail = text(entry.dir ? "Folder"
+                    : entry.size >= 0 ? formatSize(entry.size) : "File",
+                    11f, NovaTheme.DIM);
+            detail.setPadding(0, dp(2), 0, 0);
+            labels.addView(detail);
+            row.addView(labels, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            row.addView(text(entry.dir ? "\u203a" : "Open", 12f,
+                    entry.dir ? NovaTheme.DIM : NovaTheme.ACCENT));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(6);
+            page.addView(row, lp);
+            Motion.applyPressSoft(row);
+            row.setOnClickListener(v -> {
+                if (entry.dir) {
+                    treeIds.add(entry.docId);
+                    treeNames.add(entry.name);
+                    renderTree();
+                } else if (!pickingDest) {
+                    openUri(entry.uri);
+                }
+            });
+            row.setOnLongClickListener(v -> {
+                if (!pickingDest) showTreeActions(entry);
+                return true;
+            });
+            Motion.revealRow(row, Math.min(160L, i * 20L));
+        }
+    }
+
+    private LinearLayout hintCard(String message) {
+        LinearLayout card = card(14);
+        card.setGravity(Gravity.CENTER);
+        TextView view = text(message, 12.5f, NovaTheme.DIM);
+        view.setGravity(Gravity.CENTER);
+        card.addView(view);
+        return card;
+    }
+
+    private void showTreeActions(TreeEntry entry) {
+        List<String> labels = new ArrayList<>();
+        labels.add(entry.dir ? "Open folder" : "Open");
+        labels.add("Rename");
+        labels.add("Copy to\u2026");
+        labels.add("Move to\u2026");
+        labels.add("Delete");
+        new AlertDialog.Builder(context)
+                .setTitle(entry.name)
+                .setItems(labels.toArray(new CharSequence[0]), (dialog, which) -> {
+                    String action = labels.get(which);
+                    if (action.startsWith("Open")) {
+                        if (entry.dir) {
+                            treeIds.add(entry.docId);
+                            treeNames.add(entry.name);
+                            renderTree();
+                        } else {
+                            openUri(entry.uri);
+                        }
+                    } else if (action.equals("Rename")) {
+                        renameEntry(entry);
+                    } else if (action.equals("Copy to\u2026")) {
+                        startDestPick(entry, false);
+                    } else if (action.equals("Move to\u2026")) {
+                        startDestPick(entry, true);
+                    } else if (action.equals("Delete")) {
+                        confirmDelete(entry);
+                    }
+                })
+                .show();
+    }
+
+    private void startDestPick(TreeEntry entry, boolean move) {
+        pendingEntry = entry;
+        pendingMove = move;
+        pickingDest = true;
+        renderTree();
+    }
+
+    private void finishDestPick() {
+        TreeEntry src = pendingEntry;
+        boolean move = pendingMove;
+        pickingDest = false;
+        pendingEntry = null;
+        if (src == null || treeUri == null) {
+            renderTree();
+            return;
+        }
+        final String destId = currentTreeId();
+        if (destId.equals(src.parentId)) {
+            toast("Already in this folder");
+            renderTree();
+            return;
+        }
+        IO.execute(() -> {
+            boolean ok = copyEntryRecursive(src, destId, move);
+            main.post(() -> {
+                toast(ok ? (move ? "Moved " : "Copied ") + src.name
+                        : "Could not " + (move ? "move " : "copy ") + src.name);
+                renderTree();
+            });
+        });
+    }
+
+    private boolean copyEntryRecursive(TreeEntry src, String destParentId, boolean move) {
+        try {
+            Uri created = DocumentsContract.createDocument(
+                    context.getContentResolver(), treeDocUri(destParentId),
+                    src.mime == null ? "application/octet-stream" : src.mime, src.name);
+            if (created == null) return false;
+            if (src.dir) {
+                String createdId = DocumentsContract.getDocumentId(created);
+                for (TreeEntry child : queryChildren(src.docId)) {
+                    if (!copyEntryRecursive(child, createdId, move)) return false;
+                }
+            } else {
+                try (InputStream in = context.getContentResolver().openInputStream(src.uri);
+                     OutputStream out = context.getContentResolver().openOutputStream(created)) {
+                    if (in == null || out == null) return false;
+                    byte[] buffer = new byte[8192];
+                    int read;
+                    while ((read = in.read(buffer)) >= 0) out.write(buffer, 0, read);
+                }
+            }
+            if (move) deleteRecursiveQuiet(src);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void deleteRecursiveQuiet(TreeEntry entry) {
+        try {
+            if (entry.dir) {
+                for (TreeEntry child : queryChildren(entry.docId)) {
+                    deleteRecursiveQuiet(child);
+                }
+            }
+            DocumentsContract.deleteDocument(context.getContentResolver(), entry.uri);
+        } catch (Exception ignored) { }
+    }
+
+    private void confirmDelete(TreeEntry entry) {
+        new AlertDialog.Builder(context)
+                .setTitle("Delete " + entry.name + "?")
+                .setMessage(entry.dir
+                        ? "This deletes the folder and everything inside it. This cannot be undone."
+                        : "This cannot be undone.")
+                .setPositiveButton("Delete", (dialog, which) -> {
+                    IO.execute(() -> {
+                        deleteRecursiveQuiet(entry);
+                        main.post(() -> {
+                            toast("Deleted " + entry.name);
+                            renderTree();
+                        });
+                    });
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void renameEntry(TreeEntry entry) {
+        EditText input = new EditText(context);
+        input.setSingleLine(true);
+        input.setText(entry.name);
+        input.setSelection(input.getText().length());
+        LinearLayout wrap = new LinearLayout(context);
+        wrap.setPadding(dp(16), dp(8), dp(16), dp(4));
+        wrap.addView(input, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(context)
+                .setTitle("Rename")
+                .setView(wrap)
+                .setPositiveButton("Rename", (dialog, which) -> {
+                    String name = input.getText().toString().trim();
+                    if (name.isEmpty() || name.equals(entry.name)) return;
+                    IO.execute(() -> {
+                        boolean ok = false;
+                        try {
+                            DocumentsContract.renameDocument(
+                                    context.getContentResolver(), entry.uri, name);
+                            ok = true;
+                        } catch (Exception ignored) {
+                            try {
+                                ContentValues values = new ContentValues();
+                                values.put(DocumentsContract.Document.COLUMN_DISPLAY_NAME, name);
+                                ok = context.getContentResolver().update(
+                                        entry.uri, values, null, null) > 0;
+                            } catch (RuntimeException ignored2) { }
+                        }
+                        final boolean renamed = ok;
+                        main.post(() -> {
+                            toast(renamed ? "Renamed to " + name
+                                    : "Could not rename " + entry.name);
+                            renderTree();
+                        });
+                    });
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void createFolder() {
+        if (!showingTree || treeUri == null) return;
+        EditText input = new EditText(context);
+        input.setSingleLine(true);
+        input.setHint("Folder name");
+        LinearLayout wrap = new LinearLayout(context);
+        wrap.setPadding(dp(16), dp(8), dp(16), dp(4));
+        wrap.addView(input, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(context)
+                .setTitle("New folder")
+                .setView(wrap)
+                .setPositiveButton("Create", (dialog, which) -> {
+                    String name = input.getText().toString().trim();
+                    if (name.isEmpty()) return;
+                    final String parentId = currentTreeId();
+                    IO.execute(() -> {
+                        Uri created = null;
+                        try {
+                            created = DocumentsContract.createDocument(
+                                    context.getContentResolver(), treeDocUri(parentId),
+                                    DocumentsContract.Document.MIME_TYPE_DIR, name);
+                        } catch (Exception ignored) { }
+                        final boolean ok = created != null;
+                        main.post(() -> {
+                            toast(ok ? "Created " + name : "Could not create folder");
+                            renderTree();
+                        });
+                    });
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
 }

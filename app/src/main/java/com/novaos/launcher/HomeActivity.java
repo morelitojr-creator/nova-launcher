@@ -1009,11 +1009,15 @@ public class HomeActivity extends Activity {
         applyFilter();
     }
 
-    /** Mini app tapped in the drawer: close the drawer, then float it over any app. */
-    private void launchNovaTool(String toolId) {
+    /** Mini app tapped in the drawer. Tap = fullscreen surface tool;
+     *  long-press = bare floating window over any app. */
+    private void launchNovaTool(String toolId, boolean fullscreen) {
         closeAppDrawer();
         main.postDelayed(() -> {
-            if (android.provider.Settings.canDrawOverlays(this)) {
+            if (fullscreen) {
+                novaWorkspace.showWorkspace();
+                novaWorkspace.openFullscreenTool(toolId);
+            } else if (android.provider.Settings.canDrawOverlays(this)) {
                 FloatToolsService.openTool(this, toolId);
             } else {
                 novaWorkspace.showWorkspace();
@@ -1067,7 +1071,11 @@ public class HomeActivity extends Activity {
             Motion.applyPress(row);
             String id = tool[0];
             row.setContentDescription(tool[1]);
-            row.setOnClickListener(v -> launchNovaTool(id));
+            row.setOnClickListener(v -> launchNovaTool(id, true));
+            row.setOnLongClickListener(v -> {
+                launchNovaTool(id, false);
+                return true;
+            });
             col.addView(row, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }

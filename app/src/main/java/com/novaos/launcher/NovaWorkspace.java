@@ -124,6 +124,28 @@ final class NovaWorkspace extends FrameLayout {
 
     void launchTool(String id) { openTool(id); }
 
+    /** Opens (or focuses) a tool window maximized to the desktop surface. */
+    void openFullscreenTool(String id) {
+        if (!validTool(id)) return;
+        openTool(id);
+        final Window r = windows.get(id);
+        if (r == null) return;
+        desktop.post(() -> {
+            if (windows.get(id) != r || r.maximized) return;
+            r.oldX = r.x;
+            r.oldY = r.y;
+            r.oldW = r.w;
+            r.oldH = r.h;
+            r.maximized = true;
+            r.x = 0;
+            r.y = 0;
+            r.w = Math.max(pxc(260, 180), desktop.getWidth());
+            r.h = Math.max(pxc(220, 140), desktop.getHeight());
+            clamp(r);
+            applyBounds(r);
+        });
+    }
+
     void restoreHomeBackground() {
         if (homeBackground != null) setBackground(homeBackground);
     }
@@ -1044,6 +1066,17 @@ final class NovaWorkspace extends FrameLayout {
     }
 
     boolean onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+        if (requestCode == NovaFilesPane.REQUEST_TREE) {
+            if (resultCode == android.app.Activity.RESULT_OK && data != null && data.getData() != null) {
+                Window files = windows.get("files");
+                if (files != null && files.content instanceof NovaFilesPane) {
+                    ((NovaFilesPane) files.content).onTreePicked(data.getData());
+                } else {
+                    NovaFilesPane.rememberTree(context, data.getData());
+                }
+            }
+            return true;
+        }
         if (requestCode != REQUEST_PICK_FILE || resultCode != android.app.Activity.RESULT_OK) {
             return false;
         }
