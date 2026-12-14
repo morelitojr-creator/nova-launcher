@@ -307,7 +307,9 @@ public final class IslandOverlayService extends Service {
         if (wm == null || islandTouch == null || islandTouch.getParent() == null
                 || island == null || islandTouchLp == null) return;
         boolean hiddenMode = isIslandHidden() && !homeVisible && !movieMode;
-        boolean shown = !hiddenMode && !homeVisible && !movieMode
+        // The home island hides itself while this overlay runs, so the touch
+        // window must stay active on the home screen too.
+        boolean shown = !hiddenMode && !movieMode
                 && island.getVisibility() == View.VISIBLE
                 && island.getWidth() > 0 && island.getHeight() > 0 && !morphing;
         int w = 1;
