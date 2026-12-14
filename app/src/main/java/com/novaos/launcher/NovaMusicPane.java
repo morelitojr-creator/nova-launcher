@@ -15,6 +15,7 @@ import android.provider.MediaStore;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
@@ -68,6 +69,32 @@ final class NovaMusicPane extends NovaToolPane {
     private boolean lastFetchOk;
     private String lastQuery = "";
     private boolean localMode;
+    private boolean spotifyMode;
+    private ScrollView lyricsScroll;
+    private TextView lyricsView;
+    private LinearLayout.LayoutParams listScrollLp;
+    private LinearLayout.LayoutParams lyricsLp;
+    private final java.util.List<Long> lyricTimes = new ArrayList<>();
+    private final java.util.List<String> lyricLines = new ArrayList<>();
+    private int lyricHighlighted = -1;
+    private final Runnable lyricsTick = new Runnable() {
+        @Override public void run() {
+            if (lyricsScroll == null || lyricsScroll.getVisibility() != View.VISIBLE
+                    || player == null) return;
+            try {
+                long pos = Math.max(0, player.getCurrentPosition());
+                int idx = -1;
+                for (int i = 0; i < lyricTimes.size(); i++) {
+                    if (lyricTimes.get(i) <= pos) idx = i;
+                }
+                if (idx != lyricHighlighted && idx >= 0) {
+                    lyricHighlighted = idx;
+                    renderLyricsHighlight();
+                }
+            } catch (RuntimeException ignored) { }
+            main.postDelayed(this, 500L);
+        }
+    };
 
     private MediaPlayer player;
     private String failedVideoId;
@@ -85,6 +112,7 @@ final class NovaMusicPane extends NovaToolPane {
         String title;
         String subtitle;
         String videoId;   // YouTube only
+        String spotifyId; // Spotify catalog only
         Uri localUri;     // on-device only
     }
 
@@ -134,22 +162,39 @@ final class NovaMusicPane extends NovaToolPane {
         page.addView(tabs, tabsLp);
         TextView ytTab = deskButton("YouTube", true);
         TextView localTab = deskButton("On device", false);
+        TextView spotTab = deskButton("Spotify", false);
         LinearLayout.LayoutParams ytLp = new LinearLayout.LayoutParams(0, -1, 1f);
         ytLp.rightMargin = dp(4);
         tabs.addView(ytTab, ytLp);
         LinearLayout.LayoutParams localLp = new LinearLayout.LayoutParams(0, -1, 1f);
         localLp.leftMargin = dp(4);
         tabs.addView(localTab, localLp);
+        TextView spotTabRef = spotTab;
+        LinearLayout.LayoutParams spotLp = new LinearLayout.LayoutParams(0, -1, 1f);
+        spotLp.leftMargin = dp(4);
+        tabs.addView(spotTab, spotLp);
         ytTab.setOnClickListener(v -> {
             localMode = false;
-            restyleTabs(ytTab, localTab);
+            spotifyMode = false;
+            restyleTabs(ytTab, ytTab, localTab, spotTabRef);
             String q = queryInput.getText().toString().trim();
             if (!q.isEmpty()) search();
         });
         localTab.setOnClickListener(v -> {
             localMode = true;
-            restyleTabs(localTab, ytTab);
+            spotifyMode = false;
+            restyleTabs(localTab, ytTab, localTab, spotTabRef);
             loadLocal();
+        });
+        spotTab.setOnClickListener(v -> {
+            localMode = false;
+            spotifyMode = true;
+            restyleTabs(spotTabRef, ytTab, localTab, spotTabRef);
+            if (spotifyCredentials() == null) {
+                showSpotifySetup();
+            } else {
+                status.setText("Search Spotify's catalogue above.");
+            }
         });
 
         status = text("YouTube Music search. Tap a song to play it here.", 11f, NovaTheme.DIM);
@@ -163,8 +208,22 @@ final class NovaMusicPane extends NovaToolPane {
         list.setPadding(0, dp(2), 0, dp(10));
         scroll.addView(list, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        page.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        listScrollLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        page.addView(scroll, listScrollLp);
+
+        lyricsScroll = new ScrollView(context);
+        lyricsScroll.setVerticalScrollBarEnabled(false);
+        lyricsView = text("", 13f, NovaTheme.TEXT);
+        lyricsView.setPadding(dp(10), dp(8), dp(10), dp(8));
+        lyricsView.setBackground(cell(12));
+        lyricsScroll.addView(lyricsView, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        lyricsScroll.setVisibility(GONE);
+        lyricsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.9f);
+        lyricsLp.topMargin = dp(8);
+        page.addView(lyricsScroll, lyricsLp);
 
         playerBar = new LinearLayout(context);
         playerBar.setOrientation(LinearLayout.HORIZONTAL);
@@ -279,17 +338,22 @@ final class NovaMusicPane extends NovaToolPane {
         } catch (RuntimeException ignored) { }
     }
 
-    private void restyleTabs(TextView active, TextView inactive) {
-        active.setBackground(accent(10));
-        active.setTextColor(NovaTheme.BG);
-        inactive.setBackground(cell(10));
-        inactive.setTextColor(NovaTheme.TEXT);
+    private void restyleTabs(TextView active, TextView... all) {
+        for (TextView tab : all) {
+            boolean on = tab == active;
+            tab.setBackground(on ? accent(10) : cell(10));
+            tab.setTextColor(on ? NovaTheme.BG : NovaTheme.TEXT);
+        }
     }
 
     private void search() {
         String query = queryInput.getText().toString().trim();
         if (query.isEmpty()) return;
         lastQuery = query;
+        if (spotifyMode) {
+            searchSpotify(query);
+            return;
+        }
         final int gen = ++searchGen;
         status.setText("Searching\u2026");
         list.removeAllViews();
@@ -504,6 +568,11 @@ final class NovaMusicPane extends NovaToolPane {
         queueIndex = index;
         embedTried = false;
         Track track = queue.get(index);
+        clearLyrics();
+        if (track.spotifyId != null && track.videoId == null && track.localUri == null) {
+            openSpotifyTrack(track);
+            return;
+        }
         currentTitle = track.title;
         nowPlaying.setText(track.title);
         playerBar.setVisibility(VISIBLE);
@@ -635,6 +704,7 @@ final class NovaMusicPane extends NovaToolPane {
             mp.start();
             playPause.setText("Pause");
             publishSession(true);
+            fetchLyricsForCurrent();
         });
         player.setOnErrorListener((mp, what, extra) -> {
             android.util.Log.d("NovaMusic", "play error what=" + what + " extra=" + extra
@@ -1524,10 +1594,346 @@ final class NovaMusicPane extends NovaToolPane {
         }
     }
 
+
+    // ---- Spotify catalogue (Meld step 1: metadata) ----
+
+    private String[] spotifyCredentials() {
+        android.content.SharedPreferences prefs =
+                context.getSharedPreferences("nova-mini-apps", Context.MODE_PRIVATE);
+        String id = prefs.getString("spotify_client_id", "");
+        String secret = prefs.getString("spotify_client_secret", "");
+        if (id == null || id.trim().isEmpty() || secret == null || secret.trim().isEmpty()) {
+            return null;
+        }
+        return new String[]{id.trim(), secret.trim()};
+    }
+
+    private String spotifyToken() {
+        android.content.SharedPreferences prefs =
+                context.getSharedPreferences("nova-mini-apps", Context.MODE_PRIVATE);
+        String token = prefs.getString("spotify_token", null);
+        long exp = prefs.getLong("spotify_token_exp", 0);
+        if (token != null && !token.isEmpty() && exp > System.currentTimeMillis() + 60_000L) {
+            return token;
+        }
+        String[] creds = spotifyCredentials();
+        if (creds == null) return null;
+        try {
+            String basic = android.util.Base64.encodeToString(
+                    (creds[0] + ":" + creds[1]).getBytes(StandardCharsets.UTF_8),
+                    android.util.Base64.NO_WRAP);
+            java.util.Map<String, String> headers = new java.util.HashMap<>();
+            headers.put("Authorization", "Basic " + basic);
+            headers.put("Content-Type", "application/x-www-form-urlencoded");
+            String json = post("https://accounts.spotify.com/api/token",
+                    "grant_type=client_credentials", 15000, headers);
+            if (json == null) return null;
+            JSONObject root = new JSONObject(json);
+            String fresh = root.optString("access_token", "");
+            long expiresIn = root.optLong("expires_in", 3600);
+            if (fresh.isEmpty()) return null;
+            prefs.edit().putString("spotify_token", fresh)
+                    .putLong("spotify_token_exp",
+                            System.currentTimeMillis() + expiresIn * 1000L)
+                    .apply();
+            return fresh;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private EditText spotifyField(String hint, boolean password, String value) {
+        EditText field = new EditText(context);
+        field.setSingleLine(true);
+        field.setHint(hint);
+        field.setHintTextColor(NovaTheme.DIM);
+        field.setTextColor(NovaTheme.TEXT);
+        field.setTextSize(13f);
+        field.setPadding(dp(12), dp(10), dp(12), dp(10));
+        field.setBackground(cell(12));
+        if (password) {
+            field.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                    | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        }
+        if (value != null) field.setText(value);
+        return field;
+    }
+
+    private void showSpotifySetup() {
+        list.removeAllViews();
+        queue.clear();
+        queueIndex = -1;
+        status.setText("Connect Spotify with free app credentials "
+                + "(developer.spotify.com \u2192 your app).");
+        android.content.SharedPreferences prefs =
+                context.getSharedPreferences("nova-mini-apps", Context.MODE_PRIVATE);
+        EditText idField = spotifyField("Client ID", false,
+                prefs.getString("spotify_client_id", ""));
+        EditText secretField = spotifyField("Client secret", true,
+                prefs.getString("spotify_client_secret", ""));
+        LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        fLp.topMargin = dp(4);
+        list.addView(idField, fLp);
+        LinearLayout.LayoutParams fLp2 = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        fLp2.topMargin = dp(8);
+        list.addView(secretField, fLp2);
+        TextView connect = deskButton("Connect Spotify", true);
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
+        cLp.topMargin = dp(10);
+        list.addView(connect, cLp);
+        connect.setOnClickListener(v -> {
+            String id = idField.getText().toString().trim();
+            String secret = secretField.getText().toString().trim();
+            if (id.isEmpty() || secret.isEmpty()) {
+                toast("Enter both Client ID and Client secret");
+                return;
+            }
+            prefs.edit().putString("spotify_client_id", id)
+                    .putString("spotify_client_secret", secret)
+                    .remove("spotify_token").remove("spotify_token_exp").apply();
+            status.setText("Connecting\u2026");
+            IO.execute(() -> {
+                String token = spotifyToken();
+                main.post(() -> status.setText(token != null
+                        ? "Connected. Type a search above."
+                        : "Could not connect \u2014 check the credentials"));
+            });
+        });
+    }
+
+    private void searchSpotify(String query) {
+        final int gen = ++searchGen;
+        status.setText("Searching Spotify\u2026");
+        list.removeAllViews();
+        IO.execute(() -> {
+            String token = spotifyToken();
+            List<Track> found = new ArrayList<>();
+            if (token != null) {
+                try {
+                    String country = Locale.getDefault().getCountry();
+                    if (country == null || country.isEmpty()) country = "US";
+                    java.util.Map<String, String> headers = new java.util.HashMap<>();
+                    headers.put("Authorization", "Bearer " + token);
+                    String json = getH("https://api.spotify.com/v1/search?q="
+                            + enc(query) + "&type=track&limit=25&market=" + country, headers);
+                    if (json != null) {
+                        JSONObject root = new JSONObject(json);
+                        JSONArray items = root.optJSONObject("tracks") == null ? null
+                                : root.optJSONObject("tracks").optJSONArray("items");
+                        if (items != null) {
+                            for (int i = 0; i < items.length(); i++) {
+                                JSONObject item = items.optJSONObject(i);
+                                if (item == null) continue;
+                                Track t = new Track();
+                                t.spotifyId = item.optString("id", null);
+                                t.title = item.optString("name", "");
+                                StringBuilder artists = new StringBuilder();
+                                JSONArray artistArr = item.optJSONArray("artists");
+                                if (artistArr != null) {
+                                    for (int a = 0; a < artistArr.length(); a++) {
+                                        JSONObject ar = artistArr.optJSONObject(a);
+                                        if (ar == null) continue;
+                                        if (artists.length() > 0) artists.append(", ");
+                                        artists.append(ar.optString("name", ""));
+                                    }
+                                }
+                                String album = item.optJSONObject("album") == null ? ""
+                                        : item.optJSONObject("album").optString("name", "");
+                                t.subtitle = artists.toString()
+                                        + (album.isEmpty() ? "" : " \u00b7 " + album)
+                                        + " \u00b7 " + formatDuration(item.optLong("duration_ms", 0));
+                                if (t.title != null && !t.title.isEmpty()) found.add(t);
+                            }
+                        }
+                    }
+                } catch (Exception ignored) { }
+            }
+            final List<Track> out = found;
+            final boolean connected = token != null;
+            main.post(() -> {
+                if (gen != searchGen || !isAttachedToWindow()) return;
+                if (!connected) {
+                    status.setText("Spotify not connected");
+                    showSpotifySetup();
+                    return;
+                }
+                showTracks(out, false);
+                status.setText(out.size() + " songs \u00b7 Spotify");
+            });
+        });
+    }
+
+    private void openSpotifyTrack(Track track) {
+        String[] uris = {"spotify:track:" + track.spotifyId,
+                "https://open.spotify.com/track/" + track.spotifyId};
+        for (String uri : uris) {
+            try {
+                Intent direct = new Intent(Intent.ACTION_VIEW, Uri.parse(uri));
+                direct.setPackage("com.spotify.music");
+                direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(direct);
+                return;
+            } catch (RuntimeException ignored) { }
+        }
+        openSpotifySearch(track);
+    }
+
+    private static String enc(String value) {
+        try {
+            return java.net.URLEncoder.encode(value == null ? "" : value, "UTF-8");
+        } catch (Exception e) {
+            return value == null ? "" : value;
+        }
+    }
+
+    private String getH(String url, java.util.Map<String, String> headers) {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(20000);
+            conn.setRequestProperty("User-Agent", "NovaMusic/1.0 (NovaLauncher)");
+            if (headers != null) {
+                for (java.util.Map.Entry<String, String> h : headers.entrySet()) {
+                    conn.setRequestProperty(h.getKey(), h.getValue());
+                }
+            }
+            try (InputStream in = conn.getInputStream();
+                 BufferedReader reader = new BufferedReader(
+                         new InputStreamReader(in, StandardCharsets.UTF_8))) {
+                StringBuilder sb = new StringBuilder();
+                char[] buf = new char[4096];
+                int read;
+                while ((read = reader.read(buf)) >= 0) {
+                    sb.append(buf, 0, read);
+                    if (sb.length() > 2_000_000) break;
+                }
+                return sb.toString();
+            }
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    // ---- synced lyrics (LRCLib) ----
+
+    private void clearLyrics() {
+        lyricTimes.clear();
+        lyricLines.clear();
+        lyricHighlighted = -1;
+        main.removeCallbacks(lyricsTick);
+        if (lyricsView != null) lyricsView.setText("");
+        if (lyricsScroll != null) lyricsScroll.setVisibility(GONE);
+        if (listScrollLp != null) listScrollLp.weight = 1f;
+        if (lyricsLp != null) lyricsLp.weight = 0.9f;
+        if (lyricsScroll != null && lyricsScroll.getParent() != null) {
+            lyricsScroll.getParent().requestLayout();
+        }
+    }
+
+    private void fetchLyricsForCurrent() {
+        if (queueIndex < 0 || queueIndex >= queue.size()) return;
+        Track track = queue.get(queueIndex);
+        String artist = "";
+        if (track.subtitle != null) {
+            int cut = track.subtitle.indexOf(" \u00b7 ");
+            artist = cut > 0 ? track.subtitle.substring(0, cut) : track.subtitle;
+        }
+        final String title = track.title;
+        final String artistName = artist;
+        IO.execute(() -> {
+            String json = getH("https://lrclib.net/api/get?track_name=" + enc(title)
+                    + "&artist_name=" + enc(artistName), null);
+            if (json == null) return;
+            List<Long> times = new ArrayList<>();
+            List<String> lines = new ArrayList<>();
+            boolean synced = false;
+            try {
+                JSONObject root = new JSONObject(json);
+                String syncedText = root.optString("syncedLyrics", "");
+                String plainText = root.optString("plainLyrics", "");
+                if (syncedText != null && !syncedText.isEmpty()) {
+                    java.util.regex.Matcher m = Pattern.compile(
+                            "^\\[(\\d+):(\\d+(?:\\.\\d+)?)\\]\\s*(.*)$",
+                            java.util.regex.Pattern.MULTILINE).matcher(syncedText);
+                    while (m.find()) {
+                        long mins = Long.parseLong(m.group(1));
+                        double secs = Double.parseDouble(m.group(2));
+                        times.add(mins * 60000L + Math.round(secs * 1000L));
+                        lines.add(m.group(3));
+                    }
+                    synced = !lines.isEmpty();
+                }
+                if (!synced && plainText != null && !plainText.isEmpty()) {
+                    for (String line : plainText.split("\n")) {
+                        times.add(-1L);
+                        lines.add(line);
+                    }
+                }
+            } catch (Exception ignored) { }
+            if (lines.isEmpty()) return;
+            final List<Long> fTimes = times;
+            final List<String> fLines = lines;
+            final boolean fSynced = synced;
+            main.post(() -> {
+                if (!isAttachedToWindow()) return;
+                lyricTimes.clear();
+                lyricTimes.addAll(fTimes);
+                lyricLines.clear();
+                lyricLines.addAll(fLines);
+                lyricHighlighted = -1;
+                lyricsScroll.setVisibility(VISIBLE);
+                if (listScrollLp != null) listScrollLp.weight = 0.55f;
+                if (lyricsLp != null) lyricsLp.weight = 0.9f;
+                if (lyricsScroll.getParent() != null) {
+                    lyricsScroll.getParent().requestLayout();
+                }
+                renderLyricsHighlight();
+                main.removeCallbacks(lyricsTick);
+                if (fSynced) main.post(lyricsTick);
+            });
+        });
+    }
+
+    private void renderLyricsHighlight() {
+        if (lyricsView == null || lyricLines.isEmpty()) return;
+        if (lyricTimes.isEmpty() || lyricTimes.get(0) < 0) {
+            lyricsView.setText(android.text.TextUtils.join("\n", lyricLines));
+            return;
+        }
+        android.text.SpannableStringBuilder builder = new android.text.SpannableStringBuilder();
+        for (int i = 0; i < lyricLines.size(); i++) {
+            int start = builder.length();
+            builder.append(lyricLines.get(i)).append('\n');
+            if (i == lyricHighlighted) {
+                builder.setSpan(new android.text.style.BackgroundColorSpan(0x33FFB224),
+                        start, builder.length(),
+                        android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                builder.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                        start, builder.length(),
+                        android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+        }
+        lyricsView.setText(builder);
+        final int idx = lyricHighlighted;
+        if (idx >= 0 && lyricsView.getLayout() != null) {
+            lyricsScroll.post(() -> {
+                int top = lyricsView.getLayout().getLineTop(idx);
+                lyricsScroll.scrollTo(0, Math.max(0, top - lyricsScroll.getHeight() / 3));
+            });
+        }
+    }
+
     @Override
     protected void onDetachedFromWindow() {
         if (activePane == this) activePane = null;
         searchGen++;
+        main.removeCallbacks(lyricsTick);
         destroyPoWebView();
         poStarted = false;
         poMinterReady = false;
