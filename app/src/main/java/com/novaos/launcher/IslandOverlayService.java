@@ -1113,7 +1113,7 @@ public final class IslandOverlayService extends Service {
         }
 
         if (startWidth <= 0 || startHeight <= 0 || endWidth <= 0 || endHeight <= 0) {
-            finishIslandLayout(merged, expanded, endTop, endAlpha);
+            finishIslandLayout(merged, expanded, endTop, endAlpha, endWidth);
             return;
         }
 
@@ -1151,14 +1151,14 @@ public final class IslandOverlayService extends Service {
             @Override public void onAnimationEnd(Animator animation) {
                 if (generation != islandAnimGeneration) return;
                 islandLayoutAnimator = null;
-                finishIslandLayout(merged, expanded, endTop, endAlpha);
+                finishIslandLayout(merged, expanded, endTop, endAlpha, endWidth);
             }
         });
         islandLayoutAnimator.start();
     }
 
     /** Lands the island on wrap-content at its destination and re-aims the touch window. */
-    private void finishIslandLayout(boolean merged, boolean expanded, int endTop, float endAlpha) {
+    private void finishIslandLayout(boolean merged, boolean expanded, int endTop, float endAlpha, int endWidth) {
         if (island == null || islandChildLp == null) return;
         android.util.Log.d("NovaIslandMorph", "OVL finish merged=" + merged + " expanded=" + expanded
                 + " actual=" + island.getWidth() + "x" + island.getHeight());
@@ -1178,7 +1178,8 @@ public final class IslandOverlayService extends Service {
             islandLabels.setAlpha(endAlpha);
             islandLabels.setVisibility(merged ? View.GONE : View.VISIBLE);
         }
-        islandChildLp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+        islandChildLp.width = expanded && !merged
+                ? endWidth : ViewGroup.LayoutParams.WRAP_CONTENT;
         islandChildLp.height = merged ? dp(44) : ViewGroup.LayoutParams.WRAP_CONTENT;
         islandChildLp.topMargin = endTop;
         island.setLayoutParams(islandChildLp);

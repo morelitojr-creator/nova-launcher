@@ -1959,7 +1959,7 @@ public class HomeActivity extends Activity {
         }
 
         if (startWidth <= 0 || startHeight <= 0 || endWidth <= 0 || endHeight <= 0) {
-            finishIslandLayout(merged, expanded, endTop, endAlpha);
+            finishIslandLayout(merged, expanded, endTop, endAlpha, endWidth);
             return;
         }
         dynamicIsland.setLayerType(View.LAYER_TYPE_HARDWARE, null);
@@ -1992,14 +1992,14 @@ public class HomeActivity extends Activity {
                 if (generation != islandAnimGeneration) return;
                 islandLayoutAnimator = null;
                 dynamicIsland.setLayerType(View.LAYER_TYPE_NONE, null);
-                finishIslandLayout(merged, expanded, endTop, endAlpha);
+                finishIslandLayout(merged, expanded, endTop, endAlpha, endWidth);
             }
         });
         islandLayoutAnimator.start();
     }
 
     /** Lands the island on wrap-content at its destination state. */
-    private void finishIslandLayout(boolean merged, boolean expanded, int endTop, float endAlpha) {
+    private void finishIslandLayout(boolean merged, boolean expanded, int endTop, float endAlpha, int endWidth) {
         if (dynamicIsland == null) return;
         android.util.Log.d("NovaIslandMorph", "finish merged=" + merged + " expanded=" + expanded
                 + " actual=" + dynamicIsland.getWidth() + "x" + dynamicIsland.getHeight());
@@ -2021,7 +2021,7 @@ public class HomeActivity extends Activity {
             dynamicIslandLabels.setAlpha(endAlpha);
             dynamicIslandLabels.setVisibility(merged ? View.GONE : View.VISIBLE);
         }
-        lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+        lp.width = expanded && !merged ? endWidth : ViewGroup.LayoutParams.WRAP_CONTENT;
         lp.height = merged ? dp(44) : ViewGroup.LayoutParams.WRAP_CONTENT;
         lp.topMargin = endTop;
         dynamicIsland.setLayoutParams(lp);
