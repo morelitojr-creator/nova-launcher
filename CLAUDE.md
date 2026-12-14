@@ -300,7 +300,7 @@ until one of those calls runs.
 | QC slide-up close | `QuickControls.close()` | reverse, 200ms, Decelerate 1.4, then GONE + reset + `onClose` callback |
 | QC content swap (More/Less, Edit) | `QuickControls.fadeContent()` | instant (alpha reset only) |
 | QC swipe-up close | grab pill (`buildSwipeHandle()`, swipe up 24dp or tap) + activity-level tracking (`QuickControls.onDispatchTouch`, 72dp, disabled while editing or when content can scroll) | closes even mid-enter-animation |
-| Drawer pop-up | `HomeActivity.openAppDrawer()` | card scale 0.92→1, translationY 28dp→0, pivot bottom-center, 320ms Overshoot 1.2. **No alpha.** Close is instant. |
+| Drawer pop-up/pop-down | `HomeActivity.openAppDrawer()` / `closeAppDrawer()` | open: card scale 0.92→1, translationY 28dp→0, pivot bottom-center, 320ms Overshoot 1.2 — pop-up; close: reverse shrink+sink 180ms Decelerate 1.4 then GONE+reset. **No alpha either way.** Launching an app skips the close animation (instant hide). |
 | Drawer open/close | `openAppDrawer`/`closeAppDrawer` | backdrop transparent; whole-drawer alpha stays 1 |
 | Settings page | `buildSettingsOverlay()` / `closeSettings()` | overlay alpha 0→1 200ms in / 160ms out; rows alpha-only stagger 24ms (cap 14), 240ms |
 | Dialogs | `showAnimatedDialog()` | `Motion.pop(content, 0.88, 280ms)` |

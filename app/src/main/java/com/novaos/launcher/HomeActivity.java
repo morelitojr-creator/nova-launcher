@@ -899,6 +899,12 @@ public class HomeActivity extends Activity {
             appDrawer.setVisibility(View.GONE);
             appDrawer.setAlpha(1f);
         }
+        if (appDrawerCard != null) {
+            appDrawerCard.animate().cancel();
+            appDrawerCard.setScaleX(1f);
+            appDrawerCard.setScaleY(1f);
+            appDrawerCard.setTranslationY(0f);
+        }
         Intent i = new Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
                 .setClassName(e.pkg, e.cls)
@@ -1059,6 +1065,12 @@ public class HomeActivity extends Activity {
             drawerRecentTab = false;
             styleDrawerTabs();
             updateDrawerNamesToggle();
+            if (appDrawerCard != null) {
+                appDrawerCard.animate().cancel();
+                appDrawerCard.setScaleX(1f);
+                appDrawerCard.setScaleY(1f);
+                appDrawerCard.setTranslationY(0f);
+            }
             boolean wasVisible = appDrawer.getVisibility() == View.VISIBLE;
             appDrawer.animate().cancel();
             if (!wasVisible) FrostedGlass.capture(contentFrame);
@@ -1084,16 +1096,24 @@ public class HomeActivity extends Activity {
     }
 
     private void closeAppDrawer() {
-        if (appDrawerCard != null) {
-            appDrawerCard.animate().cancel();
-            appDrawerCard.setScaleX(1f);
-            appDrawerCard.setScaleY(1f);
-            appDrawerCard.setTranslationY(0f);
-        }
         if (appDrawer != null && appDrawer.getVisibility() == View.VISIBLE) {
             appDrawer.animate().cancel();
-            appDrawer.setVisibility(View.GONE);
-            appDrawer.setAlpha(1f);
+            if (appDrawerCard != null) {
+                appDrawerCard.animate().cancel();
+                appDrawerCard.animate().scaleX(0.92f).scaleY(0.92f).translationY(dp(28))
+                        .setDuration(180L)
+                        .setInterpolator(new DecelerateInterpolator(1.4f))
+                        .withEndAction(() -> {
+                            appDrawer.setVisibility(View.GONE);
+                            appDrawer.setAlpha(1f);
+                            appDrawerCard.setScaleX(1f);
+                            appDrawerCard.setScaleY(1f);
+                            appDrawerCard.setTranslationY(0f);
+                        }).start();
+            } else {
+                appDrawer.setVisibility(View.GONE);
+                appDrawer.setAlpha(1f);
+            }
         }
         if (search != null) search.clearFocus();
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
