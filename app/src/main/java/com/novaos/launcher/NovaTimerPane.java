@@ -29,7 +29,7 @@ final class NovaTimerPane extends NovaToolPane {
         LinearLayout page = new LinearLayout(context);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(12), dp(10), dp(12), dp(14));
-        addView(page, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+        addView(scroll(page), new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
         TextView heading = section("Focus timer");
