@@ -3,6 +3,7 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
 import android.view.animation.PathInterpolator;
 
 import android.app.Activity;
@@ -1066,10 +1067,29 @@ public class HomeActivity extends Activity {
             appDrawer.setAlpha(1f);
             appDrawer.bringToFront();
             applyFilter();
+            if (!wasVisible && appDrawerCard != null) {
+                appDrawerCard.animate().cancel();
+                if (appDrawerCard.getWidth() > 0) {
+                    appDrawerCard.setPivotX(appDrawerCard.getWidth() / 2f);
+                    appDrawerCard.setPivotY(appDrawerCard.getHeight());
+                }
+                appDrawerCard.setScaleX(0.92f);
+                appDrawerCard.setScaleY(0.92f);
+                appDrawerCard.setTranslationY(dp(28));
+                appDrawerCard.animate().scaleX(1f).scaleY(1f).translationY(0f)
+                        .setDuration(320L)
+                        .setInterpolator(new OvershootInterpolator(1.2f)).start();
+            }
         }
     }
 
     private void closeAppDrawer() {
+        if (appDrawerCard != null) {
+            appDrawerCard.animate().cancel();
+            appDrawerCard.setScaleX(1f);
+            appDrawerCard.setScaleY(1f);
+            appDrawerCard.setTranslationY(0f);
+        }
         if (appDrawer != null && appDrawer.getVisibility() == View.VISIBLE) {
             appDrawer.animate().cancel();
             appDrawer.setVisibility(View.GONE);

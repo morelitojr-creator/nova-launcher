@@ -596,8 +596,10 @@ final class QuickControls {
         panel.setAlpha(1f);
         panelCard.animate().cancel();
         panelCard.setAlpha(1f);
-        panelCard.setTranslationY(-dp(360));
-        panelCard.animate().translationY(0f).setDuration(300L)
+        float startOff = panelCard.getHeight() > 0
+                ? -(panelCard.getHeight() + dp(4)) : -dp(360);
+        panelCard.setTranslationY(startOff);
+        panelCard.animate().translationY(0f).setDuration(340L)
                 .setInterpolator(new DecelerateInterpolator(1.6f)).start();
     }
 
