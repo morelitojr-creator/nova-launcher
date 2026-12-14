@@ -61,6 +61,8 @@ final class NovaMusicPane extends NovaToolPane {
     private final TextView nowPlaying;
     private final LinearLayout playerBar;
     private int searchGen;
+    private boolean lastFetchOk;
+    private String lastQuery = "";
     private boolean localMode;
 
     private MediaPlayer player;
@@ -257,6 +259,7 @@ final class NovaMusicPane extends NovaToolPane {
     private void search() {
         String query = queryInput.getText().toString().trim();
         if (query.isEmpty()) return;
+        lastQuery = query;
         final int gen = ++searchGen;
         status.setText("Searching\u2026");
         list.removeAllViews();
@@ -346,7 +349,8 @@ final class NovaMusicPane extends NovaToolPane {
         queueIndex = -1;
         if (tracks.isEmpty()) {
             status.setText(local ? "No songs found on this device."
-                    : "No results. Check the connection and try again.");
+                    : lastFetchOk ? "No results for \u201c" + lastQuery + "\u201d"
+                            : "No connection \u2014 check your network");
             return;
         }
         status.setText(local ? tracks.size() + " songs on this device"
@@ -504,6 +508,7 @@ final class NovaMusicPane extends NovaToolPane {
                     + "\"query\":" + JSONObject.quote(query) + ","
                     + "\"params\":\"EgWKAQIIAWoKEAoQAxAAEAMQBC\"}";
             String json = post("https://music.youtube.com/youtubei/v1/search?key=" + WEB_KEY, body);
+            lastFetchOk = json != null;
             if (json == null) return out;
             JSONObject root = new JSONObject(json);
             collectTracks(root, out);
@@ -549,7 +554,7 @@ final class NovaMusicPane extends NovaToolPane {
         if (col == null) return null;
         JSONObject renderer = col.optJSONObject("musicResponsiveListItemFlexColumnRenderer");
         if (renderer == null) return null;
-        return runsText(renderer.optJSONArray("text"));
+        return runsText(renderer.optJSONObject("text"));
     }
 
     private String flexSubtitle(JSONObject item) {
@@ -559,11 +564,13 @@ final class NovaMusicPane extends NovaToolPane {
         if (col == null) return "";
         JSONObject renderer = col.optJSONObject("musicResponsiveListItemFlexColumnRenderer");
         if (renderer == null) return "";
-        String text = runsText(renderer.optJSONArray("text"));
+        String text = runsText(renderer.optJSONObject("text"));
         return text == null ? "" : text;
     }
 
-    private String runsText(JSONArray runs) {
+    private String runsText(JSONObject textObject) {
+        if (textObject == null) return null;
+        JSONArray runs = textObject.optJSONArray("runs");
         if (runs == null) return null;
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < runs.length(); i++) {
