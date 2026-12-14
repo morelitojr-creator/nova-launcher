@@ -181,6 +181,7 @@ final class QuickControls {
     private float swipeProg;
     private MorphListener morphListener;
     private boolean morphOpenActive;
+    private boolean morphPrepared;
     private boolean closeScrubbing;
     private boolean closeFinishing;
     private float closeProgress;
@@ -709,16 +710,33 @@ final class QuickControls {
      * invisible (alpha 0, backdrop transparent), then report its natural rect so the
      * host island can morph to exactly that rect.
      */
+    /** Capture + build everything expensive up front (at drag engage), so the
+     *  release-time morph starts immediately instead of freezing on the snapshot. */
+    void prepareMorphOpen() {
+        if (panel == null || morphPrepared || isOpen()) return;
+        morphPrepared = true;
+        loadConfig();
+        editing = false;
+        rebuildContent();
+        refresh();
+        FrostedGlass.capture(parent);
+    }
+
+    void cancelMorphPrepare() { morphPrepared = false; }
+
     void openMorphPrepare(Runnable onMeasured) {
         if (panel == null) {
             if (onMeasured != null) onMeasured.run();
             return;
         }
-        loadConfig();
-        editing = false;
-        rebuildContent();
-        refresh();
-        if (panel.getVisibility() != View.VISIBLE) FrostedGlass.capture(parent);
+        if (!morphPrepared) {
+            loadConfig();
+            editing = false;
+            rebuildContent();
+            refresh();
+            if (panel.getVisibility() != View.VISIBLE) FrostedGlass.capture(parent);
+        }
+        morphPrepared = false;
         if (panelBg != null) panelBg.setAlpha(0);
         panel.setVisibility(View.VISIBLE);
         panel.animate().cancel();
@@ -866,6 +884,7 @@ final class QuickControls {
                     panelCard.setScaleX(1f); panelCard.setScaleY(1f);
                     if (onClose != null) onClose.run();
                 }).start();
+        morphPrepared = false;
     }
 
     /** Content swaps are instant (no fade transitions). */

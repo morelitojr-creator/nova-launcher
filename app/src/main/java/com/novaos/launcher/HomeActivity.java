@@ -1622,6 +1622,7 @@ public class HomeActivity extends Activity {
                     qcScrubbing = true;
                     qcSnapshot();
                     qcCancelTimers();
+                    if (quickControls != null) quickControls.prepareMorphOpen();
                     islandAnimGeneration++;
                     if (islandLayoutAnimator != null) {
                         islandLayoutAnimator.cancel();
@@ -1650,6 +1651,7 @@ public class HomeActivity extends Activity {
                         openQcFromIsland();
                     } else {
                         qcScrubbing = false;
+                        if (quickControls != null) quickControls.cancelMorphPrepare();
                         if (dynamicIslandIcon != null) dynamicIslandIcon.setAlpha(1f);
                         animateIslandLayout();
                     }
