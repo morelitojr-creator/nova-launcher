@@ -1016,8 +1016,16 @@ public final class IslandOverlayService extends Service {
         try { wm.updateViewLayout(islandHost, islandLp); } catch (RuntimeException ignored) { }
     }
 
-    /** Opens Quick Controls over the current app. */
+    /** Opens Quick Controls over the current app, via NavService when available. */
     private void openQuickControls() {
+        android.content.SharedPreferences nav =
+                getSharedPreferences(NavService.PREFS, MODE_PRIVATE);
+        if (nav.getBoolean(NavService.KEY_SERVICE_READY, false)) {
+            // NavService is system-bound, so it can launch over the foreground app
+            // where this plain background service would be blocked.
+            NavService.sendCommand(this, NavService.NAV_QUICK_CONTROLS);
+            return;
+        }
         try {
             startActivity(new Intent(this, QuickControlsActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));

@@ -887,17 +887,6 @@ public class HomeActivity extends Activity {
         drawerRecentTab = recent;
         styleDrawerTabs();
         applyFilter();
-        if (listView != null) {
-            listView.post(() -> {
-                for (int i = 0; i < listView.getChildCount(); i++) {
-                    View child = listView.getChildAt(i);
-                    child.animate().cancel();
-                    child.setAlpha(0f);
-                    child.animate().alpha(1f).setStartDelay(i * 35L)
-                            .setDuration(180L).start();
-                }
-            });
-        }
     }
 
     // --------------------------------------------------------------- actions
@@ -1074,12 +1063,7 @@ public class HomeActivity extends Activity {
             if (!wasVisible) FrostedGlass.capture(contentFrame);
             appDrawer.setVisibility(View.VISIBLE);
             appDrawer.setClickable(true);
-            if (wasVisible) {
-                appDrawer.setAlpha(1f);
-            } else {
-                appDrawer.setAlpha(0f);
-                appDrawer.animate().alpha(1f).setDuration(180L).start();
-            }
+            appDrawer.setAlpha(1f);
             appDrawer.bringToFront();
             applyFilter();
         }
@@ -1088,12 +1072,8 @@ public class HomeActivity extends Activity {
     private void closeAppDrawer() {
         if (appDrawer != null && appDrawer.getVisibility() == View.VISIBLE) {
             appDrawer.animate().cancel();
-            appDrawer.animate().alpha(0f).setDuration(160L).withEndAction(() -> {
-                if (appDrawer != null) {
-                    appDrawer.setVisibility(View.GONE);
-                    appDrawer.setAlpha(1f);
-                }
-            }).start();
+            appDrawer.setVisibility(View.GONE);
+            appDrawer.setAlpha(1f);
         }
         if (search != null) search.clearFocus();
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -2787,12 +2767,7 @@ public class HomeActivity extends Activity {
                 lp.topMargin = dp(4);
                 row.addView(h.label, lp);
                 Motion.applyPress(row);
-                int cols = parent instanceof GridView && ((GridView) parent).getNumColumns() > 0
-                        ? ((GridView) parent).getNumColumns() : 4;
-                row.setAlpha(0f);
-                row.animate().alpha(1f)
-                        .setStartDelay(Math.min(300L, (position / Math.max(1, cols)) * 45L))
-                        .setDuration(200L).start();
+                row.setAlpha(1f);
                 row.setTag(h);
                 v = row;
             } else {

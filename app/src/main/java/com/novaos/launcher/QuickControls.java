@@ -595,21 +595,10 @@ final class QuickControls {
         panel.animate().cancel();
         panel.setAlpha(1f);
         panelCard.animate().cancel();
-        panelCard.setAlpha(0f);
+        panelCard.setAlpha(1f);
         panelCard.setTranslationY(-dp(360));
-        panelCard.animate().alpha(1f).translationY(0f).setDuration(300L)
+        panelCard.animate().translationY(0f).setDuration(300L)
                 .setInterpolator(new DecelerateInterpolator(1.6f)).start();
-        int fadeDelay = 80;
-        for (String id : visibleOrder()) {
-            TextView tile = tileViews.get(id);
-            if (tile == null) continue;
-            float targetAlpha = tile.getAlpha();
-            tile.animate().cancel();
-            tile.setAlpha(0f);
-            tile.animate().alpha(targetAlpha).setStartDelay(fadeDelay)
-                    .setDuration(180L).start();
-            fadeDelay += 25;
-        }
     }
 
     void setOnClose(Runnable onClose) { this.onClose = onClose; }
@@ -620,7 +609,7 @@ final class QuickControls {
         panelCard.animate().cancel();
         float offscreen = panelCard.getHeight() > 0
                 ? -(panelCard.getHeight() + dp(4)) : -dp(360);
-        panelCard.animate().translationY(offscreen).alpha(0f).setDuration(200L)
+        panelCard.animate().translationY(offscreen).setDuration(200L)
                 .setInterpolator(new DecelerateInterpolator(1.4f))
                 .withEndAction(() -> {
                     panel.setVisibility(View.GONE);
@@ -633,12 +622,11 @@ final class QuickControls {
                 }).start();
     }
 
-    /** Gentle alpha-only transition used when switching compact/edit content. */
+    /** Content swaps are instant (no fade transitions). */
     private void fadeContent() {
         if (content == null) return;
         content.animate().cancel();
-        content.setAlpha(0f);
-        content.animate().alpha(1f).setDuration(180L).start();
+        content.setAlpha(1f);
     }
 
     boolean isOpen() {

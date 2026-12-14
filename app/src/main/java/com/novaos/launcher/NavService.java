@@ -63,6 +63,7 @@ public class NavService extends AccessibilityService {
     public static final String NAV_NOTIFICATIONS = "notifications";
     public static final String NAV_SCREENSHOT = "screenshot";
     public static final String NAV_POWER = "power";
+    public static final String NAV_QUICK_CONTROLS = "quick_controls";
     private static final String PERMISSION_NAV_COMMAND =
             "com.novaos.launcher.permission.NAV_COMMAND";
 
@@ -126,6 +127,12 @@ public class NavService extends AccessibilityService {
                     break;
                 case NAV_POWER:
                     performGlobalAction(GLOBAL_ACTION_POWER_DIALOG);
+                    break;
+                case NAV_QUICK_CONTROLS:
+                    try {
+                        startActivity(new Intent(NavService.this, QuickControlsActivity.class)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    } catch (RuntimeException ignored) { }
                     break;
                 default: break;
             }
