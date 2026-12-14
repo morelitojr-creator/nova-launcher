@@ -694,9 +694,13 @@ public final class IslandOverlayService extends Service {
             return false;
         });
         island.setOnClickListener(v -> {
-            // One tap from the bezel pill goes straight to the extended state.
-            if (islandMerged) setIslandMerged(false);
-            setIslandExpanded(!islandExpanded);
+            if (islandMerged) {
+                setIslandMerged(false);
+                render();
+            } else {
+                setIslandExpanded(!islandExpanded);
+                render();
+            }
         });
         Motion.applyPress(island);
 
