@@ -406,6 +406,24 @@ final class NovaMusicPane extends NovaToolPane {
         }
     }
 
+    private static java.io.File musicLogFile;
+
+    private static synchronized void dbg(String msg) {
+        android.util.Log.d("NovaMusic", msg);
+        try {
+            android.content.Context ctx = activePane == null ? null : activePane.context;
+            if (ctx == null) return;
+            if (musicLogFile == null) {
+                java.io.File dir = ctx.getExternalFilesDir(null);
+                if (dir == null) return;
+                musicLogFile = new java.io.File(dir, "music-debug.log");
+            }
+            try (java.io.FileWriter w = new java.io.FileWriter(musicLogFile, true)) {
+                w.write(msg + "\n");
+            }
+        } catch (Exception ignored) { }
+    }
+
     private void search() {
         String query = queryInput.getText().toString().trim();
         if (query.isEmpty()) return;
@@ -558,7 +576,7 @@ final class NovaMusicPane extends NovaToolPane {
     private void ensureEmbedView() {
         if (embedView != null) return;
         if (embedHost == null) {
-            android.util.Log.d("NovaMusic", "embed host missing, cannot start embed");
+            dbg( "embed host missing, cannot start embed");
             return;
         }
         embedView = new android.webkit.WebView(context);
@@ -573,7 +591,7 @@ final class NovaMusicPane extends NovaToolPane {
     private final class EmbedBridge {
         @android.webkit.JavascriptInterface
         public void onReady() {
-            android.util.Log.d("NovaMusic", "embed: ready");
+            dbg( "embed: ready");
             main.post(() -> {
                 if (!embedActive) return;
                 playPause.setText("Pause");
@@ -584,7 +602,7 @@ final class NovaMusicPane extends NovaToolPane {
 
         @android.webkit.JavascriptInterface
         public void onEnded() {
-            android.util.Log.d("NovaMusic", "embed: ended");
+            dbg( "embed: ended");
             main.post(() -> {
                 if (embedActive) handleTrackEnded();
             });
@@ -592,7 +610,7 @@ final class NovaMusicPane extends NovaToolPane {
 
         @android.webkit.JavascriptInterface
         public void onError(String code) {
-            android.util.Log.d("NovaMusic", "embed: error code=" + code);
+            dbg( "embed: error code=" + code);
             main.post(() -> {
                 if (!embedActive) return;
                 Track track = embedTrack;
@@ -607,7 +625,7 @@ final class NovaMusicPane extends NovaToolPane {
     private void startEmbed(Track track) {
         ensureEmbedView();
         if (embedView == null || embedHost == null) {
-            android.util.Log.d("NovaMusic", "embed unavailable for " + track.title);
+            dbg( "embed unavailable for " + track.title);
             toast("Stream unavailable");
             openSpotifySearch(track);
             return;
@@ -616,7 +634,7 @@ final class NovaMusicPane extends NovaToolPane {
             try { player.release(); } catch (RuntimeException ignored) { }
             player = null;
         }
-        android.util.Log.d("NovaMusic", "embed: start videoId=" + track.videoId);
+        dbg( "embed: start videoId=" + track.videoId);
         embedActive = true;
         embedTrack = track;
         embedHost.setVisibility(VISIBLE);
@@ -695,7 +713,7 @@ final class NovaMusicPane extends NovaToolPane {
                         }
                         player.prepareAsync();
                     } catch (Exception e) {
-                        android.util.Log.d("NovaMusic", "setDataSource failed: "
+                        dbg( "setDataSource failed: "
                                 + e.getClass().getSimpleName() + ": " + e.getMessage());
                         fallbackAfterPrepareError(track);
                     }
@@ -858,7 +876,7 @@ final class NovaMusicPane extends NovaToolPane {
                     chunked = true;
                 }
             }
-            android.util.Log.d("NovaMusic", "bound-http code=" + code + " offset=" + offset
+            dbg( "bound-http code=" + code + " offset=" + offset
                     + " len=" + contentLength + " chunked=" + chunked);
             if (code != 200 && code != 206) {
                 throw new java.io.IOException("bound http " + code);
@@ -880,11 +898,14 @@ final class NovaMusicPane extends NovaToolPane {
                 } catch (Exception ignored) { }
             }
             if (local6 != null) {
+                dbg("bound attempt offset=" + offset + " pot=" + url.contains("pot="));
                 try {
                     return openBound(url, offset, local6);
                 } catch (java.io.IOException first) {
+                    dbg("bound failed: " + first.getClass().getSimpleName()
+                            + " " + first.getMessage());
                     if (url.contains("pot=")) {
-                        android.util.Log.d("NovaMusic", "bound retry nopot: " + first.getMessage());
+                        dbg( "bound retry nopot: " + first.getMessage());
                         try { closeQuietly(); } catch (Exception ignored) { }
                         return openBound(stripPot(url), offset, local6);
                     }
@@ -892,13 +913,13 @@ final class NovaMusicPane extends NovaToolPane {
                 }
             }
             HttpURLConnection c = openOnce(url, offset);
-            android.util.Log.d("NovaMusic", "http code=" + c.getResponseCode()
+            dbg( "http code=" + c.getResponseCode()
                     + " offset=" + offset + " len=" + c.getContentLengthLong()
                     + " pot=" + url.contains("pot="));
             if (c.getResponseCode() == 403 && url.contains("pot=")) {
                 try { c.disconnect(); } catch (Exception ignored) { }
                 c = openOnce(stripPot(url), offset);
-                android.util.Log.d("NovaMusic", "http retry-nopot code="
+                dbg( "http retry-nopot code="
                         + c.getResponseCode() + " len=" + c.getContentLengthLong());
             }
             conn = c;
@@ -933,7 +954,7 @@ final class NovaMusicPane extends NovaToolPane {
                 if (total > 0) pos += total;
                 return total;
             } catch (Exception e) {
-                android.util.Log.d("NovaMusic", "readAt failed pos=" + position
+                dbg( "readAt failed pos=" + position
                         + " e=" + e.getClass().getSimpleName());
                 return -1;
             }
@@ -948,7 +969,7 @@ final class NovaMusicPane extends NovaToolPane {
                     closeQuietly();
                 }
             } catch (Exception e) {
-                android.util.Log.d("NovaMusic", "getSize failed e=" + e.getClass().getSimpleName());
+                dbg( "getSize failed e=" + e.getClass().getSimpleName());
             }
             return totalSize > 0 ? totalSize : -1;
         }
@@ -1049,7 +1070,7 @@ final class NovaMusicPane extends NovaToolPane {
             fetchLyricsForCurrent();
         });
         player.setOnErrorListener((mp, what, extra) -> {
-            android.util.Log.d("NovaMusic", "play error what=" + what + " extra=" + extra
+            dbg( "play error what=" + what + " extra=" + extra
                     + " track=" + currentTitle);
             if (embedActive) return true;
             if (queueIndex >= 0 && queueIndex < queue.size()
@@ -1080,7 +1101,7 @@ final class NovaMusicPane extends NovaToolPane {
     }
 
     private void tryNewPipePlayback(Track track) {
-        android.util.Log.d("NovaMusic", "fallback: trying NewPipe for " + track.videoId);
+        dbg( "fallback: trying NewPipe for " + track.videoId);
         IO.execute(() -> {
             String url = resolveViaNewPipe(track.videoId);
             main.post(() -> {
@@ -1088,7 +1109,7 @@ final class NovaMusicPane extends NovaToolPane {
                 if (url == null) {
                     final String manifest = npHlsUrl != null ? npHlsUrl : npDashUrl;
                     if (manifest != null) {
-                        android.util.Log.d("NovaMusic", "fallback: playing manifest "
+                        dbg( "fallback: playing manifest "
                                 + (npHlsUrl != null ? "hls" : "dash"));
                         lastResolveSource = "newpipe-manifest";
                         stopPlayer();
@@ -1097,7 +1118,7 @@ final class NovaMusicPane extends NovaToolPane {
                                 player.setDataSource(manifest);
                                 player.prepareAsync();
                             } catch (Exception e) {
-                                android.util.Log.d("NovaMusic", "manifest setDataSource failed: "
+                                dbg( "manifest setDataSource failed: "
                                         + e.getClass().getSimpleName() + ": " + e.getMessage());
                                 fallbackAfterPrepareError(track);
                             }
@@ -1123,7 +1144,7 @@ final class NovaMusicPane extends NovaToolPane {
                                         + "Chrome/120.0 Mobile Safari/537.36"));
                         player.prepareAsync();
                     } catch (Exception e) {
-                        android.util.Log.d("NovaMusic", "setDataSource failed: "
+                        dbg( "setDataSource failed: "
                                 + e.getClass().getSimpleName() + ": " + e.getMessage());
                         fallbackAfterPrepareError(track);
                     }
@@ -1418,7 +1439,7 @@ final class NovaMusicPane extends NovaToolPane {
             String finalUrl = conn.getURL().toString();
             try {
                 java.net.URL u = new URL(finalUrl);
-                android.util.Log.d("NovaMusic", "np-http " + request.httpMethod() + " "
+                dbg( "np-http " + request.httpMethod() + " "
                         + u.getHost() + u.getPath() + " code=" + code
                         + " enc=" + conn.getHeaderField("Content-Encoding")
                         + " bodylen=" + body.length());
@@ -1435,15 +1456,15 @@ final class NovaMusicPane extends NovaToolPane {
         public org.schabi.newpipe.extractor.services.youtube.PoTokenResult
                 getWebClientPoToken(String videoId) {
             NovaMusicPane pane = activePane;
-            android.util.Log.d("NovaMusic", "po-provider web called pane="
+            dbg( "po-provider web called pane="
                     + (pane != null) + " visitor=" + (pane != null && pane.visitorData != null));
             if (pane == null || pane.visitorData == null) return null;
             String player = pane.mintBlocking(videoId);
-            android.util.Log.d("NovaMusic", "po-provider player="
+            dbg( "po-provider player="
                     + (player == null ? "null" : "len" + player.length()));
             if (player == null) return null;
             String streaming = pane.mintBlocking(pane.visitorData);
-            android.util.Log.d("NovaMusic", "po-provider streaming="
+            dbg( "po-provider streaming="
                     + (streaming == null ? "null" : "len" + streaming.length()));
             return new org.schabi.newpipe.extractor.services.youtube.PoTokenResult(
                     pane.visitorData, player, streaming);
@@ -1469,7 +1490,7 @@ final class NovaMusicPane extends NovaToolPane {
 
         private org.schabi.newpipe.extractor.services.youtube.PoTokenResult
                 mintAll(String kind, String videoId) {
-            android.util.Log.d("NovaMusic", "po-provider " + kind + " called");
+            dbg( "po-provider " + kind + " called");
             return getWebClientPoToken(videoId);
         }
     }
@@ -1501,7 +1522,7 @@ final class NovaMusicPane extends NovaToolPane {
             try {
                 npDashUrl = extractor.getDashMpdUrl();
                 npHlsUrl = extractor.getHlsUrl();
-                android.util.Log.d("NovaMusic", "newpipe videoStreams="
+                dbg( "newpipe videoStreams="
                         + extractor.getVideoStreams().size()
                         + " dash=" + (npDashUrl != null)
                         + " hls=" + (npHlsUrl != null));
@@ -1525,11 +1546,11 @@ final class NovaMusicPane extends NovaToolPane {
             }
             org.schabi.newpipe.extractor.stream.AudioStream pick =
                     bestMp4 != null ? bestMp4 : bestAny;
-            android.util.Log.d("NovaMusic", "newpipe streams=" + audios.size()
+            dbg( "newpipe streams=" + audios.size()
                     + " pick=" + (pick == null ? "none" : pick.getFormat()));
             return pick == null ? null : pick.getUrl();
         } catch (Throwable t) {
-            android.util.Log.d("NovaMusic", "newpipe failed: "
+            dbg( "newpipe failed: "
                     + t.getClass().getSimpleName() + ": " + t.getMessage());
             return null;
         }
@@ -1550,10 +1571,10 @@ final class NovaMusicPane extends NovaToolPane {
                 org.schabi.newpipe.extractor.services.youtube.extractors
                         .YoutubeStreamExtractor.setFetchIosClient(true);
                 npInit = true;
-                android.util.Log.d("NovaMusic", "newpipe init ok");
+                dbg( "newpipe init ok");
                 return true;
             } catch (Throwable t) {
-                android.util.Log.d("NovaMusic", "newpipe init failed: " + t);
+                dbg( "newpipe init failed: " + t);
                 npInitFailed = true;
                 return false;
             }
@@ -1615,7 +1636,7 @@ final class NovaMusicPane extends NovaToolPane {
                 String json = post("https://www.youtube.com/youtubei/v1/player?key="
                         + ANDROID_KEY, body, 8000);
                 if (json == null) {
-                    android.util.Log.d("NovaMusic", "resolve " + client[0] + " null resp");
+                    dbg( "resolve " + client[0] + " null resp");
                     continue;
                 }
                 try {
@@ -1625,7 +1646,7 @@ final class NovaMusicPane extends NovaToolPane {
                     String status = playability == null ? "?"
                             : playability.optString("status", "?");
                     if (streaming == null) {
-                        android.util.Log.d("NovaMusic", "resolve " + client[0]
+                        dbg( "resolve " + client[0]
                                 + " status=" + status + " no streamingData");
                         continue;
                     }
@@ -1634,13 +1655,13 @@ final class NovaMusicPane extends NovaToolPane {
                         if (!manifest.isEmpty()) hls = manifest;
                     }
                     String direct = pickDirectAudio(streaming);
-                    android.util.Log.d("NovaMusic", "resolve " + client[0]
+                    dbg( "resolve " + client[0]
                             + " status=" + status + " direct=" + (direct != null)
                             + " hls=" + (hls != null));
                     if (direct != null) {
                         lastResolveWasHls = false;
                         lastResolveSource = client[0];
-                        android.util.Log.d("NovaMusic", "direct url hasPot="
+                        dbg( "direct url hasPot="
                                 + direct.contains("pot=") + " len=" + direct.length());
                         synchronized (streamCache) {
                             if (streamCache.size() > 32) streamCache.clear();
@@ -1808,7 +1829,7 @@ final class NovaMusicPane extends NovaToolPane {
             final String fInterpUrl = interpreterUrl;
             main.post(() -> {
                 if (fYtcfg == null || fProgram == null || fGlobal == null || fInterpUrl == null) {
-                    android.util.Log.d("NovaMusic", "po: page parse failed");
+                    dbg( "po: page parse failed");
                     failPoSession("parse");
                     return;
                 }
@@ -1824,7 +1845,7 @@ final class NovaMusicPane extends NovaToolPane {
                 });
             });
           } catch (Exception e) {
-            android.util.Log.d("NovaMusic", "po bootstrap failed: " + e);
+            dbg( "po bootstrap failed: " + e);
             main.post(() -> failPoSession("bootstrap"));
           }
         });
@@ -1922,7 +1943,7 @@ final class NovaMusicPane extends NovaToolPane {
         public void postMinterReady() {
             main.post(() -> {
                 poMinterReady = true;
-                android.util.Log.d("NovaMusic", "po: minter ready");
+                dbg( "po: minter ready");
                 pumpPo();
             });
         }
@@ -1938,7 +1959,7 @@ final class NovaMusicPane extends NovaToolPane {
                     if (vid == null || vid.equals(p[0])) deliver.add(p);
                 }
                 poPending.removeAll(deliver);
-                android.util.Log.d("NovaMusic", "po: token for " + vid
+                dbg( "po: token for " + vid
                         + " len=" + (token == null ? -1 : token.length()));
                 for (Object[] p : deliver) {
                     @SuppressWarnings("unchecked")
@@ -1953,14 +1974,14 @@ final class NovaMusicPane extends NovaToolPane {
         @android.webkit.JavascriptInterface
         public void postError(String error) {
             main.post(() -> {
-                android.util.Log.d("NovaMusic", "po error: " + error);
+                dbg( "po error: " + error);
                 failPoSession(error);
             });
         }
     }
 
     private void failPoSession(String why) {
-        android.util.Log.d("NovaMusic", "po session failed: " + why);
+        dbg( "po session failed: " + why);
         destroyPoWebView();
         poStarted = false;
         poMinterReady = false;
