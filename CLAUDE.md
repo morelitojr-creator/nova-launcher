@@ -367,6 +367,7 @@ the IO executor; later `onStart` calls reuse the cache instantly; package add/re
 broadcasts force a reload (`loadApps(true)`).
 
 ### Android app launching (current, deliberate)
+Opens use `ActivityOptions.makeClipRevealAnimation` from the tapped icon (`launchOptions()`), still a normal launch.
 `launch(e)` only: `ACTION_MAIN + CATEGORY_LAUNCHER + NEW_TASK | RESET_TASK_IF_NEEDED`,
 records the recent, toasts **only on failure**. No freeform/split/bounds, no size toasts, no
 `NovaShizuku.launchFloating` (removed), no float-target retry prefs are written anymore

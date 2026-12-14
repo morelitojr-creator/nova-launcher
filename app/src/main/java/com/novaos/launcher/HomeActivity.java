@@ -292,7 +292,7 @@ public class HomeActivity extends Activity {
         homeAdapter = new AppAdapter(all, true);
         homeGrid.setAdapter(homeAdapter);
         homeGrid.setOnItemClickListener((p, v, pos, id) ->
-                launch((AppEntry) homeAdapter.getItem(pos)));
+                launch((AppEntry) homeAdapter.getItem(pos), v));
         homeGrid.setOnItemLongClickListener((p, v, pos, id) -> {
             showAppActions((AppEntry) homeAdapter.getItem(pos));
             return true;
@@ -354,7 +354,7 @@ public class HomeActivity extends Activity {
         listView.setSelector(android.R.color.transparent);
         listView.setVerticalScrollBarEnabled(false);
         listView.setAdapter(adapter);
-        listView.setOnItemClickListener((p, v, pos, id) -> launch(shown.get(pos)));
+        listView.setOnItemClickListener((p, v, pos, id) -> launch(shown.get(pos), v));
         listView.setOnItemLongClickListener((p, v, pos, id) -> { showAppActions(shown.get(pos)); return true; });
 
         FrameLayout frame = new FrameLayout(this);
@@ -979,6 +979,30 @@ public class HomeActivity extends Activity {
     // --------------------------------------------------------------- actions
 
     private void launch(AppEntry e) {
+        launch(e, null);
+    }
+
+    /** The app opens out of the tapped icon (clip reveal) instead of the default slide. */
+    private android.os.Bundle launchOptions(View source) {
+        try {
+            View from = source;
+            if (from == null || !from.isShown() || from.getWidth() <= 0) {
+                from = getWindow().getDecorView();
+                int w = from.getWidth();
+                int h = from.getHeight();
+                return android.app.ActivityOptions.makeClipRevealAnimation(
+                        from, w / 2 - dp(24), h / 2 - dp(24), dp(48), dp(48)).toBundle();
+            }
+            return android.app.ActivityOptions.makeClipRevealAnimation(
+                    from, 0, 0, from.getWidth(), from.getHeight()).toBundle();
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
+    private void launch(AppEntry e, View source) {
+        // Measure the tapped icon before the drawer is hidden.
+        final android.os.Bundle options = launchOptions(source);
         closeAppDrawer();
         if (appDrawer != null) {
             appDrawer.animate().cancel();
@@ -996,7 +1020,7 @@ public class HomeActivity extends Activity {
                 .setClassName(e.pkg, e.cls)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
         try {
-            startActivity(i);
+            if (options != null) startActivity(i, options); else startActivity(i);
             RecentApps.record(this, e.pkg);
         } catch (ActivityNotFoundException | SecurityException ex) {
             Toast.makeText(this, "Can't open " + e.label, Toast.LENGTH_SHORT).show();
