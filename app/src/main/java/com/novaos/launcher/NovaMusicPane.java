@@ -421,8 +421,8 @@ final class NovaMusicPane extends NovaToolPane {
             main.post(() -> {
                 if (url == null) {
                     playerBar.setVisibility(GONE);
-                    toast("Stream unavailable \u2014 opening in YouTube");
-                    openYouTube(track.videoId);
+                    toast("Stream unavailable \u2014 opening in Spotify");
+                    openSpotifySearch(track);
                     return;
                 }
                 startPlayer(() -> {
@@ -431,8 +431,8 @@ final class NovaMusicPane extends NovaToolPane {
                         player.prepareAsync();
                     } catch (Exception e) {
                         playerBar.setVisibility(GONE);
-                        toast("Stream unavailable \u2014 opening in YouTube");
-                        openYouTube(track.videoId);
+                        toast("Stream unavailable \u2014 opening in Spotify");
+                        openSpotifySearch(track);
                     }
                 });
             });
@@ -490,6 +490,34 @@ final class NovaMusicPane extends NovaToolPane {
             } catch (RuntimeException ignored) { }
             player = null;
         }
+    }
+
+    /** Opens the track's search directly in the Spotify app when present. */
+    private void openSpotifySearch(Track track) {
+        String artist = "";
+        if (track.subtitle != null) {
+            int cut = track.subtitle.indexOf(" \u00b7 ");
+            artist = cut > 0 ? track.subtitle.substring(0, cut) : track.subtitle;
+        }
+        String query = (track.title + " " + artist).trim();
+        String encoded;
+        try {
+            encoded = java.net.URLEncoder.encode(query, "UTF-8");
+        } catch (Exception e) {
+            encoded = query;
+        }
+        String[] uris = {"spotify:search:" + encoded,
+                "https://open.spotify.com/search/" + encoded};
+        for (String uri : uris) {
+            try {
+                Intent direct = new Intent(Intent.ACTION_VIEW, Uri.parse(uri));
+                direct.setPackage("com.spotify.music");
+                direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(direct);
+                return;
+            } catch (RuntimeException ignored) { }
+        }
+        openYouTube(track.videoId);
     }
 
     private void openYouTube(String videoId) {
