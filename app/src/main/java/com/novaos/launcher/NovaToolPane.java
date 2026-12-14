@@ -45,14 +45,14 @@ abstract class NovaToolPane extends FrameLayout {
 
     protected TextView title(String value) {
         TextView view = text(value, 18f, NovaTheme.TEXT);
-        view.setTypeface(Typeface.DEFAULT_BOLD);
+        view.setTypeface(NovaType.strong());
         view.setLetterSpacing(-0.01f);
         return view;
     }
 
     protected TextView section(String value) {
         TextView view = text(value, 11f, NovaTheme.DIM);
-        view.setTypeface(Typeface.DEFAULT_BOLD);
+        view.setTypeface(NovaType.strong());
         view.setLetterSpacing(0.08f);
         view.setAllCaps(true);
         view.setPadding(dp(4), dp(14), dp(4), dp(6));
@@ -70,13 +70,13 @@ abstract class NovaToolPane extends FrameLayout {
     protected Drawable accent(int radiusDp) {
         GradientDrawable drawable = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF8CB2FF, 0xFF6F94F4});
+                new int[]{0xFFFFC24D, 0xFFE39A0F});
         drawable.setCornerRadius(dp(radiusDp));
         return drawable;
     }
 
     protected Drawable accentWash(int radiusDp) {
-        return NovaTheme.pill(context, radiusDp, 0x2E7AA2FF, 0);
+        return NovaTheme.pill(context, radiusDp, 0x2EFFB224, 0);
     }
 
     protected Drawable glass(int radiusDp) {
@@ -85,7 +85,7 @@ abstract class NovaToolPane extends FrameLayout {
 
     protected TextView action(String label, boolean primary) {
         TextView view = text(label, 14f, primary ? NovaTheme.BG : NovaTheme.TEXT);
-        view.setTypeface(Typeface.DEFAULT_BOLD);
+        view.setTypeface(NovaType.strong());
         view.setGravity(Gravity.CENTER);
         view.setMinHeight(dp(46));
         view.setPadding(dp(14), dp(10), dp(14), dp(10));

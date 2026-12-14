@@ -111,7 +111,7 @@ final class NovaNotesPane extends NovaToolPane {
             ImageView icon = icon(R.drawable.ic_app_notes, 42, "Notes");
             empty.addView(icon);
             TextView title = text("No notes yet", 17f, NovaTheme.TEXT);
-            title.setTypeface(Typeface.DEFAULT_BOLD);
+            title.setTypeface(NovaType.strong());
             title.setGravity(Gravity.CENTER);
             title.setPadding(0, dp(10), 0, 0);
             empty.addView(title);
@@ -149,7 +149,7 @@ final class NovaNotesPane extends NovaToolPane {
             card.setClickable(true);
             card.setFocusable(true);
             TextView cardTitle = text(titleOf(note.body), 15f, NovaTheme.TEXT);
-            cardTitle.setTypeface(Typeface.DEFAULT_BOLD);
+            cardTitle.setTypeface(NovaType.strong());
             cardTitle.setSingleLine(true);
             cardTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
             card.addView(cardTitle);
@@ -190,7 +190,7 @@ final class NovaNotesPane extends NovaToolPane {
         ImageView back = iconButton(R.drawable.ic_nav_back, "Back to notes");
         toolbar.addView(back, new LinearLayout.LayoutParams(dp(42), dp(42)));
         TextView heading = text("Edit note", 15f, NovaTheme.TEXT);
-        heading.setTypeface(Typeface.DEFAULT_BOLD);
+        heading.setTypeface(NovaType.strong());
         heading.setPadding(dp(8), 0, 0, 0);
         toolbar.addView(heading, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -198,7 +198,7 @@ final class NovaNotesPane extends NovaToolPane {
         savedState.setPadding(dp(4), 0, dp(8), 0);
         toolbar.addView(savedState);
         TextView delete = text("Delete", 12f, 0xFFFFA8B3);
-        delete.setTypeface(Typeface.DEFAULT_BOLD);
+        delete.setTypeface(NovaType.strong());
         delete.setGravity(Gravity.CENTER);
         delete.setPadding(dp(10), dp(8), dp(10), dp(8));
         delete.setBackground(accentWash(14));

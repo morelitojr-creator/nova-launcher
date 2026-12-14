@@ -409,7 +409,7 @@ final class QuickControls {
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(4), dp(isLandscape() ? 3 : 8), dp(4), dp(isLandscape() ? 3 : 8));
         t.setMinHeight(dp(isLandscape() ? 44 : 62));
-        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTypeface(NovaType.strong());
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         Motion.applyPress(t);
         t.setOnClickListener(v -> runTile(id));
@@ -525,7 +525,7 @@ final class QuickControls {
 
         ImageView icon = new ImageView(activity);
         icon.setImageResource(iconOf(id));
-        icon.setColorFilter(hidden.contains(id) ? 0x669BA7BE : NovaTheme.TEXT);
+        icon.setColorFilter(hidden.contains(id) ? 0x669A9FA8 : NovaTheme.TEXT);
         row.addView(icon, new LinearLayout.LayoutParams(dp(26), dp(26)));
 
         LinearLayout text = new LinearLayout(activity);
@@ -533,9 +533,9 @@ final class QuickControls {
         text.setPadding(dp(10), 0, 0, 0);
         TextView title = new TextView(activity);
         title.setText(titleOf(id));
-        title.setTextColor(hidden.contains(id) ? 0x809BA7BE : NovaTheme.TEXT);
+        title.setTextColor(hidden.contains(id) ? 0x809A9FA8 : NovaTheme.TEXT);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTypeface(NovaType.strong());
         TextView sub = new TextView(activity);
         sub.setText(hidden.contains(id) ? "Hidden" : tileSub(id));
         sub.setTextColor(NovaTheme.DIM);
@@ -736,7 +736,7 @@ final class QuickControls {
         span.setSpan(new AbsoluteSizeSpan(Math.round((landscape ? 8f : 9.5f)
                         * activity.getResources().getDisplayMetrics().scaledDensity)),
                 split + 1, text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-        span.setSpan(new ForegroundColorSpan(active ? 0xC0000812 : 0xFF9BA7BE),
+        span.setSpan(new ForegroundColorSpan(active ? 0xC0000812 : 0xFF9A9FA8),
                 split + 1, text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         t.setText(span);
         t.setContentDescription(title + ": " + sub);
@@ -749,9 +749,9 @@ final class QuickControls {
         StateListDrawable background = new StateListDrawable();
         background.addState(new int[]{android.R.attr.state_focused},
                 NovaTheme.pill(activity, 18,
-                        active ? 0xE67AA2FF : 0x33FFFFFF, 0x66FFFFFF));
+                        active ? 0xE6FFB224 : 0x33FFFFFF, 0x66FFFFFF));
         background.addState(new int[]{}, active
-                ? NovaTheme.pill(activity, 18, 0xC47AA2FF, 0x33D7F2FF)
+                ? NovaTheme.pill(activity, 18, 0xF2FFB224, 0x33FFE2A8)
                 : NovaTheme.pill(activity, 18, 0x1AFFFFFF, 0x1FFFFFFF));
         t.setBackground(background);
         t.setAlpha(unavailable ? 0.55f : 1f);
@@ -1217,8 +1217,8 @@ final class QuickControls {
         if (chip == null) return;
         chip.setTextColor(active ? NovaTheme.BG : NovaTheme.TEXT);
         chip.setBackground(NovaTheme.pill(activity, 14,
-                active ? 0xC47AA2FF : 0x1FFFFFFF,
-                active ? 0x33D7F2FF : 0x22FFFFFF));
+                active ? 0xF2FFB224 : 0x1FFFFFFF,
+                active ? 0x33FFE2A8 : 0x22FFFFFF));
     }
 
     // ------------------------------------------------------------------ layout
@@ -1286,7 +1286,7 @@ final class QuickControls {
         chip.setText(text);
         chip.setTextColor(NovaTheme.TEXT);
         chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        chip.setTypeface(Typeface.DEFAULT_BOLD);
+        chip.setTypeface(NovaType.strong());
         chip.setGravity(Gravity.CENTER);
         chip.setPadding(dp(10), dp(6), dp(10), dp(6));
         chip.setBackground(NovaTheme.pill(activity, 14, 0x1FFFFFFF, 0x22FFFFFF));

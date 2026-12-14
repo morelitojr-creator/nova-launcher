@@ -45,7 +45,7 @@ final class FrostedGlass {
             int h = Math.max(2, root.getHeight() / SCALE);
             Bitmap bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             Canvas canvas = new Canvas(bitmap);
-            canvas.drawColor(0xFF080B12);
+            canvas.drawColor(0xFF0C0D10);
             canvas.scale((float) w / root.getWidth(), (float) h / root.getHeight());
             root.draw(canvas);
             blur(bitmap, 3);

@@ -59,7 +59,7 @@ final class NovaFilesPane extends NovaToolPane {
         ImageView back = iconButton(R.drawable.ic_nav_back, "Back");
         header.addView(back, new LinearLayout.LayoutParams(dp(42), dp(42)));
         TextView title = text("Files", 16f, NovaTheme.TEXT);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTypeface(NovaType.strong());
         title.setPadding(dp(8), 0, 0, 0);
         header.addView(title, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -147,7 +147,7 @@ final class NovaFilesPane extends NovaToolPane {
         labels.setOrientation(LinearLayout.VERTICAL);
         labels.setPadding(dp(12), 0, 0, 0);
         TextView title = text(label, 14f, NovaTheme.TEXT);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTypeface(NovaType.strong());
         labels.addView(title);
         TextView description = text(detail, 11.5f, NovaTheme.DIM);
         description.setSingleLine(true);
@@ -213,7 +213,7 @@ final class NovaFilesPane extends NovaToolPane {
             LinearLayout empty = card(20);
             empty.setGravity(Gravity.CENTER);
             TextView title = text("This folder is empty", 15f, NovaTheme.TEXT);
-            title.setTypeface(Typeface.DEFAULT_BOLD);
+            title.setTypeface(NovaType.strong());
             title.setGravity(Gravity.CENTER);
             empty.addView(title);
             TextView detail = text("Files you save in NOVA tools will appear here.",
@@ -246,7 +246,7 @@ final class NovaFilesPane extends NovaToolPane {
         labels.setOrientation(LinearLayout.VERTICAL);
         labels.setPadding(dp(12), 0, 0, 0);
         TextView name = text(file.getName(), 13.5f, NovaTheme.TEXT);
-        name.setTypeface(Typeface.DEFAULT_BOLD);
+        name.setTypeface(NovaType.strong());
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         labels.addView(name);
@@ -295,7 +295,7 @@ final class NovaFilesPane extends NovaToolPane {
             LinearLayout empty = card(20);
             empty.setGravity(Gravity.CENTER);
             TextView title = text("No picked files", 15f, NovaTheme.TEXT);
-            title.setTypeface(Typeface.DEFAULT_BOLD);
+            title.setTypeface(NovaType.strong());
             title.setGravity(Gravity.CENTER);
             empty.addView(title);
             TextView detail = text("Choose a file with Android's picker to add it here.",
@@ -318,7 +318,7 @@ final class NovaFilesPane extends NovaToolPane {
                 labels.setOrientation(LinearLayout.VERTICAL);
                 labels.setPadding(dp(12), 0, 0, 0);
                 TextView name = text(displayName(uri), 13.5f, NovaTheme.TEXT);
-                name.setTypeface(Typeface.DEFAULT_BOLD);
+                name.setTypeface(NovaType.strong());
                 name.setSingleLine(true);
                 name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
                 labels.addView(name);

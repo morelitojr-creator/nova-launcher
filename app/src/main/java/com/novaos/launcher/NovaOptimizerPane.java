@@ -67,7 +67,7 @@ final class NovaOptimizerPane extends NovaToolPane {
 
         LinearLayout hero = card(20);
         TextView title = text("Optimizer", 19f, NovaTheme.TEXT);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTypeface(NovaType.strong());
         hero.addView(title);
         TextView intro = text("Real device status and actions NOVA can actually perform. "
                 + "Android owns app memory; NOVA will not invent a \"boosted\" number.",
@@ -78,7 +78,7 @@ final class NovaOptimizerPane extends NovaToolPane {
 
         LinearLayout stats = card(20);
         TextView statsTitle = text("Device", 13f, NovaTheme.ACCENT);
-        statsTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        statsTitle.setTypeface(NovaType.strong());
         stats.addView(statsTitle);
         ram = statLine(stats, "Memory");
         battery = statLine(stats, "Battery");
@@ -95,7 +95,7 @@ final class NovaOptimizerPane extends NovaToolPane {
         LinearLayout shizuku = card(20);
         LinearLayout shizukuHead = row();
         TextView shizukuTitle = text("Shizuku", 13f, NovaTheme.ACCENT);
-        shizukuTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        shizukuTitle.setTypeface(NovaType.strong());
         shizukuHead.addView(shizukuTitle, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         shizukuState = text("", 10.5f, NovaTheme.DIM);
@@ -123,7 +123,7 @@ final class NovaOptimizerPane extends NovaToolPane {
         LinearLayout memory = card(20);
         LinearLayout memoryHead = row();
         TextView memoryTitle = text("Memory by app", 13f, NovaTheme.ACCENT);
-        memoryTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        memoryTitle.setTypeface(NovaType.strong());
         memoryHead.addView(memoryTitle, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         memoryState = text("", 10.5f, NovaTheme.DIM);
@@ -144,7 +144,7 @@ final class NovaOptimizerPane extends NovaToolPane {
 
         LinearLayout actions = card(20);
         TextView actionsTitle = text("Actions", 13f, NovaTheme.ACCENT);
-        actionsTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        actionsTitle.setTypeface(NovaType.strong());
         actions.addView(actionsTitle);
         TextView boost = action("Boost now", true);
         LinearLayout.LayoutParams boostLp = new LinearLayout.LayoutParams(
@@ -472,7 +472,7 @@ final class NovaOptimizerPane extends NovaToolPane {
             labels.setOrientation(LinearLayout.VERTICAL);
             labels.setPadding(dp(10), 0, 0, 0);
             TextView name = text(String.valueOf(pm.getApplicationLabel(info)), 13f, NovaTheme.TEXT);
-            name.setTypeface(Typeface.DEFAULT_BOLD);
+            name.setTypeface(NovaType.strong());
             name.setSingleLine(true);
             labels.addView(name);
             TextView detail = text(String.format(Locale.US, "%.1f MB · %d %s",
@@ -553,7 +553,7 @@ final class NovaOptimizerPane extends NovaToolPane {
     private TextView hint(String message, boolean bold) {
         TextView view = text(message, 11.5f, NovaTheme.DIM);
         view.setPadding(dp(2), dp(4), dp(2), dp(4));
-        if (bold) view.setTypeface(Typeface.DEFAULT_BOLD);
+        if (bold) view.setTypeface(NovaType.strong());
         return view;
     }
 

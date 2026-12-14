@@ -8,35 +8,44 @@ import android.util.TypedValue;
 import android.view.View;
 
 /**
- * Liquid Glass. Panes are genuinely translucent so the wallpaper and app content show
+ * Liquid Glass, used only on the floating layer (island, dock, panels, windows); lists and
+ * settings are matte graphite. Panes are genuinely translucent so the wallpaper and app content show
  * through, with a corner specular spot, a bright rim, a beveled inner edge and a faint
  * bounce glow along the bottom. One light direction, one radius scale, one shadow scale.
  */
 final class NovaTheme {
-    static final int BG = 0xFF05070C;          // deepest background
-    static final int SURFACE = 0xFF121826;     // opaque fallback surface
-    static final int TEXT = 0xFFF4F7FC;
-    static final int DIM = 0xFF9BA7BE;
-    static final int ACCENT = 0xFF7AA2FF;
-    static final int ACCENT_2 = 0xFFB98CFF;
+    static final int BG = 0xFF0A0B0D;          // deepest background
+    static final int SURFACE = 0xFF16181C;     // opaque fallback surface
+    static final int TEXT = 0xFFF2F3F5;
+    static final int DIM = 0xFF9A9FA8;
+    static final int ACCENT = 0xFFFFB224;
+    static final int ACCENT_2 = 0xFFC9B79C;
 
     // Cool blue glass, low alpha: the wallpaper should read through the pane.
-    private static final int GLASS_TOP = 0x7A2E4A7A;
-    private static final int GLASS_MID = 0x5C16233A;
-    private static final int GLASS_BOTTOM = 0x52101929;
-    private static final int GLASS_TOP_STRONG = 0x8C35558A;
-    private static final int GLASS_MID_STRONG = 0x7020334F;
-    private static final int GLASS_BOTTOM_STRONG = 0x5C121B2C;
+    private static final int GLASS_TOP = 0x7A3A3D44;
+    private static final int GLASS_MID = 0x5C1B1D21;
+    private static final int GLASS_BOTTOM = 0x52131417;
+    private static final int GLASS_TOP_STRONG = 0x8C40444C;
+    private static final int GLASS_MID_STRONG = 0x7025282D;
+    private static final int GLASS_BOTTOM_STRONG = 0x5C16181B;
 
     // Readability-first pane for panels whose text sits over the bright home clock.
-    private static final int PANEL_TOP = 0xE62B3B55;
-    private static final int PANEL_MID = 0xD91A2436;
-    private static final int PANEL_BOTTOM = 0xCC101724;
+    private static final int PANEL_TOP = 0xE62D3036;
+    private static final int PANEL_MID = 0xD91D2024;
+    private static final int PANEL_BOTTOM = 0xCC131518;
 
     private static final int RIM = 0x30FFFFFF;
     private static final int RIM_INNER = 0x12FFFFFF;
 
+    /** "Solid surfaces": opaque panes instead of glass, for readability and low-end speed. */
+    private static boolean solid;
+
     private NovaTheme() { }
+
+    static void refresh(Context context) {
+        solid = context.getSharedPreferences("nova_launcher", Context.MODE_PRIVATE)
+                .getBoolean("solid_surfaces", false);
+    }
 
     static int dp(Context context, float value) {
         return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value,
@@ -68,6 +77,12 @@ final class NovaTheme {
      * that cannot be captured, so they stay tint-only.
      */
     private static Drawable pane(Context context, float radiusDp, int top, int mid, int bottom, boolean live) {
+        if (solid) {
+            GradientDrawable opaque = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{0xFF22252B, 0xFF181A1E});
+            opaque.setCornerRadius(dp(context, radiusDp));
+            return opaque;
+        }
         boolean backdrop = context instanceof android.app.Activity;
         return new FrostedGlass.Pane(context, radiusDp, top, mid, bottom, live, backdrop);
     }
@@ -80,7 +95,7 @@ final class NovaTheme {
         base.setCornerRadius(radius);
 
         GradientDrawable spot = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x2EFFFFFF, 0x00FFFFFF});
+                GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x14FFFFFF, 0x00FFFFFF});
         spot.setGradientType(GradientDrawable.RADIAL_GRADIENT);
         spot.setGradientRadius(Math.max(dp(context, 24), radius * 2));
         spot.setGradientCenter(0.2f, -0.15f);
@@ -95,7 +110,7 @@ final class NovaTheme {
     static Drawable accentWash(Context context, float radiusDp) {
         GradientDrawable drawable = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{0x337AA2FF, 0x22B98CFF, 0x0D000000});
+                new int[]{0x33FFB224, 0x22C9B79C, 0x0D000000});
         drawable.setCornerRadius(dp(context, radiusDp));
         return drawable;
     }

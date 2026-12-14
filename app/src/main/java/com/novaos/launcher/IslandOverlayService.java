@@ -313,7 +313,7 @@ public final class IslandOverlayService extends Service {
 
         islandHeroIcon = new ImageView(this);
         islandHeroIcon.setImageResource(R.drawable.ic_note);
-        islandHeroIcon.setColorFilter(0xFF9BC2FF);
+        islandHeroIcon.setColorFilter(0xFFFFCB66);
         islandHeroIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         islandHeroIcon.setPadding(dp(22), dp(22), dp(22), dp(22));
         heroTile.addView(islandHeroIcon, new FrameLayout.LayoutParams(
@@ -322,7 +322,7 @@ public final class IslandOverlayService extends Service {
         islandHeroTitle = new TextView(this);
         islandHeroTitle.setTextColor(0xFFFFFFFF);
         islandHeroTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        islandHeroTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        islandHeroTitle.setTypeface(NovaType.strong());
         islandHeroTitle.setGravity(Gravity.CENTER);
         islandHeroTitle.setMaxLines(2);
         islandHeroTitle.setEllipsize(TextUtils.TruncateAt.END);
@@ -332,7 +332,7 @@ public final class IslandOverlayService extends Service {
         islandMusicRow.addView(islandHeroTitle, heroTitleLp);
 
         islandHeroLine = new TextView(this);
-        islandHeroLine.setTextColor(0xFF9AA3B2);
+        islandHeroLine.setTextColor(0xFF9A9FA8);
         islandHeroLine.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         islandHeroLine.setGravity(Gravity.CENTER);
         islandHeroLine.setMaxLines(1);
@@ -352,7 +352,7 @@ public final class IslandOverlayService extends Service {
         islandEqBars = new View[4];
         for (int i = 0; i < islandEqBars.length; i++) {
             View bar = new View(this);
-            bar.setBackground(NovaTheme.pill(this, 2, 0xFF7AA2FF, 0xFF7AA2FF));
+            bar.setBackground(NovaTheme.pill(this, 2, 0xFFFFB224, 0xFFFFB224));
             LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(3), dp(16));
             barLp.leftMargin = dp(1);
             barLp.rightMargin = dp(1);
@@ -370,7 +370,7 @@ public final class IslandOverlayService extends Service {
 
         islandIcon = new ImageView(this);
         islandIcon.setImageResource(R.drawable.ic_sparkle);
-        islandIcon.setColorFilter(0xFF9BC2FF);
+        islandIcon.setColorFilter(0xFFFFCB66);
         islandIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         islandIcon.setContentDescription("NOVA status");
         row.addView(islandIcon, new LinearLayout.LayoutParams(dp(26), dp(26)));
@@ -392,11 +392,11 @@ public final class IslandOverlayService extends Service {
         islandTitle = new TextView(this);
         islandTitle.setTextColor(0xFFFFFFFF);
         islandTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        islandTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        islandTitle.setTypeface(NovaType.strong());
         islandTitle.setSingleLine(true);
         islandTitle.setEllipsize(TextUtils.TruncateAt.END);
         islandDetail = new TextView(this);
-        islandDetail.setTextColor(0xFF9AA3B2);
+        islandDetail.setTextColor(0xFF9A9FA8);
         islandDetail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         islandDetail.setSingleLine(true);
         islandDetail.setEllipsize(TextUtils.TruncateAt.END);
@@ -480,7 +480,7 @@ public final class IslandOverlayService extends Service {
         islandReplyRow.setVisibility(View.GONE);
         islandReplyText = new EditText(this);
         islandReplyText.setHint("Write a reply");
-        islandReplyText.setHintTextColor(0xFF9AA3B2);
+        islandReplyText.setHintTextColor(0xFF9A9FA8);
         islandReplyText.setTextColor(0xFFFFFFFF);
         islandReplyText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         islandReplyText.setSingleLine(true);
@@ -502,7 +502,7 @@ public final class IslandOverlayService extends Service {
         islandSeek.setMax(1000);
         try {
             islandSeek.setProgressTintList(
-                    android.content.res.ColorStateList.valueOf(0xFF7AA2FF));
+                    android.content.res.ColorStateList.valueOf(0xFFFFB224));
             islandSeek.setProgressBackgroundTintList(
                     android.content.res.ColorStateList.valueOf(0x33FFFFFF));
         } catch (RuntimeException ignored) { }
@@ -698,7 +698,7 @@ public final class IslandOverlayService extends Service {
 
     private TextView islandSeekTimeLabel() {
         TextView label = new TextView(this);
-        label.setTextColor(0xFF9AA3B2);
+        label.setTextColor(0xFF9A9FA8);
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
         label.setGravity(Gravity.CENTER);
         label.setLayoutParams(new LinearLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -1205,7 +1205,7 @@ public final class IslandOverlayService extends Service {
 
         if ("timer".equals(islandKind)) {
             setIconIfChanged(islandIcon, R.drawable.ic_timer);
-            islandIcon.setColorFilter(0xFF7AA2FF);
+            islandIcon.setColorFilter(0xFFFFB224);
             setTextIfChanged(islandTitle, state.timerLabel);
             String timerDetail = !TextUtils.isEmpty(state.pomodoroLabel)
                     ? state.pomodoroLabel + (state.timerRunning ? "" : " · paused")
@@ -1218,7 +1218,7 @@ public final class IslandOverlayService extends Service {
                     ? appendStatus(timerDetail, batteryStatus) : compactTimerDetail);
         } else if ("music".equals(islandKind)) {
             setIconIfChanged(islandIcon, shownPlaying ? R.drawable.ic_note : R.drawable.ic_pause);
-            islandIcon.setColorFilter(0xFF9BC2FF);
+            islandIcon.setColorFilter(0xFFFFCB66);
             setTextIfChanged(islandTitle, state.musicTitle);
             String line = (shownPlaying ? "Now playing" : "Paused")
                     + (TextUtils.isEmpty(state.musicDetail) ? "" : " · " + state.musicDetail);
@@ -1232,12 +1232,12 @@ public final class IslandOverlayService extends Service {
             setTextIfChanged(islandHeroLine, heroLine);
         } else if ("charging".equals(islandKind)) {
             setIconIfChanged(islandIcon, R.drawable.ic_bolt);
-            islandIcon.setColorFilter(0xFFFFD166);
+            islandIcon.setColorFilter(0xFF6FD39B);
             setTextIfChanged(islandTitle, "Charging");
             setTextIfChanged(islandDetail, batteryPercent >= 0 ? batteryPercent + "% · plugged in" : "Power connected");
         } else if ("notification".equals(islandKind)) {
             setIconIfChanged(islandIcon, R.drawable.ic_bell);
-            islandIcon.setColorFilter(0xFFB98CFF);
+            islandIcon.setColorFilter(0xFFC9B79C);
             setTextIfChanged(islandTitle, state.notificationTitle);
             String detail = TextUtils.isEmpty(state.notificationDetail) ? "New notification" : state.notificationDetail;
             if (state.notificationCount > 1) detail += " · " + state.notificationCount + " notifications";
@@ -1246,7 +1246,7 @@ public final class IslandOverlayService extends Service {
             islandPackage = state.notificationPackage;
         } else {
             setIconIfChanged(islandIcon, batteryPercent >= 0 ? R.drawable.ic_battery : R.drawable.ic_sparkle);
-            islandIcon.setColorFilter(0xFF9BC2FF);
+            islandIcon.setColorFilter(0xFFFFCB66);
             setTextIfChanged(islandTitle, batteryPercent >= 0 ? "Battery" : "NOVA");
             setTextIfChanged(islandDetail, batteryPercent >= 0
                     ? batteryPercent + "%" + (charging ? " · charging" : " remaining")

@@ -38,12 +38,12 @@ final class NovaTimerPane extends NovaToolPane {
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
         TextView heading = text("Focus timer", 13f, NovaTheme.DIM);
-        heading.setTypeface(Typeface.DEFAULT_BOLD);
+        heading.setTypeface(NovaType.strong());
         heading.setLetterSpacing(0.05f);
         page.addView(heading);
 
         remaining = text("Not set", 38f, NovaTheme.TEXT);
-        remaining.setTypeface(Typeface.DEFAULT_BOLD);
+        remaining.setTypeface(NovaType.mono());
         remaining.setGravity(Gravity.CENTER);
         remaining.setIncludeFontPadding(false);
         remaining.setPadding(0, dp(16), 0, 0);

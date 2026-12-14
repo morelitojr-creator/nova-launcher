@@ -112,7 +112,7 @@ final class NovaWorkspace extends FrameLayout {
         LinearLayout brandBox = new LinearLayout(context);
         brandBox.setOrientation(LinearLayout.VERTICAL);
         TextView brand = text("NOVA tools", landscape ? 11.5f : 12.5f, TEXT);
-        brand.setTypeface(Typeface.DEFAULT_BOLD);
+        brand.setTypeface(NovaType.strong());
         brand.setLetterSpacing(0.01f);
         brandBox.addView(brand);
         TextView sub = text("Floating mini apps", landscape ? 8.5f : 10f, DIM);
@@ -157,7 +157,7 @@ final class NovaWorkspace extends FrameLayout {
         HorizontalScrollView scroller = new HorizontalScrollView(context);
         scroller.setHorizontalScrollBarEnabled(false);
         scroller.setFillViewport(true);
-        scroller.setBackground(NovaTheme.pill(context, 24, 0xCC0B1019, 0));
+        scroller.setBackground(NovaTheme.pill(context, 24, 0xCC101114, 0));
         LinearLayout dock = new LinearLayout(context);
         dock.setGravity(Gravity.CENTER);
         dock.setPadding(px(5), px(4), px(5), px(4));
@@ -221,10 +221,10 @@ final class NovaWorkspace extends FrameLayout {
         ImageView icon = new ImageView(context);
         icon.setImageResource(R.drawable.ic_tools);
         icon.setPadding(px(9), px(9), px(9), px(9));
-        icon.setBackground(NovaTheme.pill(context, 22, 0x327AA2FF, 0));
+        icon.setBackground(NovaTheme.pill(context, 22, 0x32FFB224, 0));
         hero.addView(icon, new LinearLayout.LayoutParams(px(48), px(48)));
         TextView title = text("Your floating workspace", 22f, TEXT);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTypeface(NovaType.strong());
         title.setLetterSpacing(-0.02f);
         title.setPadding(0, px(12), 0, 0);
         hero.addView(title);
@@ -280,7 +280,7 @@ final class NovaWorkspace extends FrameLayout {
             icon.setImageResource(Integer.parseInt(item[2]));
             tile.addView(icon, new LinearLayout.LayoutParams(px(22), px(22)));
             TextView label = text(item[0], 12.5f, TEXT);
-            label.setTypeface(Typeface.DEFAULT_BOLD);
+            label.setTypeface(NovaType.strong());
             label.setPadding(px(8), 0, 0, 0);
             tile.addView(label);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, px(44), 1f);
@@ -372,7 +372,7 @@ final class NovaWorkspace extends FrameLayout {
         picker.setElevation(px(18));
         picker.setClickable(true);
         TextView title = text("NOVA mini apps", 17f, TEXT);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTypeface(NovaType.strong());
         title.setPadding(px(4), 0, 0, px(7));
         picker.addView(title);
         Object[][] items = {
@@ -396,7 +396,7 @@ final class NovaWorkspace extends FrameLayout {
             labels.setOrientation(LinearLayout.VERTICAL);
             labels.setPadding(px(12), 0, 0, 0);
             TextView label = text((String) item[0], 14f, TEXT);
-            label.setTypeface(Typeface.DEFAULT_BOLD);
+            label.setTypeface(NovaType.strong());
             labels.addView(label);
             TextView detail = text((String) item[3], 10.5f, DIM);
             labels.addView(detail);
@@ -499,7 +499,7 @@ final class NovaWorkspace extends FrameLayout {
         big.setContentDescription(label);
         body.addView(big, new LinearLayout.LayoutParams(pxc(64, 40), pxc(64, 40)));
         TextView name = text(label, 18f, TEXT);
-        name.setTypeface(Typeface.DEFAULT_BOLD);
+        name.setTypeface(NovaType.strong());
         name.setGravity(Gravity.CENTER);
         name.setPadding(0, px(10), 0, 0);
         body.addView(name);
@@ -509,9 +509,9 @@ final class NovaWorkspace extends FrameLayout {
         body.addView(packageName);
 
         TextView floating = text("Open floating", 14f, NovaTheme.BG);
-        floating.setTypeface(Typeface.DEFAULT_BOLD);
+        floating.setTypeface(NovaType.strong());
         floating.setGravity(Gravity.CENTER);
-        floating.setBackground(NovaTheme.pill(context, 16, 0xFF7AA2FF, 0));
+        floating.setBackground(NovaTheme.pill(context, 16, 0xFFFFB224, 0));
         Motion.applyPressSoft(floating);
         floating.setOnClickListener(v -> openFloating.run());
         LinearLayout.LayoutParams floatLp = new LinearLayout.LayoutParams(
@@ -576,7 +576,7 @@ final class NovaWorkspace extends FrameLayout {
         titlebar.addView(titleIcon, new LinearLayout.LayoutParams(
                 pxc(18, 13), pxc(18, 13)));
         TextView titleView = text(title, landscape ? 11.5f : 12.5f, TEXT);
-        titleView.setTypeface(Typeface.DEFAULT_BOLD);
+        titleView.setTypeface(NovaType.strong());
         titleView.setSingleLine(true);
         titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         titleView.setGravity(Gravity.CENTER_VERTICAL);

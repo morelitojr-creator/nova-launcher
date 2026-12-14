@@ -33,7 +33,7 @@ final class NovaCalculatorPane extends NovaToolPane {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         display = text("0", 34f, NovaTheme.TEXT);
-        display.setTypeface(Typeface.DEFAULT_BOLD);
+        display.setTypeface(NovaType.mono());
         display.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         display.setSingleLine(true);
         display.setIncludeFontPadding(false);
@@ -73,7 +73,7 @@ final class NovaCalculatorPane extends NovaToolPane {
         boolean clear = "C".equals(label);
         TextView view = text(label, operator || clear ? 22f : 20f,
                 operator ? NovaTheme.ACCENT : clear ? 0xFFFFA8B3 : NovaTheme.TEXT);
-        view.setTypeface(Typeface.DEFAULT_BOLD);
+        view.setTypeface(NovaType.strong());
         view.setGravity(Gravity.CENTER);
         view.setMinHeight(dp(44));
         view.setBackground(operator ? accentWash(16) : clear ? NovaTheme.pill(

@@ -29,7 +29,7 @@ final class NovaHelpPane extends NovaToolPane {
         ImageView icon = icon(R.drawable.ic_app_help, 40, "NOVA Help");
         hero.addView(icon);
         TextView title = text("NOVA help", 19f, NovaTheme.TEXT);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTypeface(NovaType.strong());
         title.setGravity(Gravity.CENTER);
         title.setPadding(0, dp(8), 0, 0);
         hero.addView(title);
@@ -104,7 +104,7 @@ final class NovaHelpPane extends NovaToolPane {
         ImageView icon = icon(iconRes, 26, heading);
         titleRow.addView(icon);
         TextView title = text(heading, 14.5f, NovaTheme.TEXT);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTypeface(NovaType.strong());
         title.setPadding(dp(9), 0, 0, 0);
         titleRow.addView(title, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));

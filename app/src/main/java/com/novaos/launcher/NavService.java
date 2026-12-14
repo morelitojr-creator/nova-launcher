@@ -505,7 +505,7 @@ public class NavService extends AccessibilityService {
                                     int iconRes, String description, Runnable action, Runnable longAction) {
         ImageView button = new ImageView(this);
         button.setImageResource(iconRes);
-        button.setColorFilter(0xFFEAF7FF);
+        button.setColorFilter(0xFFEDEFF2);
         button.setContentDescription(description);
         button.setPadding(dp(12), dp(12), dp(12), dp(12));
         button.setClickable(true);
@@ -610,9 +610,9 @@ public class NavService extends AccessibilityService {
 
     private View makeEdgeSlider(int gravity) {
         FrameLayout track = new FrameLayout(this);
-        track.setBackground(NovaTheme.pill(this, 6, 0x400B1019, 0x33FFFFFF));
+        track.setBackground(NovaTheme.pill(this, 6, 0x40101114, 0x33FFFFFF));
         View fill = new View(this);
-        fill.setBackground(NovaTheme.pill(this, 6, 0xFF7AA2FF, 0x00000000));
+        fill.setBackground(NovaTheme.pill(this, 6, 0xFFFFB224, 0x00000000));
         fill.setPivotY(dp(170));
         fill.setScaleY(0f);
         track.addView(fill, new FrameLayout.LayoutParams(
@@ -774,7 +774,7 @@ public class NavService extends AccessibilityService {
     private void add(LinearLayout pill, int iconRes, String description, Runnable action, Runnable longAction) {
         ImageView b = new ImageView(this);
         b.setImageResource(iconRes);
-        b.setColorFilter(0xFFEAF7FF);
+        b.setColorFilter(0xFFEDEFF2);
         b.setContentDescription(description);
         b.setPadding(dp(12), dp(12), dp(12), dp(12));
         b.setOnClickListener(v -> {
@@ -1010,7 +1010,7 @@ public class NavService extends AccessibilityService {
         name.setText(appLabel);
         name.setTextColor(TEXT);
         name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-        name.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        name.setTypeface(android.graphics.NovaType.strong());
         name.setGravity(Gravity.CENTER);
         name.setSingleLine(true);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);

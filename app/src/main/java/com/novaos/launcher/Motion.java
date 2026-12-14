@@ -15,7 +15,7 @@ final class Motion {
 
     private Motion() { }
 
-    /** NOVA battery-saver profile: shorter transitions and no decorative sweeps. */
+    /** NOVA battery-saver profile: shorter transitions. (The glass sweep was retired: one signature moment, not sheen on everything.) */
     static void setPowerSaver(boolean on) { powerSaver = on; }
 
     private static long duration(long ms) { return powerSaver ? Math.max(80L, ms / 2) : ms; }
@@ -39,7 +39,6 @@ final class Motion {
         view.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
                 .setStartDelay(delay(delayMs)).setDuration(duration(durationMs))
                 .setInterpolator(EASE_OUT).start();
-        if (!powerSaver) FrostedGlass.sweep(view, delayMs);
     }
 
     static void exit(View view, float offsetY, float endScale, long durationMs, Runnable endAction) {
@@ -74,9 +73,8 @@ final class Motion {
         view.animate().alpha(1f).scaleX(1f).scaleY(1f)
                 .setStartDelay(delay(delayMs))
                 .setDuration(duration(durationMs))
-                .setInterpolator(new OvershootInterpolator(1.4f))
+                .setInterpolator(new OvershootInterpolator(0.9f))
                 .start();
-        if (!powerSaver) FrostedGlass.sweep(view, delayMs);
     }
 
     /** Soft scale feedback for ordinary clickable views. */
@@ -95,7 +93,7 @@ final class Motion {
                 ObjectAnimator.ofFloat(view, View.SCALE_Y, 1f),
                 ObjectAnimator.ofFloat(view, View.TRANSLATION_Z, 2f, 0f));
         released.setDuration(300L);
-        released.setInterpolator(new OvershootInterpolator(2.6f));
+        released.setInterpolator(new OvershootInterpolator(1.5f));
         states.addState(new int[]{android.R.attr.state_pressed}, pressed);
         states.addState(new int[]{}, released);
         view.setStateListAnimator(states);
@@ -139,6 +137,6 @@ final class Motion {
         if (view == null || !ValueAnimator.areAnimatorsEnabled()) return;
         view.animate().cancel();
         view.animate().scaleX(1f).scaleY(1f).alpha(1f)
-                .setDuration(300L).setInterpolator(new OvershootInterpolator(3f)).start();
+                .setDuration(300L).setInterpolator(new OvershootInterpolator(1.6f)).start();
     }
 }

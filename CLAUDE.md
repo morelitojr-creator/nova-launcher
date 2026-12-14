@@ -24,9 +24,15 @@ Target device: **vivo 1904 (Y12), Android 11 / Funtouch OS 9.1, 720×1544, densi
 (1dp = 1.8px)**, usually locked to landscape (`lock_landscape=true`). `targetSdk 30` is
 deliberate (matches the phone); `minSdk 26`, `compileSdk 34`, Java 8 source compatibility.
 
-Visual identity (do not restyle casually): translucent "liquid glass" panes over a glow
-wallpaper, one light direction, accent `#7AA2FF`, background `#05070C`, text `#F4F7FC`,
-dim `#9BA7BE`. All surfaces go through `NovaTheme` + `FrostedGlass` (see §4).
+Visual identity (redesigned, owner approved): matte graphite for lists and settings, liquid
+glass only on the floating layer (island, dock, panels, windows), one signal colour (amber
+`#FFB224`) used only for active state / primary action / progress. Background `#0A0B0D`,
+surface `#16181C`, text `#F2F3F5`, dim `#9A9FA8`, secondary sand `#C9B79C`. Type is bundled
+(SIL OFL, `licenses/`): Bricolage Grotesque (clock/titles), Instrument Sans (text),
+JetBrains Mono (calculator/timer digits) via `NovaType`, loaded in `NovaApp`. The glass sweep
+sheen was retired; motion has one signature moment (island morph). Settings has a
+"Solid surfaces" toggle that swaps glass for opaque panes. All surfaces go through
+`NovaTheme` + `FrostedGlass` (see §4). Not compiled locally by the last agent: if Gradle fails, fix forward.
 
 Deliberate removals — **do not re-add without being asked**: floating/freeform/split-screen
 app launching (normal launches only), app-size choices, "convert to NOVA window" for Android

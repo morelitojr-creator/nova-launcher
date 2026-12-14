@@ -78,9 +78,9 @@ final class GlowWallpaperView extends View {
         super.onSizeChanged(width, height, oldWidth, oldHeight);
         glowRadius = Math.max(width, height) * 0.58f;
         blueGlow = new RadialGradient(0f, 0f, glowRadius,
-                new int[]{0x3D739FFF, 0x16739FFF, 0x00080B12}, null, Shader.TileMode.CLAMP);
+                new int[]{0x24FFB224, 0x0AFFB224, 0x000C0D10}, null, Shader.TileMode.CLAMP);
         violetGlow = new RadialGradient(0f, 0f, glowRadius,
-                new int[]{0x337E72D6, 0x127E72D6, 0x00080B12}, null, Shader.TileMode.CLAMP);
+                new int[]{0x1AC9B79C, 0x08C9B79C, 0x000C0D10}, null, Shader.TileMode.CLAMP);
     }
 
     @Override
@@ -88,7 +88,7 @@ final class GlowWallpaperView extends View {
         super.onDraw(canvas);
         float width = getWidth();
         float height = getHeight();
-        canvas.drawColor(0xFF080B12);
+        canvas.drawColor(0xFF0C0D10);
         drawGlow(canvas, width * (0.18f + 0.10f * phase), height * 0.24f, blueGlow);
         drawGlow(canvas, width * (0.82f - 0.08f * phase), height * 0.62f, violetGlow);
         drawGlow(canvas, width * (0.45f + 0.10f * (1f - phase)), height * 1.02f, blueGlow);
@@ -98,12 +98,12 @@ final class GlowWallpaperView extends View {
     static android.graphics.Bitmap snapshot(int width, int height) {
         android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
-        canvas.drawColor(0xFF080B12);
+        canvas.drawColor(0xFF0C0D10);
         float radius = Math.max(width, height) * 0.58f;
         Shader blue = new RadialGradient(0f, 0f, radius,
-                new int[]{0x3D739FFF, 0x16739FFF, 0x00080B12}, null, Shader.TileMode.CLAMP);
+                new int[]{0x24FFB224, 0x0AFFB224, 0x000C0D10}, null, Shader.TileMode.CLAMP);
         Shader violet = new RadialGradient(0f, 0f, radius,
-                new int[]{0x337E72D6, 0x127E72D6, 0x00080B12}, null, Shader.TileMode.CLAMP);
+                new int[]{0x1AC9B79C, 0x08C9B79C, 0x000C0D10}, null, Shader.TileMode.CLAMP);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         float[][] spots = {{0.23f, 0.24f}, {0.78f, 0.62f}, {0.50f, 1.02f}};
         Shader[] shaders = {blue, violet, blue};

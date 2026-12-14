@@ -307,9 +307,9 @@ public final class NovaImeService extends InputMethodService {
 
     private void applyThemeColors() {
         darkTheme = systemDark();
-        fgColor = darkTheme ? 0xFFFFFFFF : 0xFF14213A;
-        dimColor = darkTheme ? 0xFF9AA3B2 : 0xFF5B6B84;
-        accentColor = 0xFF7AA2FF;
+        fgColor = darkTheme ? 0xFFFFFFFF : 0xFF1B1D22;
+        dimColor = darkTheme ? 0xFF9A9FA8 : 0xFF6B7078;
+        accentColor = 0xFFFFB224;
         keyBgDrawable = NovaTheme.pill(this, 11, darkTheme ? 0x33FFFFFF : 0xFFFFFFFF,
                 darkTheme ? 0x26FFFFFF : 0x1F000000);
         enterBgDrawable = NovaTheme.pill(this, 11, accentColor, 0);
@@ -351,12 +351,12 @@ public final class NovaImeService extends InputMethodService {
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(6), dp(8), dp(6), dp(10));
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                darkTheme ? new int[]{0xE62B3B55, 0xD91A2436, 0xCC101724}
-                        : new int[]{0xF2FFFFFF, 0xEAF2F8FF, 0xDFE3EDFB});
+                darkTheme ? new int[]{0xE62D3036, 0xD91D2024, 0xCC131518}
+                        : new int[]{0xF2FFFFFF, 0xEAF4F5F7, 0xDFE6E8EC});
         float r = dp(24);
         bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
         GradientDrawable base = new GradientDrawable();
-        base.setColor(darkTheme ? 0xFF0B1019 : 0xFFEEF3FB);
+        base.setColor(darkTheme ? 0xFF101114 : 0xFFEFF0F2);
         base.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
         panel.setBackground(new android.graphics.drawable.LayerDrawable(new Drawable[]{base, bg}));
         FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(
@@ -371,7 +371,7 @@ public final class NovaImeService extends InputMethodService {
             panel.setPadding(dp(6), dp(4), dp(6), dp(6));
             // The slab is centred, so paint the full-width root with the panel's base
             // colour; otherwise Funtouch fills the side gaps with pure black.
-            frame.setBackgroundColor(darkTheme ? 0xFF0B1019 : 0xFFEEF3FB);
+            frame.setBackgroundColor(darkTheme ? 0xFF101114 : 0xFFEFF0F2);
         }
         frame.addView(panel, panelLp);
 
@@ -390,7 +390,7 @@ public final class NovaImeService extends InputMethodService {
             TextView slot = new TextView(this);
             slot.setTextColor(fgColor);
             slot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-            slot.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            slot.setTypeface(NovaType.medium());
             slot.setSingleLine(true);
             slot.setEllipsize(TextUtils.TruncateAt.END);
             slot.setGravity(Gravity.CENTER);
@@ -419,9 +419,9 @@ public final class NovaImeService extends InputMethodService {
         panel.addView(emojiPanel);
 
         previewBubble = new TextView(this);
-        previewBubble.setTextColor(0xFFFFFFFF);
+        previewBubble.setTextColor(0xFF16130A);
         previewBubble.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
-        previewBubble.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        previewBubble.setTypeface(NovaType.medium());
         previewBubble.setGravity(Gravity.CENTER);
         previewBubble.setPadding(dp(12), dp(4), dp(12), dp(6));
         previewBubble.setBackground(NovaTheme.pill(this, 12, accentColor, 0));
@@ -467,8 +467,8 @@ public final class NovaImeService extends InputMethodService {
         TextView key = new TextView(this);
         key.setGravity(Gravity.CENTER);
         key.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSizeSp);
-        key.setTextColor(bg == enterBgDrawable ? 0xFFFFFFFF : fgColor);
-        key.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        key.setTextColor(bg == enterBgDrawable ? 0xFF16130A : fgColor);
+        key.setTypeface(NovaType.medium());
         Drawable keyOwn = own(bg);
         key.setBackground(keyOwn);
         normalBg.put(key, keyOwn);
