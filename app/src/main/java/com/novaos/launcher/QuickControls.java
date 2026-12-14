@@ -1152,7 +1152,8 @@ final class QuickControls {
     }
 
     private int topInset() {
-        return cutoutTop() + dp(isLandscape() ? 48 : 62);
+        // Flush with the top of the screen, like a dropped shade.
+        return 0;
     }
 
     /** Width of the bounded landscape sheet: wide enough for two columns, not edge-to-edge. */

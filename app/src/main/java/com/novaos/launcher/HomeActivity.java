@@ -874,6 +874,11 @@ public class HomeActivity extends Activity {
 
     private void launch(AppEntry e) {
         closeAppDrawer();
+        if (appDrawer != null) {
+            appDrawer.animate().cancel();
+            appDrawer.setVisibility(View.GONE);
+            appDrawer.setAlpha(1f);
+        }
         Intent i = new Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
                 .setClassName(e.pkg, e.cls)
@@ -922,7 +927,7 @@ public class HomeActivity extends Activity {
     private void buildAppDrawer(FrameLayout host, LinearLayout.LayoutParams searchParams) {
         appDrawer = new FrameLayout(this);
         appDrawer.setVisibility(View.GONE);
-        appDrawer.setBackgroundColor(0x73040911);
+        appDrawer.setBackgroundColor(0x00000000);
         appDrawer.setOnClickListener(v -> closeAppDrawer());
 
         LinearLayout card = new LinearLayout(this);
@@ -1010,35 +1015,6 @@ public class HomeActivity extends Activity {
         cardParams.topMargin = Math.max(dp(40), metrics.heightPixels - height - dp(96));
         appDrawer.addView(appDrawerCard, cardParams);
 
-        title.setOnTouchListener(new View.OnTouchListener() {
-            private float startX, startY;
-            private int left, top;
-            private boolean moved;
-            @Override public boolean onTouch(View view, MotionEvent event) {
-                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) appDrawerCard.getLayoutParams();
-                switch (event.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN:
-                        startX = event.getRawX(); startY = event.getRawY();
-                        left = lp.leftMargin; top = lp.topMargin; moved = false;
-                        return true;
-                    case MotionEvent.ACTION_MOVE:
-                        int dx = Math.round(event.getRawX() - startX);
-                        int dy = Math.round(event.getRawY() - startY);
-                        if (Math.abs(dx) + Math.abs(dy) > dp(5)) moved = true;
-                        if (moved) {
-                            lp.leftMargin = Math.max(0, Math.min(left + dx, appDrawer.getWidth() - appDrawerCard.getWidth()));
-                            lp.topMargin = Math.max(0, Math.min(top + dy, appDrawer.getHeight() - appDrawerCard.getHeight()));
-                            appDrawerCard.setLayoutParams(lp);
-                        }
-                        return true;
-                    case MotionEvent.ACTION_UP:
-                    case MotionEvent.ACTION_CANCEL:
-                        return true;
-                    default:
-                        return true;
-                }
-            }
-        });
         host.addView(appDrawer, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
@@ -1055,9 +1031,17 @@ public class HomeActivity extends Activity {
             drawerRecentTab = false;
             styleDrawerTabs();
             updateDrawerNamesToggle();
-            if (appDrawer.getVisibility() != View.VISIBLE) FrostedGlass.capture(contentFrame);
+            boolean wasVisible = appDrawer.getVisibility() == View.VISIBLE;
+            appDrawer.animate().cancel();
+            if (!wasVisible) FrostedGlass.capture(contentFrame);
             appDrawer.setVisibility(View.VISIBLE);
             appDrawer.setClickable(true);
+            if (wasVisible) {
+                appDrawer.setAlpha(1f);
+            } else {
+                appDrawer.setAlpha(0f);
+                appDrawer.animate().alpha(1f).setDuration(180L).start();
+            }
             appDrawer.bringToFront();
             applyFilter();
         }
@@ -1065,7 +1049,13 @@ public class HomeActivity extends Activity {
 
     private void closeAppDrawer() {
         if (appDrawer != null && appDrawer.getVisibility() == View.VISIBLE) {
-            appDrawer.setVisibility(View.GONE);
+            appDrawer.animate().cancel();
+            appDrawer.animate().alpha(0f).setDuration(160L).withEndAction(() -> {
+                if (appDrawer != null) {
+                    appDrawer.setVisibility(View.GONE);
+                    appDrawer.setAlpha(1f);
+                }
+            }).start();
         }
         if (search != null) search.clearFocus();
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
