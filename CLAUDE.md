@@ -113,6 +113,7 @@ package. The app has **no internet/storage/camera permissions**, by design.
 | `CalculatorEngine.java` | Calculator logic for the calc pane. |
 | `NovaShizuku.java` / `NovaShellService.java` / `INovaShell.aidl` | Shizuku user-service bridge: runs explicit shell commands the user tapped for. |
 | `NavGuardService.java` | Silent foreground service keeping the process alive on Funtouch. |
+| `ScreenRecordService.java` | Screen recording (MediaProjection + MediaCodec video/AAC audio, MediaMuxer → MP4). Mic / playback audio / none; stop from island, notification or tile. |
 | `IslandBootReceiver.java`, `IslandKeepAliveJobService.java` | Restart the overlay island after reboot / periodically. |
 | `Motion.java` | All shared enter/exit/pop/press animations. **§5 is about this file.** |
 | `NovaTheme.java` | Colours and drawable factories (glass panes, pills). |
@@ -374,10 +375,10 @@ dead but harmless; remove only if asked). Movie mode (video file picker → full
 VideoView, island/movie overlay suppressed) is the one remaining "startup mode".
 
 ### Dynamic Island (home copy + `IslandOverlayService`)
-Kinds resolved in `resolveIslandKind`: timer → music → charging → notification → battery
+Kinds resolved in `resolveIslandKind`: recording → timer → music → charging → notification → battery
 (cycle button/swipe rotates when collapsed). Expanded rows: music hero art/title/lyrics/EQ/seek
 bar + session custom actions; notification reply (inline RemoteInput) / dismiss; media
-transport prev/play-pause/next; **Stop timer** button (cancels timer *and* Pomodoro);
+transport prev/play-pause/next; **Stop** button (stops a screen recording, or cancels timer *and* Pomodoro);
 Open-app; cycle sparkle; **Quick Controls button**; nav row (Back/Home/Recents) shown only
 when the docked bar is hidden (`navSurfaceHidden()` = service ready + `bar_hidden`).
 Compact pill detail rules: timer compact shows only phase/running (no cycle, no battery);
@@ -428,7 +429,7 @@ close ×, swipe-up dismiss+stop, tap opens preserving task state via plain `NEW_
 single-shot (see §11); the per-event accessibility churn is suppressed while it's up.
 
 ### Quick Controls (`QuickControls` + `QuickControlsActivity`)
-Tile registry (`TILES`, 16 tiles). Compact = first 8 visible; expanded = all; Edit mode:
+Tile registry (`TILES`, 17 tiles). Compact = first 8 visible; expanded = all; Edit mode:
 reorder ↑↓, show/hide, restore defaults — all persisted (`qc_order`, `qc_hidden`,
 `qc_expanded` in `nova_launcher`). Tiles are focusable with content descriptions; busy tiles
 show "Working…" and disable; unavailable tiles dim to 55%.
@@ -446,6 +447,7 @@ show "Working…" and disable; unavailable tiles dim to 55%.
 | Brightness slider | `SCREEN_BRIGHTNESS` 10..255 (permission asked **once on release**, not per drag tick) | note explains |
 | Volume slider | `AudioManager` MUSIC stream | — |
 | Screenshot / Power / Notifications | NavService commands (panel closes first so it isn't captured) | dimmed "Needs NOVA nav" → accessibility settings |
+| Screen record | audio picker (Microphone / Phone audio / No audio) → `RECORD_AUDIO` if needed → system projection consent → `ScreenRecordService` (MediaProjection + MediaCodec video/AAC, muxed MP4 in `Movies/NOVA` via MediaStore). Tapping while recording stops it. | mic denied → error toast; no consent → nothing starts |
 | Do Not Disturb (**NOVA**) | suppresses island notification previews + timer vibration; alarms/calls pass | labelled "· NOVA" |
 | Battery Saver (**NOVA profile**) | Motion half-duration/no sweeps, glow off, EQ off, island/media polling halved | labelled "· NOVA"; not the system battery saver |
 | Dynamic Island | toggles `island_hidden` pref + state broadcast | — |

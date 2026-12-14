@@ -83,6 +83,8 @@ import java.util.concurrent.Executors;
 public class HomeActivity extends Activity {
 
     private static final int REQUEST_MOVIE = 4102;
+    private static final int REQUEST_SCREEN_RECORD = 4103;
+    private static final int REQUEST_RECORD_AUDIO = 4104;
     static final String EXTRA_OPEN_SETTINGS = "nova_open_settings";
 
     private static final int BG = NovaTheme.BG;
@@ -175,6 +177,7 @@ public class HomeActivity extends Activity {
     private View dynamicIslandRestore;
     private boolean movieMode;
     private boolean keyboardShown;
+    private int pendingRecordAudio = ScreenRecordService.AUDIO_NONE;
     private Runnable movieChromeHider;
 
     // control panel
@@ -352,6 +355,7 @@ public class HomeActivity extends Activity {
             @Override public void requestWriteSettings() { HomeActivity.this.requestWriteSettings(); }
             @Override public void openNovaSettings() { HomeActivity.this.openHomeSettings(); }
             @Override public void powerStateChanged() { applyPowerState(); }
+            @Override public void startScreenRecord(int audioMode) { beginScreenRecord(audioMode); }
         });
         quickControls.build();
         setContentView(frame);
@@ -656,11 +660,72 @@ public class HomeActivity extends Activity {
             }
             return;
         }
+        if (requestCode == REQUEST_SCREEN_RECORD) {
+            if (resultCode == RESULT_OK && data != null) {
+                Intent svc = new Intent(this, ScreenRecordService.class)
+                        .setAction(ScreenRecordService.ACTION_START)
+                        .putExtra(ScreenRecordService.EXTRA_RESULT_CODE, resultCode)
+                        .putExtra(ScreenRecordService.EXTRA_RESULT_DATA, data)
+                        .putExtra(ScreenRecordService.EXTRA_AUDIO, pendingRecordAudio);
+                try {
+                    if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(svc);
+                    else startService(svc);
+                } catch (RuntimeException ex) {
+                    Toast.makeText(this, "Can't start recording", Toast.LENGTH_SHORT).show();
+                }
+            }
+            pendingRecordAudio = ScreenRecordService.AUDIO_NONE;
+            return;
+        }
         if (requestCode == REQUEST_MOVIE && resultCode == RESULT_OK && data != null && data.getData() != null) {
             Uri videoUri = data.getData();
             try { getContentResolver().takePersistableUriPermission(videoUri, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
             catch (SecurityException ignored) { /* the selected URI can still be played for this session */ }
             playMovie(videoUri);
+        }
+    }
+
+    /** Starts the record flow: mic permission (when audio is wanted), then projection consent. */
+    private void beginScreenRecord(int audioMode) {
+        if (ScreenRecordService.isRecording()) {
+            ScreenRecordService.stop(this);
+            return;
+        }
+        if (quickControls != null) quickControls.close();
+        pendingRecordAudio = audioMode;
+        if (audioMode != ScreenRecordService.AUDIO_NONE
+                && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},
+                    REQUEST_RECORD_AUDIO);
+            return;
+        }
+        requestScreenRecordConsent();
+    }
+
+    private void requestScreenRecordConsent() {
+        android.media.projection.MediaProjectionManager manager =
+                (android.media.projection.MediaProjectionManager)
+                        getSystemService(MEDIA_PROJECTION_SERVICE);
+        if (manager == null) return;
+        try {
+            startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_SCREEN_RECORD);
+        } catch (RuntimeException ex) {
+            Toast.makeText(this, "Can't start recording", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQUEST_RECORD_AUDIO) return;
+        if (grantResults.length > 0
+                && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestScreenRecordConsent();
+        } else {
+            pendingRecordAudio = ScreenRecordService.AUDIO_NONE;
+            Toast.makeText(this, "Microphone permission is needed for audio",
+                    Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -1364,8 +1429,12 @@ public class HomeActivity extends Activity {
             restartIslandCollapse();
             renderDynamicIsland();
         });
-        dynamicIslandStop = islandControlButton(R.drawable.ic_win_close, "Stop timer", () -> {
-            DynamicIslandService.cancelPomodoro(this);
+        dynamicIslandStop = islandControlButton(R.drawable.ic_win_close, "Stop", () -> {
+            if ("recording".equals(islandKind)) {
+                ScreenRecordService.stop(this);
+            } else {
+                DynamicIslandService.cancelPomodoro(this);
+            }
             setIslandExpanded(false);
             renderDynamicIsland();
         });
@@ -1770,6 +1839,7 @@ public class HomeActivity extends Activity {
     /** Kind the island will show for this snapshot (same rule render() uses). */
     private String resolveIslandKind(DynamicIslandService.Snapshot state) {
         ArrayList<String> options = new ArrayList<>();
+        if (ScreenRecordService.isRecording()) options.add("recording");
         if (!TextUtils.isEmpty(state.timerLabel)) options.add("timer");
         if (!TextUtils.isEmpty(state.musicTitle)) options.add("music");
         if (charging) options.add("charging");
@@ -2032,7 +2102,15 @@ public class HomeActivity extends Activity {
             hasShownPlaying = true;
         }
 
-        if ("timer".equals(islandKind)) {
+        if ("recording".equals(islandKind)) {
+            setIconIfChanged(dynamicIslandIcon, R.drawable.ic_record);
+            dynamicIslandIcon.setColorFilter(0xFFFF6B6B);
+            setTextIfChanged(dynamicIslandTitle, "Screen recording");
+            String recDetail = ScreenRecordService.elapsedLabel() + " · "
+                    + ScreenRecordService.audioLabel(ScreenRecordService.audioMode());
+            setTextIfChanged(dynamicIslandDetail, islandExpanded
+                    ? appendStatus(recDetail, batteryStatus) : recDetail);
+        } else if ("timer".equals(islandKind)) {
             setIconIfChanged(dynamicIslandIcon, R.drawable.ic_timer);
             dynamicIslandIcon.setColorFilter(0xFFFFB224);
             setTextIfChanged(dynamicIslandTitle, state.timerLabel);
@@ -2100,7 +2178,8 @@ public class HomeActivity extends Activity {
                 }
             }
             if (dynamicIslandStop != null) {
-                dynamicIslandStop.setVisibility(timer ? View.VISIBLE : View.GONE);
+                dynamicIslandStop.setVisibility(
+                        timer || "recording".equals(islandKind) ? View.VISIBLE : View.GONE);
             }
             boolean notif = "notification".equals(islandKind);
             if (dynamicIslandReply != null) {

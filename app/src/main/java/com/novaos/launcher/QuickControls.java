@@ -1,6 +1,7 @@
 package com.novaos.launcher;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
 import android.content.Context;
 import android.content.Intent;
@@ -62,6 +63,8 @@ final class QuickControls {
         void openNovaSettings();
         /** Let the activity react to the NOVA battery-saver profile changing. */
         void powerStateChanged();
+        /** Starts a screen recording; the activity asks for mic access and projection consent. */
+        void startScreenRecord(int audioMode);
     }
 
     // ---- shared state (also read by the island and by DynamicIslandService) ----
@@ -85,6 +88,7 @@ final class QuickControls {
     static final String T_AUTO_BRIGHTNESS = "auto_brightness";
     static final String T_FLASHLIGHT = "flashlight";
     static final String T_SCREENSHOT = "screenshot";
+    static final String T_RECORD = "record";
     static final String T_POWER = "power";
     static final String T_NOTIFICATIONS = "notifications";
     static final String T_ISLAND = "island";
@@ -117,6 +121,7 @@ final class QuickControls {
             new Tile(T_AUTO_BRIGHTNESS, "Auto brightness", R.drawable.ic_sun),
             new Tile(T_FLASHLIGHT, "Flashlight", R.drawable.ic_flashlight),
             new Tile(T_SCREENSHOT, "Screenshot", R.drawable.ic_capture),
+            new Tile(T_RECORD, "Screen record", R.drawable.ic_record),
             new Tile(T_POWER, "Power menu", R.drawable.ic_power),
             new Tile(T_NOTIFICATIONS, "Notifications", R.drawable.ic_nav_controls),
             new Tile(T_ISLAND, "Dynamic Island", R.drawable.ic_sparkle),
@@ -823,6 +828,7 @@ final class QuickControls {
             case T_AUTO_BRIGHTNESS: toggleAutoBrightness(); break;
             case T_FLASHLIGHT: toggleTorch(); break;
             case T_SCREENSHOT: runNavAction(NavService.NAV_SCREENSHOT); break;
+            case T_RECORD: showRecordOptions(); break;
             case T_POWER: runNavAction(NavService.NAV_POWER); break;
             case T_NOTIFICATIONS: runNavAction(NavService.NAV_NOTIFICATIONS); break;
             case T_ISLAND: toggleIsland(); break;
@@ -830,6 +836,22 @@ final class QuickControls {
             case T_CLOCK: actions.openSettings(Settings.ACTION_DATE_SETTINGS); break;
             default: break;
         }
+    }
+
+    /** Audio-source picker before a screen recording; tapping while recording stops it. */
+    private void showRecordOptions() {
+        if (ScreenRecordService.isRecording()) {
+            ScreenRecordService.stop(activity);
+            refresh();
+            return;
+        }
+        final int[] modes = {ScreenRecordService.AUDIO_MIC, ScreenRecordService.AUDIO_PHONE,
+                ScreenRecordService.AUDIO_NONE};
+        CharSequence[] labels = {"Microphone", "Phone audio", "No audio"};
+        new AlertDialog.Builder(activity)
+                .setTitle("Record audio")
+                .setItems(labels, (dialog, which) -> actions.startScreenRecord(modes[which]))
+                .show();
     }
 
     /** Closes the panel first so the capture/power dialog does not include itself. */
@@ -1084,6 +1106,7 @@ final class QuickControls {
             case T_ROTATE: return rotationOn();
             case T_AUTO_BRIGHTNESS: return autoBrightnessOn();
             case T_FLASHLIGHT: return torchOn;
+            case T_RECORD: return ScreenRecordService.isRecording();
             case T_ISLAND: return !islandHidden();
             default: return false;
         }
@@ -1124,6 +1147,11 @@ final class QuickControls {
                 return torchId == null ? "Unavailable" : (torchOn ? "On" : "Off");
             case T_SCREENSHOT:
                 return navReady() ? "Tap to capture" : "Needs NOVA nav";
+            case T_RECORD:
+                return ScreenRecordService.isRecording()
+                        ? ScreenRecordService.elapsedLabel() + " · "
+                                + ScreenRecordService.audioLabel(ScreenRecordService.audioMode())
+                        : "Tap to start";
             case T_POWER:
                 return navReady() ? "Tap to open" : "Needs NOVA nav";
             case T_NOTIFICATIONS:

@@ -422,8 +422,12 @@ public final class IslandOverlayService extends Service {
             restartIslandCollapse();
             render();
         });
-        islandStop = islandControlButton(R.drawable.ic_win_close, "Stop timer", () -> {
-            DynamicIslandService.cancelPomodoro(this);
+        islandStop = islandControlButton(R.drawable.ic_win_close, "Stop", () -> {
+            if ("recording".equals(islandKind)) {
+                ScreenRecordService.stop(this);
+            } else {
+                DynamicIslandService.cancelPomodoro(this);
+            }
             setIslandExpanded(false);
             render();
         });
@@ -889,6 +893,7 @@ public final class IslandOverlayService extends Service {
     /** Kind the island will show for this snapshot (same rule render() uses). */
     private String resolveIslandKind(DynamicIslandService.Snapshot state) {
         ArrayList<String> options = new ArrayList<>();
+        if (ScreenRecordService.isRecording()) options.add("recording");
         if (!TextUtils.isEmpty(state.timerLabel)) options.add("timer");
         if (!TextUtils.isEmpty(state.musicTitle)) options.add("music");
         if (charging) options.add("charging");
@@ -1207,7 +1212,15 @@ public final class IslandOverlayService extends Service {
             hasShownPlaying = true;
         }
 
-        if ("timer".equals(islandKind)) {
+        if ("recording".equals(islandKind)) {
+            setIconIfChanged(islandIcon, R.drawable.ic_record);
+            islandIcon.setColorFilter(0xFFFF6B6B);
+            setTextIfChanged(islandTitle, "Screen recording");
+            String recDetail = ScreenRecordService.elapsedLabel() + " · "
+                    + ScreenRecordService.audioLabel(ScreenRecordService.audioMode());
+            setTextIfChanged(islandDetail, islandExpanded
+                    ? appendStatus(recDetail, batteryStatus) : recDetail);
+        } else if ("timer".equals(islandKind)) {
             setIconIfChanged(islandIcon, R.drawable.ic_timer);
             islandIcon.setColorFilter(0xFFFFB224);
             setTextIfChanged(islandTitle, state.timerLabel);
@@ -1276,7 +1289,8 @@ public final class IslandOverlayService extends Service {
                 }
             }
             if (islandStop != null) {
-                islandStop.setVisibility(timer ? View.VISIBLE : View.GONE);
+                islandStop.setVisibility(
+                        timer || "recording".equals(islandKind) ? View.VISIBLE : View.GONE);
             }
             boolean notif = "notification".equals(islandKind);
             if (islandReply != null) {

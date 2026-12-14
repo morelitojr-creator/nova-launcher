@@ -16,7 +16,11 @@ import android.view.MotionEvent;
  * that was underneath.
  */
 public final class QuickControlsActivity extends Activity {
+    private static final int REQUEST_SCREEN_RECORD = 4103;
+    private static final int REQUEST_RECORD_AUDIO = 4104;
+
     private QuickControls quickControls;
+    private int pendingRecordAudio = ScreenRecordService.AUDIO_NONE;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -47,6 +51,7 @@ public final class QuickControlsActivity extends Activity {
             @Override public void powerStateChanged() {
                 Motion.setPowerSaver(QuickControls.batterySaver(QuickControlsActivity.this));
             }
+            @Override public void startScreenRecord(int audioMode) { beginScreenRecord(audioMode); }
         });
         quickControls.setOnClose(this::finish);
         quickControls.build();
@@ -54,8 +59,72 @@ public final class QuickControlsActivity extends Activity {
         quickControls.open();
     }
 
-    private void openSettings(String action) {
+    /** Starts the record flow: mic permission (when audio is wanted), then projection consent. */
+    private void beginScreenRecord(int audioMode) {
+        if (ScreenRecordService.isRecording()) {
+            ScreenRecordService.stop(this);
+            finish();
+            return;
+        }
+        pendingRecordAudio = audioMode;
+        if (audioMode != ScreenRecordService.AUDIO_NONE
+                && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},
+                    REQUEST_RECORD_AUDIO);
+            return;
+        }
+        requestScreenRecordConsent();
+    }
+
+    private void requestScreenRecordConsent() {
+        android.media.projection.MediaProjectionManager manager =
+                (android.media.projection.MediaProjectionManager)
+                        getSystemService(MEDIA_PROJECTION_SERVICE);
+        if (manager == null) return;
         try {
+            startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_SCREEN_RECORD);
+        } catch (RuntimeException ex) {
+            Toast.makeText(this, "Can't start recording", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_SCREEN_RECORD) return;
+        if (resultCode == RESULT_OK && data != null) {
+            Intent svc = new Intent(this, ScreenRecordService.class)
+                    .setAction(ScreenRecordService.ACTION_START)
+                    .putExtra(ScreenRecordService.EXTRA_RESULT_CODE, resultCode)
+                    .putExtra(ScreenRecordService.EXTRA_RESULT_DATA, data)
+                    .putExtra(ScreenRecordService.EXTRA_AUDIO, pendingRecordAudio);
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(svc);
+                else startService(svc);
+            } catch (RuntimeException ex) {
+                Toast.makeText(this, "Can't start recording", Toast.LENGTH_SHORT).show();
+            }
+            finish();
+        }
+        pendingRecordAudio = ScreenRecordService.AUDIO_NONE;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQUEST_RECORD_AUDIO) return;
+        if (grantResults.length > 0
+                && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestScreenRecordConsent();
+        } else {
+            pendingRecordAudio = ScreenRecordService.AUDIO_NONE;
+            Toast.makeText(this, "Microphone permission is needed for audio",
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void openSettings(String action) {        try {
             startActivity(new Intent(action));
         } catch (ActivityNotFoundException | SecurityException ex) {
             try { startActivity(new Intent(Settings.ACTION_SETTINGS)); }

@@ -154,6 +154,13 @@
             android:name=".NavGuardService"
             android:exported="false" />
 
+        <!-- Screen recording: MediaProjection capture with optional mic/playback audio.
+             MediaProjection requires a foreground service of this type on Android 10+. -->
+        <service
+            android:name=".ScreenRecordService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
         <!-- Read-only access to NOVA's own files when another app is asked to open one.
              The provider refuses shared storage and write modes. -->
         <provider
