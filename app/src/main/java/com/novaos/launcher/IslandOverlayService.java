@@ -305,7 +305,15 @@ public final class IslandOverlayService extends Service {
      */
     private void syncTouchWindow() {
         if (wm == null || islandTouch == null || islandTouch.getParent() == null
-                || island == null || islandTouchLp == null) return;
+                || islandTouchLp == null || island == null) {
+            android.util.Log.d("NovaIslandTouch", "early wm=" + (wm != null)
+                    + " touch=" + (islandTouch != null)
+                    + " parent=" + (islandTouch != null && islandTouch.getParent() != null)
+                    + " lp=" + (islandTouchLp != null) + " island=" + (island != null));
+            handler.removeCallbacks(syncTouch);
+            handler.postDelayed(syncTouch, 500L);
+            return;
+        }
         boolean hiddenMode = isIslandHidden() && !homeVisible && !movieMode;
         // The home island hides itself while this overlay runs, so the touch
         // window must stay active on the home screen too.
@@ -316,6 +324,10 @@ public final class IslandOverlayService extends Service {
                 + " movie=" + movieMode + " vis=" + island.getVisibility()
                 + " size=" + island.getWidth() + "x" + island.getHeight()
                 + " morphing=" + morphing + " home=" + homeVisible);
+        if (island.getWidth() <= 0 || island.getHeight() <= 0) {
+            handler.removeCallbacks(syncTouch);
+            handler.postDelayed(syncTouch, 250L);
+        }
         int w = 1;
         int h = 1;
         int y = 0;
