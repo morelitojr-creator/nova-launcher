@@ -1,5 +1,6 @@
 package com.novaos.launcher;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Rect;
 import android.graphics.Typeface;
@@ -701,9 +702,9 @@ final class NovaWorkspace extends FrameLayout {
         ImageView minimize = chromeButton(R.drawable.ic_win_min, "Minimize " + title);
         ImageView maximize = chromeButton(R.drawable.ic_win_max, "Maximize " + title);
         ImageView close = chromeButton(R.drawable.ic_win_close, "Close " + title);
-        titlebar.addView(minimize, new LinearLayout.LayoutParams(pxc(28, 26), pxc(34, 28)));
-        titlebar.addView(maximize, new LinearLayout.LayoutParams(pxc(28, 26), pxc(34, 28)));
-        titlebar.addView(close, new LinearLayout.LayoutParams(pxc(28, 26), pxc(34, 28)));
+        titlebar.addView(minimize, new LinearLayout.LayoutParams(pxc(38, 32), pxc(40, 34)));
+        titlebar.addView(maximize, new LinearLayout.LayoutParams(pxc(38, 32), pxc(40, 34)));
+        titlebar.addView(close, new LinearLayout.LayoutParams(pxc(38, 32), pxc(40, 34)));
         column.addView(titlebar);
 
         FrameLayout body = new FrameLayout(context);
@@ -712,10 +713,24 @@ final class NovaWorkspace extends FrameLayout {
         body.addView(content, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        View rightStrip = new View(context);
+        rightStrip.setContentDescription("Resize " + title + " width");
+        FrameLayout.LayoutParams rightLp = new FrameLayout.LayoutParams(
+                px(12), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.RIGHT);
+        rightLp.topMargin = pxc(40, 34);
+        rightLp.bottomMargin = pxc(36, 32);
+        frame.addView(rightStrip, rightLp);
+        View bottomStrip = new View(context);
+        bottomStrip.setContentDescription("Resize " + title + " height");
+        FrameLayout.LayoutParams bottomLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, px(12), Gravity.BOTTOM);
+        bottomLp.rightMargin = pxc(36, 32);
+        frame.addView(bottomStrip, bottomLp);
+
         ImageView grip = chromeButton(R.drawable.ic_win_grip, "Resize " + title);
         grip.setAlpha(0.8f);
         FrameLayout.LayoutParams gripLp = new FrameLayout.LayoutParams(
-                pxc(28, 24), pxc(28, 24), Gravity.RIGHT | Gravity.BOTTOM);
+                pxc(36, 32), pxc(36, 32), Gravity.RIGHT | Gravity.BOTTOM);
         frame.addView(grip, gripLp);
 
         width = Math.min(width, Math.max(pxc(260, 200), dm.widthPixels - px(20)));
@@ -734,7 +749,9 @@ final class NovaWorkspace extends FrameLayout {
         minimize.setOnClickListener(v -> minimizeToBubble(record));
         maximize.setOnClickListener(v -> maximize(record));
         close.setOnClickListener(v -> closeWindow(record));
-        grip.setOnTouchListener((v, event) -> resize(record, event));
+        grip.setOnTouchListener((v, event) -> resizeMode(record, event, 3));
+        rightStrip.setOnTouchListener((v, event) -> resizeMode(record, event, 1));
+        bottomStrip.setOnTouchListener((v, event) -> resizeMode(record, event, 2));
         frame.setOnClickListener(v -> focus(record));
         hideWelcome();
         focus(record);
@@ -868,7 +885,7 @@ final class NovaWorkspace extends FrameLayout {
         }
     }
 
-    private boolean resize(Window record, MotionEvent event) {
+    private boolean resizeMode(Window record, MotionEvent event, int mode) {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 focus(record);
@@ -879,8 +896,12 @@ final class NovaWorkspace extends FrameLayout {
                 return true;
             case MotionEvent.ACTION_MOVE:
                 if (record.maximized) return true;
-                record.w = Math.max(pxc(260, 180), record.gw + (int) event.getRawX() - record.gx);
-                record.h = Math.max(pxc(220, 140), record.gh + (int) event.getRawY() - record.gy);
+                if (mode == 1 || mode == 3) {
+                    record.w = Math.max(pxc(260, 180), record.gw + (int) event.getRawX() - record.gx);
+                }
+                if (mode == 2 || mode == 3) {
+                    record.h = Math.max(pxc(220, 140), record.gh + (int) event.getRawY() - record.gy);
+                }
                 clamp(record);
                 applyBounds(record);
                 return true;
@@ -924,26 +945,54 @@ final class NovaWorkspace extends FrameLayout {
     }
 
     private void maximize(Window window) {
+        final int fromX = window.x, fromY = window.y, fromW = window.w, fromH = window.h;
+        int toX, toY, toW, toH;
         if (window.maximized) {
             window.maximized = false;
-            window.x = window.oldX;
-            window.y = window.oldY;
-            window.w = window.oldW;
-            window.h = window.oldH;
+            toX = window.oldX;
+            toY = window.oldY;
+            toW = window.oldW;
+            toH = window.oldH;
         } else {
             window.oldX = window.x;
             window.oldY = window.y;
             window.oldW = window.w;
             window.oldH = window.h;
             window.maximized = true;
-            window.x = 0;
-            window.y = 0;
-            window.w = Math.max(pxc(260, 180), desktop.getWidth());
-            window.h = Math.max(pxc(220, 140), desktop.getHeight());
+            toX = 0;
+            toY = 0;
+            toW = Math.max(pxc(260, 180), desktop.getWidth());
+            toH = Math.max(pxc(220, 140), desktop.getHeight());
         }
-        clamp(window);
-        applyBounds(window);
-        settleWindow(window.frame);
+        int maxW = Math.max(pxc(260, 180), desktop.getWidth() - px(8));
+        int maxH = Math.max(pxc(220, 140), desktop.getHeight() - px(8));
+        toW = Math.min(toW, maxW);
+        toH = Math.min(toH, maxH);
+        toX = Math.max(0, Math.min(toX, Math.max(0, desktop.getWidth() - toW)));
+        toY = Math.max(0, Math.min(toY, Math.max(0, desktop.getHeight() - toH)));
+        if (desktop.getWidth() <= 0 || desktop.getHeight() <= 0
+                || (fromX == toX && fromY == toY && fromW == toW && fromH == toH)) {
+            window.x = toX;
+            window.y = toY;
+            window.w = toW;
+            window.h = toH;
+            applyBounds(window);
+            return;
+        }
+        final int fX = fromX, fY = fromY, fW = fromW, fH = fromH;
+        final int tX = toX, tY = toY, tW = toW, tH = toH;
+        ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
+        anim.setDuration(240L);
+        anim.setInterpolator(new DecelerateInterpolator(1.7f));
+        anim.addUpdateListener(a -> {
+            float f = (Float) a.getAnimatedValue();
+            window.x = fX + Math.round((tX - fX) * f);
+            window.y = fY + Math.round((tY - fY) * f);
+            window.w = fW + Math.round((tW - fW) * f);
+            window.h = fH + Math.round((tH - fH) * f);
+            applyBounds(window);
+        });
+        anim.start();
     }
 
     private void settleWindow(View view) {

@@ -101,6 +101,9 @@
         <service
             android:name=".FloatToolsService"
             android:exported="false" />
+        <receiver
+            android:name=".ToolDisableReceiver"
+            android:exported="false" />
 
         <!-- Microphone-permission trampoline for in-keyboard voice typing. -->
         <activity
