@@ -704,12 +704,16 @@ final class NovaMusicPane extends NovaToolPane {
         }));
     }
 
-    /** HTTP transport with the VR client's identity (the headers overload of
-     *  MediaPlayer.setDataSource misroutes https on this ROM). */
+    /** HTTP transport for signed googlevideo urls. Those urls are bound to
+     *  the exact source IP of the player request (the ip= param); a plain
+     *  HttpURLConnection may egress via a different IPv6 privacy address or
+     *  IPv4 NAT and gets HTTP 403. When the url carries an IPv6 ip=, bind
+     *  the socket source to that address and speak HTTP over raw TLS. */
     private static final class HttpMediaSource extends android.media.MediaDataSource {
         private final String url;
         private final String userAgent;
         private HttpURLConnection conn;
+        private java.net.Socket sock;
         private InputStream in;
         private long pos = -1;
         private long totalSize = -1;
@@ -723,6 +727,30 @@ final class NovaMusicPane extends NovaToolPane {
         HttpMediaSource(String url, String userAgent) {
             this.url = url;
             this.userAgent = userAgent;
+        }
+
+        private static String stripPot(String u) {
+            int at = u.indexOf("pot=");
+            if (at < 0) return u;
+            int amp = u.indexOf('&', at);
+            if (amp >= 0) return u.substring(0, at - 1) + u.substring(amp);
+            return u.substring(0, at - 1);
+        }
+
+        private static String queryParam(String u, String name) {
+            int q = u.indexOf('?');
+            if (q < 0) return null;
+            for (String part : u.substring(q + 1).split("&")) {
+                int eq = part.indexOf('=');
+                if (eq > 0 && part.substring(0, eq).equals(name)) {
+                    try {
+                        return java.net.URLDecoder.decode(part.substring(eq + 1), "UTF-8");
+                    } catch (Exception e) {
+                        return part.substring(eq + 1);
+                    }
+                }
+            }
+            return null;
         }
 
         private HttpURLConnection openOnce(String target, long offset)
@@ -739,53 +767,161 @@ final class NovaMusicPane extends NovaToolPane {
             return c;
         }
 
-        private static String stripPot(String u) {
-            int at = u.indexOf("pot=");
-            if (at < 0) return u;
-            int amp = u.indexOf('&', at);
-            // drop the whole pot=... param (at-1 is the preceding '?' or '&')
-            if (amp >= 0) return u.substring(0, at - 1) + u.substring(amp);
-            return u.substring(0, at - 1);
+        private void noteHeaders(String contentRange, long contentLength, long offset) {
+            if (contentRange != null) {
+                int slash = contentRange.lastIndexOf('/');
+                if (slash >= 0) {
+                    try {
+                        totalSize = Long.parseLong(contentRange.substring(slash + 1).trim());
+                        return;
+                    } catch (NumberFormatException ignored) { }
+                }
+            }
+            if (contentLength >= 0) {
+                totalSize = offset > 0 ? contentLength + offset : contentLength;
+            }
         }
 
-        private HttpURLConnection open(long offset) throws java.io.IOException {
+        /** Raw TLS GET bound to the ipv6 in the url's ip= param. */
+        private InputStream openBound(String target, long offset, java.net.Inet6Address local)
+                throws java.io.IOException {
+            URL u = new URL(target);
+            java.net.InetAddress remote = null;
+            for (java.net.InetAddress a : java.net.InetAddress.getAllByName(u.getHost())) {
+                if (a instanceof java.net.Inet6Address) { remote = a; break; }
+                if (remote == null) remote = a;
+            }
+            if (remote == null) throw new java.io.IOException("no address for host");
+            javax.net.ssl.SSLSocketFactory factory =
+                    (javax.net.ssl.SSLSocketFactory) javax.net.ssl.SSLSocketFactory.getDefault();
+            javax.net.ssl.SSLSocket socket =
+                    (javax.net.ssl.SSLSocket) factory.createSocket();
+            socket.bind(new java.net.InetSocketAddress(local, 0));
+            socket.connect(new java.net.InetSocketAddress(remote, 443), 15000);
+            socket.setSoTimeout(20000);
+            try {
+                javax.net.ssl.SSLParameters params = socket.getSSLParameters();
+                params.setServerNames(java.util.Collections.singletonList(
+                        new javax.net.ssl.SNIHostName(u.getHost())));
+                socket.setSSLParameters(params);
+            } catch (Exception ignored) { }
+            sock = socket;
+            socket.startHandshake();
+            String path = u.getPath() + (u.getQuery() != null ? "?" + u.getQuery() : "");
+            StringBuilder req = new StringBuilder();
+            req.append("GET ").append(path).append(" HTTP/1.1\r\n");
+            req.append("Host: ").append(u.getHost()).append("\r\n");
+            req.append("User-Agent: ").append(userAgent).append("\r\n");
+            req.append("Referer: https://music.youtube.com/\r\n");
+            req.append("Connection: close\r\n");
+            if (offset > 0) req.append("Range: bytes=").append(offset).append("-\r\n");
+            req.append("\r\n");
+            OutputStream out = socket.getOutputStream();
+            out.write(req.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            out.flush();
+            InputStream raw = socket.getInputStream();
+            // read status line + headers byte-wise until blank line
+            StringBuilder head = new StringBuilder();
+            int matched = 0;
+            int b;
+            byte[] endSeq = {'\r', '\n', '\r', '\n'};
+            while ((b = raw.read()) >= 0) {
+                head.append((char) b);
+                if (b == endSeq[matched]) {
+                    matched++;
+                    if (matched == 4) break;
+                } else {
+                    matched = (b == '\r') ? 1 : 0;
+                }
+                if (head.length() > 65536) break;
+            }
+            String headText = head.toString();
+            String firstLine = headText.length() > 0 ? headText.split("\r\n")[0] : "";
+            int code = -1;
+            try {
+                String[] parts = firstLine.split(" ");
+                if (parts.length >= 2) code = Integer.parseInt(parts[1]);
+            } catch (Exception ignored) { }
+            String contentRange = null;
+            long contentLength = -1;
+            boolean chunked = false;
+            for (String line : headText.split("\r\n")) {
+                int colon = line.indexOf(':');
+                if (colon <= 0) continue;
+                String name = line.substring(0, colon).trim().toLowerCase(java.util.Locale.ROOT);
+                String value = line.substring(colon + 1).trim();
+                if (name.equals("content-range")) contentRange = value;
+                else if (name.equals("content-length")) {
+                    try { contentLength = Long.parseLong(value); } catch (Exception ignored) { }
+                } else if (name.equals("transfer-encoding")
+                        && value.toLowerCase(java.util.Locale.ROOT).contains("chunked")) {
+                    chunked = true;
+                }
+            }
+            android.util.Log.d("NovaMusic", "bound-http code=" + code + " offset=" + offset
+                    + " len=" + contentLength + " chunked=" + chunked);
+            if (code != 200 && code != 206) {
+                throw new java.io.IOException("bound http " + code);
+            }
+            noteHeaders(contentRange, contentLength, offset);
+            if (chunked) {
+                return new ChunkedInputStream(raw);
+            }
+            return raw;
+        }
+
+        private InputStream openStreamAt(long offset) throws java.io.IOException {
+            String ip = queryParam(url, "ip");
+            java.net.Inet6Address local6 = null;
+            if (ip != null && ip.contains(":")) {
+                try {
+                    java.net.InetAddress a = java.net.InetAddress.getByName(ip);
+                    if (a instanceof java.net.Inet6Address) local6 = (java.net.Inet6Address) a;
+                } catch (Exception ignored) { }
+            }
+            if (local6 != null) {
+                try {
+                    return openBound(url, offset, local6);
+                } catch (java.io.IOException first) {
+                    if (url.contains("pot=")) {
+                        android.util.Log.d("NovaMusic", "bound retry nopot: " + first.getMessage());
+                        try { closeQuietly(); } catch (Exception ignored) { }
+                        return openBound(stripPot(url), offset, local6);
+                    }
+                    throw first;
+                }
+            }
             HttpURLConnection c = openOnce(url, offset);
             android.util.Log.d("NovaMusic", "http code=" + c.getResponseCode()
                     + " offset=" + offset + " len=" + c.getContentLengthLong()
                     + " pot=" + url.contains("pot="));
             if (c.getResponseCode() == 403 && url.contains("pot=")) {
-                // A pot minted for a different platform than this URL's client
-                // (e.g. WEB streaming token on an ANDROID_VR url) 403s; retry bare.
                 try { c.disconnect(); } catch (Exception ignored) { }
                 c = openOnce(stripPot(url), offset);
                 android.util.Log.d("NovaMusic", "http retry-nopot code="
                         + c.getResponseCode() + " len=" + c.getContentLengthLong());
             }
-            String range = c.getHeaderField("Content-Range");
-            if (range != null) {
-                int slash = range.lastIndexOf('/');
-                if (slash >= 0) {
-                    try {
-                        totalSize = Long.parseLong(range.substring(slash + 1).trim());
-                    } catch (NumberFormatException ignored) { }
-                }
-            }
-            if (totalSize < 0) {
-                totalSize = c.getContentLengthLong();
-            }
-            return c;
+            conn = c;
+            noteHeaders(c.getHeaderField("Content-Range"), c.getContentLengthLong(), offset);
+            return c.getInputStream();
+        }
+
+        private void closeQuietly() {
+            try { if (in != null) in.close(); } catch (Exception ignored) { }
+            try { if (sock != null) sock.close(); } catch (Exception ignored) { }
+            try { if (conn != null) conn.disconnect(); } catch (Exception ignored) { }
+            in = null;
+            sock = null;
+            conn = null;
+            pos = -1;
         }
 
         @Override
         public synchronized int readAt(long position, byte[] buffer, int offset, int size) {
             try {
                 if (position != pos || in == null) {
-                    if (in != null) {
-                        try { in.close(); } catch (Exception ignored) { }
-                    }
-                    if (conn != null) conn.disconnect();
-                    conn = open(position);
-                    in = conn.getInputStream();
+                    closeQuietly();
+                    in = openStreamAt(position);
                     pos = position;
                 }
                 int total = 0;
@@ -807,23 +943,100 @@ final class NovaMusicPane extends NovaToolPane {
         public synchronized long getSize() {
             try {
                 if (totalSize < 0) {
-                    HttpURLConnection c = open(0);
-                    try (InputStream ignored = c.getInputStream()) { }
-                    c.disconnect();
+                    InputStream probe = openStreamAt(0);
+                    try { probe.close(); } catch (Exception ignored) { }
+                    closeQuietly();
                 }
-            } catch (Exception ignored) { }
+            } catch (Exception e) {
+                android.util.Log.d("NovaMusic", "getSize failed e=" + e.getClass().getSimpleName());
+            }
             return totalSize > 0 ? totalSize : -1;
         }
 
         @Override
         public synchronized void close() {
+            closeQuietly();
+        }
+    }
+
+    private static final class ChunkedInputStream extends InputStream {
+        private final InputStream in;
+        private long remainingInChunk;
+        private boolean done;
+        private final byte[] crlf = new byte[2];
+        private int crlfRead;
+
+        ChunkedInputStream(InputStream in) {
+            this.in = in;
+        }
+
+        private boolean readChunkSize() throws java.io.IOException {
+            StringBuilder line = new StringBuilder();
+            int b;
+            while ((b = in.read()) >= 0) {
+                if (b == '\n') break;
+                if (b != '\r') line.append((char) b);
+                if (line.length() > 64) break;
+            }
+            if (line.length() == 0) return false;
+            int semi = line.indexOf(";");
+            String num = semi >= 0 ? line.substring(0, semi) : line.toString();
             try {
-                if (in != null) in.close();
-            } catch (Exception ignored) { }
-            if (conn != null) conn.disconnect();
-            in = null;
-            conn = null;
-            pos = -1;
+                remainingInChunk = Long.parseLong(num.trim(), 16);
+            } catch (NumberFormatException e) {
+                return false;
+            }
+            if (remainingInChunk == 0) {
+                // consume trailers until blank line
+                int prev = -1;
+                while ((b = in.read()) >= 0) {
+                    if (b == '\n' && prev == '\r') {
+                        // header block end handled loosely: stop at empty line pair
+                    }
+                    prev = b;
+                    if (b == '\n') {
+                        // peek next char logic skipped; trailers are rare/absent
+                        break;
+                    }
+                }
+                done = true;
+                return false;
+            }
+            crlfRead = 0;
+            return true;
+        }
+
+        @Override
+        public int read(byte[] buf, int off, int len) throws java.io.IOException {
+            if (done) return -1;
+            if (remainingInChunk == 0 && !readChunkSize()) return -1;
+            int toRead = (int) Math.min(len, remainingInChunk);
+            int r = in.read(buf, off, toRead);
+            if (r < 0) { done = true; return -1; }
+            remainingInChunk -= r;
+            if (remainingInChunk == 0) {
+                // consume trailing CRLF after chunk data
+                int guard = 0;
+                while (crlfRead < 2 && guard++ < 4) {
+                    int b = in.read();
+                    if (b < 0) break;
+                    if (b == '\r' || b == '\n') crlfRead++;
+                    else break;
+                }
+            }
+            return r;
+        }
+
+        @Override
+        public int read() throws java.io.IOException {
+            byte[] one = new byte[1];
+            int r = read(one, 0, 1);
+            return r < 0 ? -1 : one[0] & 0xff;
+        }
+
+        @Override
+        public void close() throws java.io.IOException {
+            in.close();
         }
     }
 
