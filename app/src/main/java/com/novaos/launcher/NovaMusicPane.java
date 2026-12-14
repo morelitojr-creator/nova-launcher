@@ -806,93 +806,106 @@ final class NovaMusicPane extends NovaToolPane {
             }
         }
 
-        /** Raw TLS GET bound to the ipv6 in the url's ip= param. */
+        /** Raw TLS GET bound to the ipv6 in the url's ip= param, following redirects. */
         private InputStream openBound(String target, long offset, java.net.Inet6Address local)
                 throws java.io.IOException {
-            URL u = new URL(target);
-            java.net.InetAddress remote = null;
-            for (java.net.InetAddress a : java.net.InetAddress.getAllByName(u.getHost())) {
-                if (a instanceof java.net.Inet6Address) { remote = a; break; }
-                if (remote == null) remote = a;
-            }
-            if (remote == null) throw new java.io.IOException("no address for host");
-            javax.net.ssl.SSLSocketFactory factory =
-                    (javax.net.ssl.SSLSocketFactory) javax.net.ssl.SSLSocketFactory.getDefault();
-            javax.net.ssl.SSLSocket socket =
-                    (javax.net.ssl.SSLSocket) factory.createSocket();
-            socket.bind(new java.net.InetSocketAddress(local, 0));
-            socket.connect(new java.net.InetSocketAddress(remote, 443), 15000);
-            socket.setSoTimeout(20000);
-            dbg("bound local=" + socket.getLocalAddress() + " remote=" + remote);
-            try {
-                javax.net.ssl.SSLParameters params = socket.getSSLParameters();
-                params.setServerNames(java.util.Collections.singletonList(
-                        new javax.net.ssl.SNIHostName(u.getHost())));
-                socket.setSSLParameters(params);
-            } catch (Exception ignored) { }
-            sock = socket;
-            socket.startHandshake();
-            String path = u.getPath() + (u.getQuery() != null ? "?" + u.getQuery() : "");
-            StringBuilder req = new StringBuilder();
-            req.append("GET ").append(path).append(" HTTP/1.1\r\n");
-            req.append("Host: ").append(u.getHost()).append("\r\n");
-            req.append("User-Agent: ").append(userAgent).append("\r\n");
-
-            req.append("Connection: close\r\n");
-            if (offset > 0) req.append("Range: bytes=").append(offset).append("-\r\n");
-            req.append("\r\n");
-            OutputStream out = socket.getOutputStream();
-            out.write(req.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            out.flush();
-            InputStream raw = socket.getInputStream();
-            // read status line + headers byte-wise until blank line
-            StringBuilder head = new StringBuilder();
-            int matched = 0;
-            int b;
-            byte[] endSeq = {'\r', '\n', '\r', '\n'};
-            while ((b = raw.read()) >= 0) {
-                head.append((char) b);
-                if (b == endSeq[matched]) {
-                    matched++;
-                    if (matched == 4) break;
-                } else {
-                    matched = (b == '\r') ? 1 : 0;
+            String current = target;
+            for (int hop = 0; hop <= 5; hop++) {
+                URL u = new URL(current);
+                java.net.InetAddress remote = null;
+                for (java.net.InetAddress a : java.net.InetAddress.getAllByName(u.getHost())) {
+                    if (a instanceof java.net.Inet6Address) { remote = a; break; }
+                    if (remote == null) remote = a;
                 }
-                if (head.length() > 65536) break;
-            }
-            String headText = head.toString();
-            String firstLine = headText.length() > 0 ? headText.split("\r\n")[0] : "";
-            int code = -1;
-            try {
-                String[] parts = firstLine.split(" ");
-                if (parts.length >= 2) code = Integer.parseInt(parts[1]);
-            } catch (Exception ignored) { }
-            String contentRange = null;
-            long contentLength = -1;
-            boolean chunked = false;
-            for (String line : headText.split("\r\n")) {
-                int colon = line.indexOf(':');
-                if (colon <= 0) continue;
-                String name = line.substring(0, colon).trim().toLowerCase(java.util.Locale.ROOT);
-                String value = line.substring(colon + 1).trim();
-                if (name.equals("content-range")) contentRange = value;
-                else if (name.equals("content-length")) {
-                    try { contentLength = Long.parseLong(value); } catch (Exception ignored) { }
-                } else if (name.equals("transfer-encoding")
-                        && value.toLowerCase(java.util.Locale.ROOT).contains("chunked")) {
-                    chunked = true;
+                if (remote == null) throw new java.io.IOException("no address for host");
+                javax.net.ssl.SSLSocketFactory factory =
+                        (javax.net.ssl.SSLSocketFactory) javax.net.ssl.SSLSocketFactory.getDefault();
+                javax.net.ssl.SSLSocket socket =
+                        (javax.net.ssl.SSLSocket) factory.createSocket();
+                socket.bind(new java.net.InetSocketAddress(local, 0));
+                socket.connect(new java.net.InetSocketAddress(remote, 443), 15000);
+                socket.setSoTimeout(20000);
+                dbg("bound local=" + socket.getLocalAddress() + " remote=" + remote);
+                try {
+                    javax.net.ssl.SSLParameters params = socket.getSSLParameters();
+                    params.setServerNames(java.util.Collections.singletonList(
+                            new javax.net.ssl.SNIHostName(u.getHost())));
+                    socket.setSSLParameters(params);
+                } catch (Exception ignored) { }
+                sock = socket;
+                socket.startHandshake();
+                String path = u.getPath() + (u.getQuery() != null ? "?" + u.getQuery() : "");
+                StringBuilder req = new StringBuilder();
+                req.append("GET ").append(path).append(" HTTP/1.1\r\n");
+                req.append("Host: ").append(u.getHost()).append("\r\n");
+                req.append("User-Agent: ").append(userAgent).append("\r\n");
+                req.append("Connection: close\r\n");
+                if (offset > 0) req.append("Range: bytes=").append(offset).append("-\r\n");
+                req.append("\r\n");
+                OutputStream out = socket.getOutputStream();
+                out.write(req.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                out.flush();
+                InputStream raw = socket.getInputStream();
+                StringBuilder head = new StringBuilder();
+                int matched = 0;
+                int b;
+                byte[] endSeq = {'\r', '\n', '\r', '\n'};
+                while ((b = raw.read()) >= 0) {
+                    head.append((char) b);
+                    if (b == endSeq[matched]) {
+                        matched++;
+                        if (matched == 4) break;
+                    } else {
+                        matched = (b == '\r') ? 1 : 0;
+                    }
+                    if (head.length() > 65536) break;
                 }
+                String headText = head.toString();
+                String firstLine = headText.length() > 0 ? headText.split("\r\n")[0] : "";
+                int code = -1;
+                try {
+                    String[] parts = firstLine.split(" ");
+                    if (parts.length >= 2) code = Integer.parseInt(parts[1]);
+                } catch (Exception ignored) { }
+                String contentRange = null;
+                String location = null;
+                long contentLength = -1;
+                boolean chunked = false;
+                for (String line : headText.split("\r\n")) {
+                    int colon = line.indexOf(':');
+                    if (colon <= 0) continue;
+                    String name = line.substring(0, colon).trim().toLowerCase(java.util.Locale.ROOT);
+                    String value = line.substring(colon + 1).trim();
+                    if (name.equals("content-range")) contentRange = value;
+                    else if (name.equals("location")) location = value;
+                    else if (name.equals("content-length")) {
+                        try { contentLength = Long.parseLong(value); } catch (Exception ignored) { }
+                    } else if (name.equals("transfer-encoding")
+                            && value.toLowerCase(java.util.Locale.ROOT).contains("chunked")) {
+                        chunked = true;
+                    }
+                }
+                dbg("bound-http code=" + code + " offset=" + offset
+                        + " len=" + contentLength + " chunked=" + chunked + " hop=" + hop);
+                if ((code == 301 || code == 302 || code == 303 || code == 307 || code == 308)
+                        && location != null && hop < 5) {
+                    dbg("bound redirect to host="
+                            + new URL(new URL(current), location).getHost());
+                    try { socket.close(); } catch (Exception ignored) { }
+                    sock = null;
+                    current = new URL(new URL(current), location).toString();
+                    continue;
+                }
+                if (code != 200 && code != 206) {
+                    throw new java.io.IOException("bound http " + code);
+                }
+                noteHeaders(contentRange, contentLength, offset);
+                if (chunked) {
+                    return new ChunkedInputStream(raw);
+                }
+                return raw;
             }
-            dbg( "bound-http code=" + code + " offset=" + offset
-                    + " len=" + contentLength + " chunked=" + chunked);
-            if (code != 200 && code != 206) {
-                throw new java.io.IOException("bound http " + code);
-            }
-            noteHeaders(contentRange, contentLength, offset);
-            if (chunked) {
-                return new ChunkedInputStream(raw);
-            }
-            return raw;
+            throw new java.io.IOException("bound redirect loop");
         }
 
         private InputStream openStreamAt(long offset) throws java.io.IOException {
