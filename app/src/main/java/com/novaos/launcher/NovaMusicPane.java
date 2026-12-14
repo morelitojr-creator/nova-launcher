@@ -568,6 +568,7 @@ final class NovaMusicPane extends NovaToolPane {
     private android.webkit.WebView embedView;
     private FrameLayout embedHost;
     private boolean embedActive;
+    private String embedReadyFor;
     private boolean embedTried;
     private Track embedTrack;
 
@@ -601,7 +602,10 @@ final class NovaMusicPane extends NovaToolPane {
         @Override
         public void onPageFinished(android.webkit.WebView view, String url) {
             dbg("embed page finished: " + url);
-            if (!embedActive) return;
+            if (!embedActive || embedTrack == null) return;
+            if (embedTrack.videoId != null && embedTrack.videoId.equals(embedReadyFor)) return;
+            embedReadyFor = embedTrack.videoId;
+            final Track readyTrack = embedTrack;
             main.post(() -> {
                 if (!embedActive) return;
                 playPause.setText("Pause");
@@ -612,12 +616,32 @@ final class NovaMusicPane extends NovaToolPane {
                     embedView.evaluateJavascript(
                             "(function(){var v=document.querySelector('video');"
                                     + " if(!v) return 'novideo';"
+                                    + " v.addEventListener('ended',function(){"
+                                    + "try{NovaBg.onEnded();}catch(e){}});"
                                     + " if(v.paused){var p=v.play();"
                                     + " if(p&&p.catch)p.catch(function(){});}"
                                     + " return 'paused='+v.paused+' t='+v.currentTime"
                                     + " +' dur='+v.duration;})()",
                             value -> dbg("embed probe: " + value));
                 }, 3000L);
+                main.postDelayed(() -> {
+                    if (!embedActive || embedView == null) return;
+                    embedView.evaluateJavascript(
+                            "(function(){var v=document.querySelector('video');"
+                                    + " if(!v) return 'novideo';"
+                                    + " if(v.error) return 'verror';"
+                                    + " return 'paused='+v.paused+' t='+v.currentTime;})()",
+                            value -> {
+                                dbg("embed probe2: " + value);
+                                if (value != null && (value.contains("novideo")
+                                        || value.contains("verror"))) {
+                                    stopEmbed();
+                                    playerBar.setVisibility(GONE);
+                                    toast("Stream unavailable");
+                                    openSpotifySearch(readyTrack);
+                                }
+                            });
+                }, 12000L);
             });
         }
 
@@ -704,6 +728,7 @@ final class NovaMusicPane extends NovaToolPane {
             player = null;
         }
         dbg( "embed: start videoId=" + track.videoId);
+        embedReadyFor = null;
         embedActive = true;
         embedTrack = track;
         embedHost.setVisibility(VISIBLE);
@@ -763,7 +788,19 @@ final class NovaMusicPane extends NovaToolPane {
                     startEmbed(track);
                     return;
                 }
-                final boolean isHls = lastResolveWasHls;
+                if (lastResolveWasHls) {
+                    startPlayer(() -> {
+                        try {
+                            player.setDataSource(url);
+                            player.prepareAsync();
+                        } catch (Exception e) {
+                            dbg( "setDataSource failed: "
+                                    + e.getClass().getSimpleName() + ": " + e.getMessage());
+                            fallbackAfterPrepareError(track);
+                        }
+                    });
+                    return;
+                }
                 final String srcUa = "WEB".equals(lastResolveSource)
                         ? "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                                 + "AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -771,20 +808,7 @@ final class NovaMusicPane extends NovaToolPane {
                         : "com.google.android.apps.youtube.vr.oculus/1.65.10 "
                                 + "(Linux; U; Android 12L; "
                                 + "eureka-user Build/SQ3A.220605.009.A1) gzip";
-                startPlayer(() -> {
-                    try {
-                        if (isHls) {
-                            player.setDataSource(url);
-                        } else {
-                            player.setDataSource(new HttpMediaSource(url, srcUa));
-                        }
-                        player.prepareAsync();
-                    } catch (Exception e) {
-                        dbg( "setDataSource failed: "
-                                + e.getClass().getSimpleName() + ": " + e.getMessage());
-                        fallbackAfterPrepareError(track);
-                    }
-                });
+                startRemotePlayback(track, url, srcUa);
             });
         }));
     }
@@ -1216,16 +1240,43 @@ final class NovaMusicPane extends NovaToolPane {
                 }
                 lastResolveSource = "newpipe";
                 lastResolveWasHls = false;
+                startRemotePlayback(track, url,
+                        "com.google.ios.youtube/19.29.1 "
+                                + "(iPhone16,2; U; CPU iOS 17_5 like Mac OS X) gzip");
+            });
+        });
+    }
+
+    private void startRemotePlayback(Track track, String url, String ua) {
+        IO.execute(() -> {
+            boolean ok = false;
+            HttpMediaSource probe = new HttpMediaSource(url, ua);
+            try {
+                long size = probe.getSize();
+                byte[] buf = new byte[1024];
+                int r = probe.readAt(0, buf, 0, buf.length);
+                ok = r > 0;
+                dbg("probe " + (ok ? "ok" : "fail") + " size=" + size + " r=" + r);
+            } catch (Exception e) {
+                dbg("probe exception " + e.getClass().getSimpleName());
+            } finally {
+                probe.close();
+            }
+            final boolean success = ok;
+            main.post(() -> {
+                if (!isAttachedToWindow()) return;
+                if (!success) {
+                    fallbackAfterPrepareError(track);
+                    return;
+                }
                 stopPlayer();
                 startPlayer(() -> {
                     try {
-                        player.setDataSource(new HttpMediaSource(url,
-                                "com.google.ios.youtube/19.29.1 "
-                                        + "(iPhone16,2; U; CPU iOS 17_5 like Mac OS X) gzip"));
+                        player.setDataSource(new HttpMediaSource(url, ua));
                         player.prepareAsync();
                     } catch (Exception e) {
-                        dbg( "setDataSource failed: "
-                                + e.getClass().getSimpleName() + ": " + e.getMessage());
+                        dbg( "setDataSource failed: " + e.getClass().getSimpleName()
+                                + ": " + e.getMessage());
                         fallbackAfterPrepareError(track);
                     }
                 });
