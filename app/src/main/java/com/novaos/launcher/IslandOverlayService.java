@@ -121,6 +121,7 @@ public final class IslandOverlayService extends Service {
     private String islandPackage;
     private boolean receiversRegistered;
     private boolean keyboardShown;
+    private float islandMorphElevation;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -1119,6 +1120,9 @@ public final class IslandOverlayService extends Service {
 
         morphing = true;
         syncTouchWindow();
+        island.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        islandMorphElevation = island.getElevation();
+        island.setElevation(0f);
         islandChildLp.width = startWidth;
         islandChildLp.height = startHeight;
         island.setLayoutParams(islandChildLp);
@@ -1160,6 +1164,8 @@ public final class IslandOverlayService extends Service {
     /** Lands the island on wrap-content at its destination and re-aims the touch window. */
     private void finishIslandLayout(boolean merged, boolean expanded, int endTop, float endAlpha, int endWidth) {
         if (island == null || islandChildLp == null) return;
+        island.setLayerType(View.LAYER_TYPE_NONE, null);
+        island.setElevation(islandMorphElevation);
         android.util.Log.d("NovaIslandMorph", "OVL finish merged=" + merged + " expanded=" + expanded
                 + " actual=" + island.getWidth() + "x" + island.getHeight());
         // Hide/restore the rows and labels *before* the final layout pass: applying

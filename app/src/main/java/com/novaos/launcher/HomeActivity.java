@@ -178,6 +178,7 @@ public class HomeActivity extends Activity {
     private boolean movieMode;
     private boolean keyboardShown;
     private int pendingRecordAudio = ScreenRecordService.AUDIO_NONE;
+    private float islandMorphElevation;
     private Runnable movieChromeHider;
 
     // control panel
@@ -1963,6 +1964,8 @@ public class HomeActivity extends Activity {
             return;
         }
         dynamicIsland.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        islandMorphElevation = dynamicIsland.getElevation();
+        dynamicIsland.setElevation(0f);
         islandLayoutAnimator = ValueAnimator.ofFloat(0f, 1f);
         islandLayoutAnimator.setDuration(merged ? 360L : expanded ? 380L : 300L);
         islandLayoutAnimator.setInterpolator(merged
@@ -1992,6 +1995,7 @@ public class HomeActivity extends Activity {
                 if (generation != islandAnimGeneration) return;
                 islandLayoutAnimator = null;
                 dynamicIsland.setLayerType(View.LAYER_TYPE_NONE, null);
+                dynamicIsland.setElevation(islandMorphElevation);
                 finishIslandLayout(merged, expanded, endTop, endAlpha, endWidth);
             }
         });
