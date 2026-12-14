@@ -644,12 +644,32 @@ public final class IslandOverlayService extends Service {
         island.addView(islandCustomWrap, customWrapLp);
 
         final float[] islandDown = {0f, 0f};
+        final Runnable[] islandHoldHide = new Runnable[1];
         island.setOnTouchListener((v, event) -> {
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
                 islandDown[0] = event.getRawX();
                 islandDown[1] = event.getRawY();
+                // Hide only after a deliberate 3s hold; any movement cancels it so
+                // swiping through notifications is never swallowed.
+                islandHoldHide[0] = () -> setIslandHidden(true);
+                v.postDelayed(islandHoldHide[0], 3000L);
                 return false;
+            }
+            if (action == MotionEvent.ACTION_MOVE) {
+                if (islandHoldHide[0] != null
+                        && (Math.abs(event.getRawX() - islandDown[0]) > dp(12)
+                        || Math.abs(event.getRawY() - islandDown[1]) > dp(12))) {
+                    v.removeCallbacks(islandHoldHide[0]);
+                    islandHoldHide[0] = null;
+                }
+                return false;
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                if (islandHoldHide[0] != null) {
+                    v.removeCallbacks(islandHoldHide[0]);
+                    islandHoldHide[0] = null;
+                }
             }
             if (action == MotionEvent.ACTION_UP) {
                 float dx = event.getRawX() - islandDown[0];
@@ -674,7 +694,6 @@ public final class IslandOverlayService extends Service {
                 render();
             }
         });
-        island.setOnLongClickListener(v -> { setIslandHidden(true); return true; });
         Motion.applyPress(island);
 
         // Window root stays put while the island itself grows/shrinks; resizing the
