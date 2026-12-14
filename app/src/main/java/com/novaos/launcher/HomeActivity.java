@@ -1593,10 +1593,8 @@ public class HomeActivity extends Activity {
         dynamicIsland.setOnClickListener(v -> {
             if (islandMerged) {
                 setIslandMerged(false);
-                renderDynamicIsland();
             } else {
                 setIslandExpanded(!islandExpanded);
-                renderDynamicIsland();
             }
         });
         dynamicIsland.setOnLongClickListener(v -> {
@@ -1965,7 +1963,6 @@ public class HomeActivity extends Activity {
             finishIslandLayout(merged, expanded, endTop, endAlpha, endWidth, endHeight);
             return;
         }
-        dynamicIsland.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         islandMorphElevation = dynamicIsland.getElevation();
         dynamicIsland.setElevation(0f);
         islandLayoutAnimator = ValueAnimator.ofFloat(0f, 1f);
@@ -1996,7 +1993,6 @@ public class HomeActivity extends Activity {
             @Override public void onAnimationEnd(Animator animation) {
                 if (generation != islandAnimGeneration) return;
                 islandLayoutAnimator = null;
-                dynamicIsland.setLayerType(View.LAYER_TYPE_NONE, null);
                 dynamicIsland.setElevation(islandMorphElevation);
                 finishIslandLayout(merged, expanded, endTop, endAlpha, endWidth, endHeight);
             }
