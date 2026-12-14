@@ -55,8 +55,36 @@ public final class QuickControlsActivity extends Activity {
         });
         quickControls.setOnClose(this::finish);
         quickControls.build();
+        quickControls.setMorphListener(new QuickControls.MorphListener() {
+            @Override public void onSheetMeasured(android.graphics.Rect rect) {
+                IslandOverlayService o = IslandOverlayService.instance;
+                if (o != null) o.onSheetMeasuredFromQc(rect);
+            }
+            @Override public void onCardShowing() {
+                IslandOverlayService o = IslandOverlayService.instance;
+                if (o != null) o.qcFadeIslandOut();
+            }
+            @Override public void onCloseScrub(float progress) {
+                IslandOverlayService o = IslandOverlayService.instance;
+                if (o != null) o.qcRevealScrub(progress);
+            }
+            @Override public void onCloseSpringBack() {
+                IslandOverlayService o = IslandOverlayService.instance;
+                if (o != null) o.qcHideIslandAgain();
+            }
+            @Override public void onClosed() {
+                IslandOverlayService o = IslandOverlayService.instance;
+                if (o != null) o.qcLandedClosed();
+            }
+        });
         setContentView(root);
-        quickControls.open();
+        IslandOverlayService ovl = IslandOverlayService.instance;
+        if (ovl != null && ovl.consumeQcLaunchMorph()) {
+            ovl.setShowCardCallback(() -> quickControls.showCardCrossfade(150L));
+            quickControls.openMorphPrepare(null);
+        } else {
+            quickControls.open();
+        }
     }
 
     /** Starts the record flow: mic permission (when audio is wanted), then projection consent. */
@@ -165,6 +193,12 @@ public final class QuickControlsActivity extends Activity {
             return true;
         }
         return super.dispatchTouchEvent(ev);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (isFinishing()) IslandOverlayService.notifyQcActivityClosed();
+        super.onDestroy();
     }
 
     @Override

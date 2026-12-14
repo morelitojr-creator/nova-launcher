@@ -170,6 +170,19 @@ public class HomeActivity extends Activity {
     private boolean mergePending;
     private ValueAnimator islandLayoutAnimator;
     private int islandAnimGeneration;
+    // Island <-> Quick Controls morph state
+    private boolean qcMorphActive;
+    private boolean qcOpenPhase;
+    private boolean qcRevealed;
+    private boolean qcScrubbing;
+    private float qcScrubProgress;
+    private boolean qcSavedMerged;
+    private boolean qcSavedExpanded;
+    private int qcSavedW;
+    private int qcSavedH;
+    private int qcSavedTop;
+    private int qcSheetTopMargin;
+    private final android.graphics.Rect qcSheet = new android.graphics.Rect();
     private final Runnable mergeIsland = () -> {
         mergePending = false;
         setIslandMerged(true);
@@ -361,6 +374,13 @@ public class HomeActivity extends Activity {
             @Override public void startScreenRecord(int audioMode) { beginScreenRecord(audioMode); }
         });
         quickControls.build();
+        quickControls.setMorphListener(new QuickControls.MorphListener() {
+            @Override public void onSheetMeasured(android.graphics.Rect rect) { qcSheet.set(rect); }
+            @Override public void onCardShowing() { qcFadeIslandOut(); }
+            @Override public void onCloseScrub(float progress) { qcRevealScrub(progress); }
+            @Override public void onCloseSpringBack() { qcHideIslandAgain(); }
+            @Override public void onClosed() { qcLandedClosed(); }
+        });
         setContentView(frame);
         if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_SETTINGS, false)) {
             openHomeSettings();
@@ -1577,6 +1597,7 @@ public class HomeActivity extends Activity {
             if (action == MotionEvent.ACTION_DOWN) {
                 islandDown[0] = event.getRawX();
                 islandDown[1] = event.getRawY();
+                qcSnapshot();
                 // Hide only after a deliberate 3s hold; any movement cancels it so
                 // swiping through notifications is never swallowed.
                 islandHoldHide[0] = () -> {
@@ -1593,12 +1614,42 @@ public class HomeActivity extends Activity {
                     v.removeCallbacks(islandHoldHide[0]);
                     islandHoldHide[0] = null;
                 }
+                float dyE = event.getRawY() - islandDown[1];
+                float dxE = event.getRawX() - islandDown[0];
+                if (!qcScrubbing && dyE > dp(10) && dyE > Math.abs(dxE) * 1.3f
+                        && !qcMorphActive && !isIslandHidden() && !movieMode
+                        && quickControls != null && !quickControls.isOpen()) {
+                    qcScrubbing = true;
+                    qcSnapshot();
+                    qcCancelTimers();
+                    islandAnimGeneration++;
+                    if (islandLayoutAnimator != null) islandLayoutAnimator.cancel();
+                    applyExpandedRows(false);
+                    qcSheet.set(qcSheetEstimate());
+                    qcComputeSheetTopMargin();
+                    qcPinHostForScrub();
+                }
+                if (qcScrubbing) {
+                    qcScrubProgress = Math.max(0f, Math.min(1f, dyE / dp(150)));
+                    qcApplyScrub(qcScrubProgress);
+                    return true;
+                }
                 return false;
             }
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 if (islandHoldHide[0] != null) {
                     v.removeCallbacks(islandHoldHide[0]);
                     islandHoldHide[0] = null;
+                }
+                if (qcScrubbing) {
+                    v.setPressed(false);
+                    if (action == MotionEvent.ACTION_UP && qcScrubProgress > 0.3f) {
+                        openQcFromIsland();
+                    } else {
+                        qcScrubbing = false;
+                        animateIslandLayout();
+                    }
+                    return true;
                 }
             }
             if (action == MotionEvent.ACTION_UP) {
@@ -1618,6 +1669,7 @@ public class HomeActivity extends Activity {
             return false;
         });
         dynamicIsland.setOnClickListener(v -> {
+            if (qcMorphActive) return;
             if (islandMerged) {
                 setIslandMerged(false);
             } else {
@@ -2138,6 +2190,11 @@ public class HomeActivity extends Activity {
 
     private void renderDynamicIsland() {
         if (dynamicIsland == null) return;
+        if (qcMorphActive) {
+            dynamicIsland.setVisibility(qcOpenPhase ? View.GONE : View.VISIBLE);
+            if (dynamicIslandRestore != null) dynamicIslandRestore.setVisibility(View.GONE);
+            return;
+        }
         boolean hidden = isIslandHidden() || movieMode;
         dynamicIsland.setVisibility(hidden ? View.GONE : View.VISIBLE);
         if (dynamicIslandRestore != null) {
@@ -2820,8 +2877,219 @@ public class HomeActivity extends Activity {
 
     // ---------------------------------------------------------- control panel
 
+    // ---- island <-> Quick Controls morph ----
+
+    private void qcSnapshot() {
+        if (dynamicIsland == null) return;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) dynamicIsland.getLayoutParams();
+        qcSavedMerged = islandMerged;
+        qcSavedExpanded = islandExpanded;
+        qcSavedW = dynamicIsland.getWidth();
+        qcSavedH = dynamicIsland.getHeight();
+        qcSavedTop = lp != null ? lp.topMargin : cutoutTop() + dp(6);
+    }
+
+    private void qcCancelTimers() {
+        main.removeCallbacks(collapseIsland);
+        main.removeCallbacks(mergeIsland);
+        mergePending = false;
+    }
+
+    private android.graphics.Rect qcSheetEstimate() {
+        android.content.SharedPreferences prefs =
+                getSharedPreferences(QuickControls.PREFS, MODE_PRIVATE);
+        boolean land = getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        int w = prefs.getInt("qc_sheet_w", 0);
+        int h = prefs.getInt("qc_sheet_h", 0);
+        if (prefs.getBoolean("qc_sheet_land", !land) == land && w > 0 && h > 0) {
+            int l = prefs.getInt("qc_sheet_l", 0);
+            int t = prefs.getInt("qc_sheet_t", 0);
+            return new android.graphics.Rect(l, t, l + w, t + h);
+        }
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int top = cutoutTop() + dp(6);
+        if (land) {
+            int cw = Math.max(dp(300), Math.min(dp(460), screenW - dp(36)));
+            int left = (screenW - cw) / 2;
+            return new android.graphics.Rect(left, top, left + cw, top + dp(360));
+        }
+        return new android.graphics.Rect(dp(12), top, screenW - dp(12), top + dp(430));
+    }
+
+    private void qcComputeSheetTopMargin() {
+        if (islandHost == null) return;
+        int[] loc = new int[2];
+        islandHost.getLocationOnScreen(loc);
+        qcSheetTopMargin = qcSheet.top - loc[1];
+    }
+
+    private void qcPinHostForScrub() {
+        if (islandHost == null) return;
+        FrameLayout.LayoutParams hostLp = (FrameLayout.LayoutParams) islandHost.getLayoutParams();
+        if (hostLp == null) return;
+        hostLp.width = Math.max(qcSavedW, qcSheet.width());
+        hostLp.height = Math.max(qcSavedTop + qcSavedH, qcSheetTopMargin + qcSheet.height());
+        islandHost.setLayoutParams(hostLp);
+    }
+
+    private FrameLayout.LayoutParams qcLp() {
+        return dynamicIsland == null ? null
+                : (FrameLayout.LayoutParams) dynamicIsland.getLayoutParams();
+    }
+
+    private void qcApplyScrub(float p) {
+        FrameLayout.LayoutParams lp = qcLp();
+        if (lp == null) return;
+        lp.width = qcSavedW + Math.round((qcSheet.width() - qcSavedW) * p);
+        lp.height = qcSavedH + Math.round((qcSheet.height() - qcSavedH) * p);
+        lp.topMargin = qcSavedTop + Math.round((qcSheetTopMargin - qcSavedTop) * p);
+        dynamicIsland.setLayoutParams(lp);
+        if (dynamicIslandLabels != null) {
+            dynamicIslandLabels.setAlpha(qcSavedMerged ? 0f : 1f - p);
+        }
+    }
+
+    private void qcMorphToSheet(long dur, Runnable done) {
+        FrameLayout.LayoutParams lp = qcLp();
+        if (lp == null) {
+            if (done != null) done.run();
+            return;
+        }
+        final int generation = ++islandAnimGeneration;
+        if (islandLayoutAnimator != null) islandLayoutAnimator.cancel();
+        final int startW = lp.width > 0 ? lp.width : Math.max(qcSavedW, dynamicIsland.getWidth());
+        final int startH = lp.height > 0 ? lp.height : Math.max(qcSavedH, dynamicIsland.getHeight());
+        final int startTop = lp.topMargin;
+        final float startAlpha = dynamicIslandLabels != null ? dynamicIslandLabels.getAlpha() : 0f;
+        lp.width = startW;
+        lp.height = startH;
+        dynamicIsland.setLayoutParams(lp);
+        islandLayoutAnimator = ValueAnimator.ofFloat(0f, 1f);
+        islandLayoutAnimator.setDuration(dur);
+        islandLayoutAnimator.setInterpolator(new SpringInterpolator(0.75f, dur));
+        islandLayoutAnimator.addUpdateListener(a -> {
+            float f = (Float) a.getAnimatedValue();
+            lp.width = startW + Math.round((qcSheet.width() - startW) * f);
+            lp.height = startH + Math.round((qcSheet.height() - startH) * f);
+            lp.topMargin = startTop + Math.round((qcSheetTopMargin - startTop) * f);
+            dynamicIsland.setLayoutParams(lp);
+            if (dynamicIslandLabels != null) {
+                dynamicIslandLabels.setAlpha(startAlpha * (1f - f));
+            }
+        });
+        islandLayoutAnimator.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                if (generation != islandAnimGeneration) return;
+                islandLayoutAnimator = null;
+                if (done != null) done.run();
+            }
+        });
+        islandLayoutAnimator.start();
+    }
+
+    private void qcFadeIslandOut() {
+        if (dynamicIsland == null) return;
+        dynamicIsland.animate().cancel();
+        dynamicIsland.animate().alpha(0f).setDuration(150L).withEndAction(() -> {
+            qcOpenPhase = true;
+            dynamicIsland.setVisibility(View.GONE);
+            dynamicIsland.setAlpha(1f);
+        }).start();
+    }
+
+    private void qcRevealScrub(float p) {
+        if (dynamicIsland == null) return;
+        FrameLayout.LayoutParams lp = qcLp();
+        if (lp == null) return;
+        if (!qcRevealed) {
+            qcRevealed = true;
+            qcOpenPhase = false;
+            dynamicIsland.animate().cancel();
+            lp.width = qcSheet.width();
+            lp.height = qcSheet.height();
+            lp.topMargin = qcSheetTopMargin;
+            dynamicIsland.setLayoutParams(lp);
+            dynamicIsland.setAlpha(0f);
+            dynamicIsland.setVisibility(View.VISIBLE);
+            if (dynamicIslandLabels != null) dynamicIslandLabels.setAlpha(0f);
+            qcPinHostForScrub();
+        }
+        dynamicIsland.setAlpha(Math.min(1f, p * 1.4f));
+        lp.width = qcSheet.width() + Math.round((qcSavedW - qcSheet.width()) * p);
+        lp.height = qcSheet.height() + Math.round((qcSavedH - qcSheet.height()) * p);
+        lp.topMargin = qcSheetTopMargin + Math.round((qcSavedTop - qcSheetTopMargin) * p);
+        dynamicIsland.setLayoutParams(lp);
+    }
+
+    private void qcHideIslandAgain() {
+        if (dynamicIsland == null) return;
+        dynamicIsland.animate().cancel();
+        dynamicIsland.animate().alpha(0f).setDuration(120L).withEndAction(() -> {
+            qcOpenPhase = true;
+            qcRevealed = false;
+            dynamicIsland.setVisibility(View.GONE);
+            dynamicIsland.setAlpha(1f);
+        }).start();
+    }
+
+    private void qcLandedClosed() {
+        qcMorphActive = false;
+        qcOpenPhase = false;
+        qcRevealed = false;
+        if (dynamicIsland == null) return;
+        dynamicIsland.animate().cancel();
+        dynamicIsland.setAlpha(1f);
+        if (isIslandHidden() || movieMode) {
+            dynamicIsland.setVisibility(View.GONE);
+            return;
+        }
+        dynamicIsland.setVisibility(View.VISIBLE);
+        animateIslandLayout();
+        if (qcSavedExpanded) restartIslandCollapse();
+        else if (!qcSavedMerged) scheduleIslandMerge();
+        main.post(() -> renderDynamicIsland());
+    }
+
+    private void openQcFromIsland() {
+        if (quickControls == null || quickControls.isOpen()) return;
+        if (isIslandHidden() || movieMode || dynamicIsland == null
+                || dynamicIsland.getVisibility() != View.VISIBLE) {
+            quickControls.open();
+            return;
+        }
+        boolean wasScrub = qcScrubbing;
+        qcScrubbing = false;
+        if (!wasScrub && !qcMorphActive) qcSnapshot();
+        qcCancelTimers();
+        qcMorphActive = true;
+        qcOpenPhase = false;
+        qcRevealed = false;
+        final float p = qcScrubProgress;
+        qcScrubProgress = 0f;
+        quickControls.openMorphPrepare(() -> {
+            android.graphics.Rect r = quickControls.sheetRectNow();
+            if (r.width() <= 0 || r.height() <= 0) {
+                qcMorphActive = false;
+                quickControls.open();
+                return;
+            }
+            qcSheet.set(r);
+            qcComputeSheetTopMargin();
+            qcPinHostForScrub();
+            long dur = Math.max(90L, Math.round((1f - Math.min(1f, p)) * 270L));
+            qcMorphToSheet(dur, () -> quickControls.showCardCrossfade(150L));
+        });
+    }
+
     private void openPanel() {
-        if (quickControls != null) quickControls.open();
+        if (quickControls == null || quickControls.isOpen()) return;
+        if (dynamicIsland != null && dynamicIsland.getVisibility() == View.VISIBLE
+                && !isIslandHidden() && !movieMode) {
+            openQcFromIsland();
+        } else {
+            quickControls.open();
+        }
     }
 
     private void closePanel() {

@@ -28,6 +28,11 @@ import android.text.style.StyleSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
+import android.graphics.Rect;
+import android.graphics.drawable.ColorDrawable;
 import android.view.animation.DecelerateInterpolator;
 import android.view.View;
 import android.view.ViewGroup;
@@ -56,6 +61,20 @@ import java.util.Set;
  * are explicit shortcuts to the matching system panel, never fake ON/OFF switches.</p>
  */
 final class QuickControls {
+
+    /** Island morph bridge: the host island expands into this panel and shrinks back. */
+    interface MorphListener {
+        /** Card measured at its natural rect (display coords); host island aligns to it. */
+        void onSheetMeasured(Rect rect);
+        /** Card is crossfading in now; host fades the island out underneath it. */
+        void onCardShowing();
+        /** Finger-scrubbed close progress 0..1; host reveals/morphs the island. */
+        void onCloseScrub(float progress);
+        /** Scrub released below threshold; host hides the island again. */
+        void onCloseSpringBack();
+        /** Card gone; host lands the island on its saved state. */
+        void onClosed();
+    }
 
     interface Actions {
         void openSettings(String action);
@@ -158,6 +177,17 @@ final class QuickControls {
     private Runnable onClose;
     private float swipeDownY;
     private boolean swipeTracking;
+    private boolean swipeScrubbed;
+    private float swipeProg;
+    private MorphListener morphListener;
+    private boolean morphOpenActive;
+    private boolean closeScrubbing;
+    private boolean closeFinishing;
+    private float closeProgress;
+    private final Rect sheetRectNow = new Rect();
+    private ColorDrawable panelBg;
+    private ValueAnimator closeAnim;
+    private ValueAnimator bgAnim;
 
     private CameraManager cam;
     private String torchId;
@@ -220,7 +250,8 @@ final class QuickControls {
     void build() {
         loadConfig();
         panel = new FrameLayout(activity);
-        panel.setBackgroundColor(0x99040911);
+        panelBg = new ColorDrawable(0x99040911);
+        panel.setBackground(panelBg);
         panel.setVisibility(View.GONE);
         panel.setFitsSystemWindows(true);
         panel.setOnClickListener(v -> close());
@@ -324,18 +355,40 @@ final class QuickControls {
         pillLp.bottomMargin = dp(4);
         handle.addView(pill, pillLp);
         final float[] downY = {0f};
+        final float[] downX = {0f};
+        final boolean[] scrubbed = {false};
+        final float[] prog = {0f};
         handle.setOnTouchListener((v, event) -> {
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
                 downY[0] = event.getRawY();
+                downX[0] = event.getRawX();
+                scrubbed[0] = false;
+                prog[0] = 0f;
                 return true;
             }
             if (action == MotionEvent.ACTION_MOVE) {
-                if (event.getRawY() - downY[0] < -dp(24)) close();
+                float up = downY[0] - event.getRawY();
+                if (morphOpenActive) {
+                    if (!scrubbed[0] && up > dp(8)
+                            && up > Math.abs(event.getRawX() - downX[0])) {
+                        scrubbed[0] = true;
+                    }
+                    if (scrubbed[0]) {
+                        prog[0] = Math.min(1f, up / dp(150));
+                        scrubCloseFromTouch(prog[0]);
+                    }
+                    return true;
+                }
+                if (up > dp(24)) close();
                 return true;
             }
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                close();
+                if (morphOpenActive && scrubbed[0]) {
+                    finishCloseScrub(prog[0] > 0.32f);
+                } else {
+                    close();
+                }
                 return true;
             }
             return true;
@@ -602,6 +655,10 @@ final class QuickControls {
 
     void open() {
         if (panel == null) return;
+        morphOpenActive = false;
+        closeProgress = 0f;
+        closeScrubbing = false;
+        if (panelBg != null) panelBg.setAlpha(0x99);
         loadConfig();
         editing = false;
         rebuildContent();
@@ -617,12 +674,174 @@ final class QuickControls {
         panelCard.setTranslationY(startOff);
         panelCard.animate().translationY(0f).setDuration(340L)
                 .setInterpolator(new DecelerateInterpolator(1.6f)).start();
+        panelCard.post(this::cacheSheetRect);
     }
 
     void setOnClose(Runnable onClose) { this.onClose = onClose; }
 
+    void setMorphListener(MorphListener listener) { this.morphListener = listener; }
+
+    boolean isMorphOpen() { return morphOpenActive; }
+
+    /** Natural card rect in display coordinates (valid after layout). */
+    Rect sheetRectNow() { return new Rect(sheetRectNow); }
+
+    private void cacheSheetRect() {
+        if (panelCard == null || panelCard.getWidth() <= 0 || panelCard.getHeight() <= 0) return;
+        int[] loc = new int[2];
+        panelCard.getLocationOnScreen(loc);
+        sheetRectNow.set(loc[0], loc[1],
+                loc[0] + panelCard.getWidth(), loc[1] + panelCard.getHeight());
+        activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putInt("qc_sheet_l", loc[0]).putInt("qc_sheet_t", loc[1])
+                .putInt("qc_sheet_w", panelCard.getWidth()).putInt("qc_sheet_h", panelCard.getHeight())
+                .putBoolean("qc_sheet_land", isLandscape()).apply();
+    }
+
+    /**
+     * Morph-open stage 1: build content, show the panel with the card measured but
+     * invisible (alpha 0, backdrop transparent), then report its natural rect so the
+     * host island can morph to exactly that rect.
+     */
+    void openMorphPrepare(Runnable onMeasured) {
+        if (panel == null) {
+            if (onMeasured != null) onMeasured.run();
+            return;
+        }
+        loadConfig();
+        editing = false;
+        rebuildContent();
+        refresh();
+        if (panel.getVisibility() != View.VISIBLE) FrostedGlass.capture(parent);
+        if (panelBg != null) panelBg.setAlpha(0);
+        panel.setVisibility(View.VISIBLE);
+        panel.animate().cancel();
+        panel.setAlpha(1f);
+        panelCard.animate().cancel();
+        panelCard.setTranslationY(0f);
+        panelCard.setAlpha(0f);
+        panelCard.setVisibility(View.VISIBLE);
+        panel.requestLayout();
+        final int[] tries = {0};
+        final Runnable measure = new Runnable() {
+            @Override public void run() {
+                if (panelCard.getWidth() > 0 && panelCard.getHeight() > 0) {
+                    cacheSheetRect();
+                    if (morphListener != null) morphListener.onSheetMeasured(sheetRectNow());
+                    if (onMeasured != null) onMeasured.run();
+                } else if (++tries[0] < 60) {
+                    panelCard.post(this);
+                } else if (onMeasured != null) {
+                    onMeasured.run();
+                }
+            }
+        };
+        panelCard.post(measure);
+    }
+
+    /** Morph-open stage 2: crossfade the card in over the island at the same rect. */
+    void showCardCrossfade(long dur) {
+        if (panel == null || panel.getVisibility() != View.VISIBLE) {
+            // Dismissed while preparing: put the host island back to its saved state.
+            morphOpenActive = false;
+            if (morphListener != null) morphListener.onClosed();
+            return;
+        }
+        morphOpenActive = true;
+        closeFinishing = false;
+        closeProgress = 0f;
+        closeScrubbing = false;
+        cacheSheetRect();
+        panelCard.setAlpha(0f);
+        if (morphListener != null) morphListener.onCardShowing();
+        panelCard.animate().alpha(1f).setDuration(dur).start();
+        animatePanelBgTo(0x99, dur);
+    }
+
+    private void animatePanelBgTo(int target, long dur) {
+        if (panelBg == null) return;
+        if (bgAnim != null) bgAnim.cancel();
+        bgAnim = ValueAnimator.ofInt(panelBg.getAlpha(), target);
+        bgAnim.setDuration(dur);
+        bgAnim.addUpdateListener(a -> panelBg.setAlpha((Integer) a.getAnimatedValue()));
+        bgAnim.start();
+    }
+
+    /** Finger-driven close: card + backdrop fade while the host island morphs back. */
+    /** Touch-driven scrub: cancels any running animated close without its end listener firing. */
+    void scrubCloseFromTouch(float progress) {
+        if (closeAnim != null) {
+            closeAnim.removeAllListeners();
+            closeAnim.cancel();
+            closeAnim = null;
+        }
+        closeFinishing = false;
+        scrubClose(progress);
+    }
+
+    void scrubClose(float progress) {
+        if (!morphOpenActive || panel == null) return;
+        float p = Math.max(0f, Math.min(1f, progress));
+        closeScrubbing = true;
+        closeProgress = p;
+        panelCard.animate().cancel();
+        panelCard.setAlpha(1f - p);
+        if (panelBg != null) panelBg.setAlpha(Math.round(0x99 * (1f - p * 0.9f)));
+        if (morphListener != null) morphListener.onCloseScrub(p);
+    }
+
+    void finishCloseScrub(boolean complete) {
+        if (!morphOpenActive || panel == null) return;
+        if (complete) {
+            if (closeFinishing) return;
+            closeFinishing = true;
+        }
+        closeScrubbing = false;
+        if (!complete) {
+            closeProgress = 0f;
+            panelCard.animate().alpha(1f).setDuration(120L).start();
+            animatePanelBgTo(0x99, 120L);
+            if (morphListener != null) morphListener.onCloseSpringBack();
+            return;
+        }
+        panelCard.animate().cancel();
+        panelCard.animate().alpha(0f).setDuration(110L).start();
+        animatePanelBgTo(0, 110L);
+        if (morphListener != null) morphListener.onCloseScrub(1f);
+        panelCard.postDelayed(() -> {
+            panel.setVisibility(View.GONE);
+            if (panelBg != null) panelBg.setAlpha(0x99);
+            panelCard.setAlpha(1f);
+            panelCard.setTranslationY(0f);
+            morphOpenActive = false;
+            closeFinishing = false;
+            closeProgress = 0f;
+            if (morphListener != null) morphListener.onClosed();
+            if (onClose != null) onClose.run();
+        }, 125L);
+    }
+
+    /** Animated morph close used by taps/buttons: scrub 0->1 in ~180ms. */
+    void closeMorphAnimated() {
+        if (panel == null || panel.getVisibility() != View.VISIBLE) return;
+        if (closeAnim != null && closeAnim.isRunning()) return;
+        closeAnim = ValueAnimator.ofFloat(closeProgress, 1f);
+        closeAnim.setDuration(closeProgress > 0.02f ? 170L : 190L);
+        closeAnim.addUpdateListener(a -> scrubClose((Float) a.getAnimatedValue()));
+        closeAnim.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                finishCloseScrub(true);
+            }
+        });
+        closeAnim.start();
+    }
+
     void close() {
         if (panel == null || panel.getVisibility() != View.VISIBLE) return;
+        if (morphOpenActive) {
+            closeMorphAnimated();
+            return;
+        }
         panel.animate().cancel();
         panelCard.animate().cancel();
         float offscreen = panelCard.getHeight() > 0
@@ -658,15 +877,30 @@ final class QuickControls {
      */
     boolean onDispatchTouch(MotionEvent ev) {
         if (panel == null || !isOpen() || editing) return false;
-        if (panelScroll != null && panelScroll.canScrollVertically(1)) return false;
-        if (contentScroll != null && contentScroll.canScrollVertically(1)) return false;
+        if (!swipeScrubbed) {
+            if (panelScroll != null && panelScroll.canScrollVertically(1)) return false;
+            if (contentScroll != null && contentScroll.canScrollVertically(1)) return false;
+        }
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 swipeDownY = ev.getRawY();
                 swipeTracking = true;
+                swipeScrubbed = false;
+                swipeProg = 0f;
                 return false;
             case MotionEvent.ACTION_MOVE:
-                if (swipeTracking && ev.getRawY() - swipeDownY < -dp(72)) {
+                if (!swipeTracking) return false;
+                float up = swipeDownY - ev.getRawY();
+                if (morphOpenActive) {
+                    if (!swipeScrubbed && up > dp(10)) swipeScrubbed = true;
+                    if (swipeScrubbed) {
+                        swipeProg = Math.min(1f, up / dp(150));
+                        scrubCloseFromTouch(swipeProg);
+                        return true;
+                    }
+                    return false;
+                }
+                if (up > dp(72)) {
                     swipeTracking = false;
                     close();
                     return true;
@@ -675,6 +909,15 @@ final class QuickControls {
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
                 swipeTracking = false;
+                if (swipeScrubbed && morphOpenActive) {
+                    float p = swipeProg;
+                    swipeScrubbed = false;
+                    swipeProg = 0f;
+                    finishCloseScrub(p > 0.32f);
+                    return true;
+                }
+                swipeScrubbed = false;
+                swipeProg = 0f;
                 return false;
             default:
                 return false;

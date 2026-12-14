@@ -51,7 +51,7 @@ public final class IslandOverlayService extends Service {
     private static volatile boolean homeVisible;
     private static volatile boolean running;
     private static volatile boolean movieMode;
-    private static volatile IslandOverlayService instance;
+    static volatile IslandOverlayService instance;
 
     private WindowManager wm;
     private FrameLayout islandHost;
@@ -95,6 +95,84 @@ public final class IslandOverlayService extends Service {
     private boolean mergedCharging;
     private ValueAnimator islandLayoutAnimator;
     private int islandAnimGeneration;
+    // Island <-> Quick Controls morph state
+    private boolean qcMorphActive;
+    private boolean qcOpenPhase;
+    private boolean qcRevealed;
+    private boolean qcCardShown;
+    private boolean qcScrubbing;
+    private float qcScrubProgress;
+    private boolean qcDragTouch;
+    private boolean qcLaunchMorph;
+    private boolean qcSavedMerged;
+    private boolean qcSavedExpanded;
+    private int qcSavedW;
+    private int qcSavedH;
+    private int qcSavedTop;
+    private int qcSheetTopMargin;
+    private final android.graphics.Rect qcSheet = new android.graphics.Rect();
+    private Runnable qcShowCardCallback;
+    private Runnable qcOpenTimeout;
+
+    /** Called by QuickControlsActivity when it goes away without a morph close. */
+    static void notifyQcActivityClosed() {
+        IslandOverlayService s = instance;
+        if (s != null) s.onQcActivityGone();
+    }
+
+    private void onQcActivityGone() {
+        if (!qcMorphActive) return;
+        handler.removeCallbacks(qcOpenTimeout);
+        qcMorphActive = false;
+        qcOpenPhase = false;
+        qcRevealed = false;
+        qcCardShown = false;
+        qcLaunchMorph = false;
+        qcDragTouch = false;
+        qcScrubbing = false;
+        morphing = false;
+        if (island == null) return;
+        island.animate().cancel();
+        island.setAlpha(1f);
+        island.setVisibility(View.VISIBLE);
+        animateIslandLayout();
+        handler.post(syncTouch);
+        handler.post(this::render);
+    }
+
+    boolean consumeQcLaunchMorph() {
+        boolean v = qcLaunchMorph;
+        qcLaunchMorph = false;
+        return v;
+    }
+
+    void setShowCardCallback(Runnable r) { qcShowCardCallback = r; }
+
+    void onSheetMeasuredFromQc(android.graphics.Rect rect) {
+        if (!qcMorphActive || rect == null || rect.width() <= 0) {
+            runShowCard();
+            return;
+        }
+        qcSheet.set(rect);
+        qcSheetTopMargin = rect.top;
+        int curW = islandChildLp != null && islandChildLp.width > 0
+                ? islandChildLp.width : (island != null ? island.getWidth() : 0);
+        int curH = islandChildLp != null && islandChildLp.height > 0
+                ? islandChildLp.height : (island != null ? island.getHeight() : 0);
+        int curTop = islandChildLp != null ? islandChildLp.topMargin : 0;
+        if (Math.abs(curW - rect.width()) <= 2 && Math.abs(curH - rect.height()) <= 2
+                && Math.abs(curTop - rect.top) <= 2) {
+            runShowCard();
+            return;
+        }
+        qcMorphToSheet(140L, this::runShowCard);
+    }
+
+    private void runShowCard() {
+        Runnable r = qcShowCardCallback;
+        qcShowCardCallback = null;
+        if (r != null) r.run();
+    }
     private final Runnable mergeIsland = () -> {
         mergePending = false;
         setIslandMerged(true);
@@ -194,6 +272,21 @@ public final class IslandOverlayService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        qcOpenTimeout = () -> {
+            if (!qcMorphActive || qcCardShown) return;
+            qcMorphActive = false;
+            qcLaunchMorph = false;
+            qcOpenPhase = false;
+            qcRevealed = false;
+            if (island != null) {
+                island.animate().cancel();
+                island.setAlpha(1f);
+                island.setVisibility(View.VISIBLE);
+                animateIslandLayout();
+            }
+            handler.post(syncTouch);
+            handler.post(this::render);
+        };
         running = true;
         instance = this;
         Motion.setPowerSaver(QuickControls.batterySaver(this));
@@ -306,6 +399,21 @@ public final class IslandOverlayService extends Service {
     private void syncTouchWindow() {
         if (wm == null || islandTouch == null || islandTouch.getParent() == null
                 || islandTouchLp == null || island == null) return;
+        if (qcDragTouch && islandTouchLp != null && wm != null
+                && islandTouch != null && islandTouch.getParent() != null) {
+            WindowManager.LayoutParams lp = islandTouchLp;
+            int w = Math.max(1, qcSheet.width());
+            int h = Math.max(1, qcSheet.height());
+            int flags = lp.flags & ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            if (lp.width != w || lp.height != h || lp.y != qcSheetTopMargin || lp.flags != flags) {
+                lp.width = w;
+                lp.height = h;
+                lp.y = qcSheetTopMargin;
+                lp.flags = flags;
+                try { wm.updateViewLayout(islandTouch, lp); } catch (RuntimeException ignored) { }
+            }
+            return;
+        }
         boolean hiddenMode = isIslandHidden() && !homeVisible && !movieMode;
         // On the home screen this island is GONE (shown=false) and the home
         // island takes the taps; over other apps this touch window is the target.
@@ -649,9 +757,11 @@ public final class IslandOverlayService extends Service {
         final Runnable[] islandHoldHide = new Runnable[1];
         island.setOnTouchListener((v, event) -> {
             int action = event.getActionMasked();
+            if (qcMorphActive) return true;
             if (action == MotionEvent.ACTION_DOWN) {
                 islandDown[0] = event.getRawX();
                 islandDown[1] = event.getRawY();
+                qcSnapshot();
                 // Hide only after a deliberate 3s hold; any movement cancels it so
                 // swiping through notifications is never swallowed.
                 islandHoldHide[0] = () -> {
@@ -668,12 +778,46 @@ public final class IslandOverlayService extends Service {
                     v.removeCallbacks(islandHoldHide[0]);
                     islandHoldHide[0] = null;
                 }
+                float dyE = event.getRawY() - islandDown[1];
+                float dxE = event.getRawX() - islandDown[0];
+                if (!qcScrubbing && dyE > dp(10) && dyE > Math.abs(dxE) * 1.3f
+                        && !isIslandHidden() && !movieMode && !homeVisible) {
+                    qcScrubbing = true;
+                    qcSnapshot();
+                    qcCancelTimers();
+                    islandAnimGeneration++;
+                    if (islandLayoutAnimator != null) islandLayoutAnimator.cancel();
+                    morphing = true;
+                    applyExpandedRows(false);
+                    qcSheet.set(qcSheetEstimate());
+                    qcSheetTopMargin = qcSheet.top;
+                    qcDragTouch = true;
+                    syncTouchWindow();
+                }
+                if (qcScrubbing) {
+                    qcScrubProgress = Math.max(0f, Math.min(1f, dyE / dp(150)));
+                    qcApplyScrub(qcScrubProgress);
+                    return true;
+                }
                 return false;
             }
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 if (islandHoldHide[0] != null) {
                     v.removeCallbacks(islandHoldHide[0]);
                     islandHoldHide[0] = null;
+                }
+                if (qcScrubbing) {
+                    v.setPressed(false);
+                    if (action == MotionEvent.ACTION_UP && qcScrubProgress > 0.3f) {
+                        openQcFromIslandOverlay();
+                    } else {
+                        qcScrubbing = false;
+                        qcDragTouch = false;
+                        morphing = false;
+                        animateIslandLayout();
+                        handler.post(syncTouch);
+                    }
+                    return true;
                 }
             }
             if (action == MotionEvent.ACTION_UP) {
@@ -693,6 +837,7 @@ public final class IslandOverlayService extends Service {
             return false;
         });
         island.setOnClickListener(v -> {
+            if (qcMorphActive) return;
             if (islandMerged) {
                 setIslandMerged(false);
                 render();
@@ -731,6 +876,9 @@ public final class IslandOverlayService extends Service {
             }
             if (island == null) return false;
             MotionEvent copy = MotionEvent.obtain(event);
+            int[] loc = new int[2];
+            island.getLocationOnScreen(loc);
+            copy.setLocation(event.getRawX() - loc[0], event.getRawY() - loc[1]);
             island.dispatchTouchEvent(copy);
             copy.recycle();
             return true;
@@ -1224,7 +1372,199 @@ public final class IslandOverlayService extends Service {
     }
 
     /** Opens Quick Controls over the current app, via NavService when available. */
+    // ---- island <-> Quick Controls morph (over other apps) ----
+
+    private void qcSnapshot() {
+        if (island == null) return;
+        qcSavedMerged = islandMerged;
+        qcSavedExpanded = islandExpanded;
+        qcSavedW = island.getWidth();
+        qcSavedH = island.getHeight();
+        qcSavedTop = islandChildLp != null ? islandChildLp.topMargin : restingTop(islandMerged);
+    }
+
+    private void qcCancelTimers() {
+        handler.removeCallbacks(collapseIsland);
+        handler.removeCallbacks(mergeIsland);
+        mergePending = false;
+    }
+
+    private android.graphics.Rect qcSheetEstimate() {
+        android.content.SharedPreferences prefs =
+                getSharedPreferences(QuickControls.PREFS, MODE_PRIVATE);
+        boolean land = getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        int w = prefs.getInt("qc_sheet_w", 0);
+        int h = prefs.getInt("qc_sheet_h", 0);
+        if (prefs.getBoolean("qc_sheet_land", !land) == land && w > 0 && h > 0) {
+            int l = prefs.getInt("qc_sheet_l", 0);
+            int t = prefs.getInt("qc_sheet_t", 0);
+            return new android.graphics.Rect(l, t, l + w, t + h);
+        }
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int top = restingTop(false);
+        if (land) {
+            int cw = Math.max(dp(300), Math.min(dp(460), screenW - dp(36)));
+            int left = (screenW - cw) / 2;
+            return new android.graphics.Rect(left, top, left + cw, top + dp(360));
+        }
+        return new android.graphics.Rect(dp(12), top, screenW - dp(12), top + dp(430));
+    }
+
+    private void qcApplyScrub(float p) {
+        if (islandChildLp == null) return;
+        islandChildLp.width = qcSavedW + Math.round((qcSheet.width() - qcSavedW) * p);
+        islandChildLp.height = qcSavedH + Math.round((qcSheet.height() - qcSavedH) * p);
+        islandChildLp.topMargin = qcSavedTop + Math.round((qcSheetTopMargin - qcSavedTop) * p);
+        island.setLayoutParams(islandChildLp);
+        if (islandLabels != null) {
+            islandLabels.setAlpha(qcSavedMerged ? 0f : 1f - p);
+        }
+    }
+
+    private void qcMorphToSheet(long dur, Runnable done) {
+        if (islandChildLp == null || island == null) {
+            if (done != null) done.run();
+            return;
+        }
+        final int generation = ++islandAnimGeneration;
+        if (islandLayoutAnimator != null) islandLayoutAnimator.cancel();
+        morphing = true;
+        final int startW = islandChildLp.width > 0 ? islandChildLp.width
+                : Math.max(qcSavedW, island.getWidth());
+        final int startH = islandChildLp.height > 0 ? islandChildLp.height
+                : Math.max(qcSavedH, island.getHeight());
+        final int startTop = islandChildLp.topMargin;
+        final float startAlpha = islandLabels != null ? islandLabels.getAlpha() : 0f;
+        islandChildLp.width = startW;
+        islandChildLp.height = startH;
+        island.setLayoutParams(islandChildLp);
+        islandLayoutAnimator = ValueAnimator.ofFloat(0f, 1f);
+        islandLayoutAnimator.setDuration(dur);
+        islandLayoutAnimator.setInterpolator(new SpringInterpolator(0.75f, dur));
+        islandLayoutAnimator.addUpdateListener(a -> {
+            float f = (Float) a.getAnimatedValue();
+            islandChildLp.width = startW + Math.round((qcSheet.width() - startW) * f);
+            islandChildLp.height = startH + Math.round((qcSheet.height() - startH) * f);
+            islandChildLp.topMargin = startTop + Math.round((qcSheetTopMargin - startTop) * f);
+            island.setLayoutParams(islandChildLp);
+            if (islandLabels != null) {
+                islandLabels.setAlpha(startAlpha * (1f - f));
+            }
+        });
+        islandLayoutAnimator.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                if (generation != islandAnimGeneration) return;
+                islandLayoutAnimator = null;
+                morphing = false;
+                handler.post(syncTouch);
+                if (done != null) done.run();
+            }
+        });
+        islandLayoutAnimator.start();
+    }
+
+    void qcFadeIslandOut() {
+        if (island == null) return;
+        qcCardShown = true;
+        handler.removeCallbacks(qcOpenTimeout);
+        island.animate().cancel();
+        island.animate().alpha(0f).setDuration(150L).withEndAction(() -> {
+            qcOpenPhase = true;
+            island.setVisibility(View.GONE);
+            island.setAlpha(1f);
+            handler.post(syncTouch);
+        }).start();
+    }
+
+    void qcRevealScrub(float p) {
+        if (island == null || islandChildLp == null) return;
+        if (!qcRevealed) {
+            qcRevealed = true;
+            qcOpenPhase = false;
+            morphing = true;
+            island.animate().cancel();
+            islandChildLp.width = qcSheet.width();
+            islandChildLp.height = qcSheet.height();
+            islandChildLp.topMargin = qcSheetTopMargin;
+            island.setLayoutParams(islandChildLp);
+            island.setAlpha(0f);
+            island.setVisibility(View.VISIBLE);
+            if (islandLabels != null) islandLabels.setAlpha(0f);
+            handler.post(syncTouch);
+        }
+        island.setAlpha(Math.min(1f, p * 1.4f));
+        islandChildLp.width = qcSheet.width() + Math.round((qcSavedW - qcSheet.width()) * p);
+        islandChildLp.height = qcSheet.height() + Math.round((qcSavedH - qcSheet.height()) * p);
+        islandChildLp.topMargin = qcSheetTopMargin + Math.round((qcSavedTop - qcSheetTopMargin) * p);
+        island.setLayoutParams(islandChildLp);
+    }
+
+    void qcHideIslandAgain() {
+        if (island == null) return;
+        island.animate().cancel();
+        island.animate().alpha(0f).setDuration(120L).withEndAction(() -> {
+            qcOpenPhase = true;
+            qcRevealed = false;
+            island.setVisibility(View.GONE);
+            island.setAlpha(1f);
+            handler.post(syncTouch);
+        }).start();
+    }
+
+    void qcLandedClosed() {
+        handler.removeCallbacks(qcOpenTimeout);
+        qcMorphActive = false;
+        qcOpenPhase = false;
+        qcRevealed = false;
+        qcCardShown = false;
+        qcDragTouch = false;
+        morphing = false;
+        if (island == null) return;
+        island.animate().cancel();
+        island.setAlpha(1f);
+        island.setVisibility(View.VISIBLE);
+        animateIslandLayout();
+        if (qcSavedExpanded) restartIslandCollapse();
+        else if (!qcSavedMerged) scheduleIslandMerge();
+        handler.post(syncTouch);
+        handler.post(this::render);
+    }
+
+    private void openQcFromIslandOverlay() {
+        if (qcMorphActive || island == null) return;
+        boolean wasScrub = qcScrubbing;
+        qcScrubbing = false;
+        qcDragTouch = false;
+        if (!wasScrub) qcSnapshot();
+        qcCancelTimers();
+        qcMorphActive = true;
+        qcOpenPhase = false;
+        qcRevealed = false;
+        qcCardShown = false;
+        final float p = qcScrubProgress;
+        qcScrubProgress = 0f;
+        qcSheet.set(qcSheetEstimate());
+        qcSheetTopMargin = qcSheet.top;
+        long dur = Math.max(90L, Math.round((1f - Math.min(1f, p)) * 270L));
+        qcMorphToSheet(dur, () -> {
+            qcLaunchMorph = true;
+            launchQcActivityPlain();
+            handler.postDelayed(qcOpenTimeout, 2500L);
+        });
+    }
+
     private void openQuickControls() {
+        if (qcMorphActive) return;
+        if (isIslandHidden() || movieMode || island == null
+                || island.getVisibility() != View.VISIBLE || homeVisible) {
+            launchQcActivityPlain();
+        } else {
+            openQcFromIslandOverlay();
+        }
+    }
+
+    private void launchQcActivityPlain() {
         android.content.SharedPreferences nav =
                 getSharedPreferences(NavService.PREFS, MODE_PRIVATE);
         if (nav.getBoolean(NavService.KEY_SERVICE_READY, false)) {
@@ -1341,6 +1681,12 @@ public final class IslandOverlayService extends Service {
 
     private void render() {
         if (island == null) return;
+        if (qcMorphActive) {
+            island.setVisibility(qcOpenPhase ? View.GONE : View.VISIBLE);
+            if (islandRestore != null) islandRestore.setVisibility(View.GONE);
+            handler.post(syncTouch);
+            return;
+        }
         boolean hidden = isIslandHidden() || homeVisible || movieMode;
         island.setVisibility(hidden ? View.GONE : View.VISIBLE);
         if (islandRestore != null) {
