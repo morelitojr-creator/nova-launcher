@@ -76,7 +76,6 @@ public final class IslandOverlayService extends Service {
     private LinearLayout islandMusicRow;
     private ImageView islandHeroArt, islandHeroIcon;
     private TextView islandHeroTitle, islandHeroLine;
-    private TextView islandLyrics;
     private View[] islandEqBars;
     private ValueAnimator islandEqAnimator;
     private boolean islandEqRunning;
@@ -366,25 +365,26 @@ public final class IslandOverlayService extends Service {
         island.addView(row);
 
         islandMusicRow = new LinearLayout(this);
-        islandMusicRow.setOrientation(LinearLayout.HORIZONTAL);
-        islandMusicRow.setGravity(Gravity.CENTER_VERTICAL);
-        islandMusicRow.setPadding(0, dp(3), 0, dp(1));
+        islandMusicRow.setOrientation(LinearLayout.VERTICAL);
+        islandMusicRow.setGravity(Gravity.CENTER_HORIZONTAL);
+        islandMusicRow.setPadding(0, dp(4), 0, dp(2));
         islandMusicRow.setVisibility(View.GONE);
 
         FrameLayout heroTile = new FrameLayout(this);
-        heroTile.setBackground(NovaTheme.pill(this, 10, 0x26FFFFFF, 0x2AFFFFFF));
+        heroTile.setBackground(NovaTheme.pill(this, 16, 0x26FFFFFF, 0x2AFFFFFF));
         heroTile.setClickable(true);
         heroTile.setContentDescription("Open music app");
         heroTile.setOnClickListener(v -> openTarget());
-        LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(dp(26), dp(26));
-        tileLp.gravity = Gravity.CENTER_VERTICAL;
+        LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(dp(34), dp(34));
+        tileLp.gravity = Gravity.CENTER_HORIZONTAL;
+        tileLp.bottomMargin = dp(2);
         islandMusicRow.addView(heroTile, tileLp);
 
         islandHeroArt = new ImageView(this);
         islandHeroArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
         GradientDrawable heroArtBg = new GradientDrawable();
         heroArtBg.setColor(0x00000000);
-        heroArtBg.setCornerRadius(dp(8));
+        heroArtBg.setCornerRadius(dp(10));
         islandHeroArt.setBackground(heroArtBg);
         islandHeroArt.setClipToOutline(true);
         islandHeroArt.setVisibility(View.GONE);
@@ -395,44 +395,54 @@ public final class IslandOverlayService extends Service {
         islandHeroIcon.setImageResource(R.drawable.ic_note);
         islandHeroIcon.setColorFilter(0xFFFFCB66);
         islandHeroIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        islandHeroIcon.setPadding(dp(4), dp(4), dp(4), dp(4));
+        islandHeroIcon.setPadding(dp(6), dp(6), dp(6), dp(6));
         heroTile.addView(islandHeroIcon, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        LinearLayout textCol = new LinearLayout(this);
-        textCol.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams textColLp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        textColLp.leftMargin = dp(8);
-        islandMusicRow.addView(textCol, textColLp);
-
         islandHeroTitle = new TextView(this);
         islandHeroTitle.setTextColor(0xFFFFFFFF);
-        islandHeroTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        islandHeroTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         islandHeroTitle.setTypeface(NovaType.strong());
+        islandHeroTitle.setGravity(Gravity.CENTER);
         islandHeroTitle.setMaxLines(1);
         islandHeroTitle.setEllipsize(TextUtils.TruncateAt.END);
-        textCol.addView(islandHeroTitle, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams heroTitleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        heroTitleLp.gravity = Gravity.CENTER_HORIZONTAL;
+        islandMusicRow.addView(islandHeroTitle, heroTitleLp);
 
         islandHeroLine = new TextView(this);
         islandHeroLine.setTextColor(0xFF9A9FA8);
-        islandHeroLine.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+        islandHeroLine.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+        islandHeroLine.setGravity(Gravity.CENTER);
         islandHeroLine.setMaxLines(1);
         islandHeroLine.setEllipsize(TextUtils.TruncateAt.END);
-        textCol.addView(islandHeroLine, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams heroLineLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        heroLineLp.gravity = Gravity.CENTER_HORIZONTAL;
+        islandMusicRow.addView(islandHeroLine, heroLineLp);
 
-        islandLyrics = new TextView(this);
-        islandLyrics.setTextColor(0xFF9A9FA8);
-        islandLyrics.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
-        islandLyrics.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        islandLyrics.setMaxLines(2);
-        islandLyrics.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams lyricsLp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lyricsLp.leftMargin = dp(10);
-        islandMusicRow.addView(islandLyrics, lyricsLp);
+        LinearLayout eq = new LinearLayout(this);
+        eq.setOrientation(LinearLayout.HORIZONTAL);
+        eq.setGravity(Gravity.BOTTOM);
+        LinearLayout.LayoutParams eqLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(10));
+        eqLp.gravity = Gravity.CENTER_HORIZONTAL;
+        eqLp.topMargin = dp(2);
+        islandEqBars = new View[4];
+        for (int i = 0; i < islandEqBars.length; i++) {
+            View bar = new View(this);
+            bar.setBackground(NovaTheme.pill(this, 2, 0xFFFFB224, 0xFFFFB224));
+            LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(3), dp(10));
+            barLp.leftMargin = dp(1);
+            barLp.rightMargin = dp(1);
+            bar.setLayoutParams(barLp);
+            bar.setPivotY(dp(10));
+            bar.setScaleY(0.3f);
+            eq.addView(bar);
+            islandEqBars[i] = bar;
+        }
+        islandMusicRow.addView(eq, eqLp);
 
         LinearLayout.LayoutParams musicRowLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1089,10 +1099,7 @@ public final class IslandOverlayService extends Service {
             island.measure(View.MeasureSpec.makeMeasureSpec(screenWidth, View.MeasureSpec.AT_MOST),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
             endWidth = expanded ? Math.max(compactWidth, screenWidth - dp(16)) : compactWidth;
-            endHeight = expanded
-                    ? Math.min(island.getMeasuredHeight(),
-                            getResources().getDisplayMetrics().heightPixels / 5)
-                    : compactHeight;
+            endHeight = expanded ? island.getMeasuredHeight() : compactHeight;
         }
         final int endTop = restingTop(merged);
         android.util.Log.d("NovaIslandMorph", "OVL start merged=" + merged + " expanded=" + expanded
@@ -1369,12 +1376,10 @@ public final class IslandOverlayService extends Service {
                     ? appendStatus(line, batteryStatus) : line);
             islandPackage = state.musicPackage;
             artToShow = state.musicArt;
+            String heroLine = !TextUtils.isEmpty(state.musicLyrics) ? state.musicLyrics
+                    : !TextUtils.isEmpty(state.musicMeta) ? state.musicMeta : state.musicDetail;
             setTextIfChanged(islandHeroTitle, state.musicTitle);
-            setTextIfChanged(islandHeroLine, !TextUtils.isEmpty(state.musicDetail)
-                    ? state.musicDetail : state.musicMeta);
-            setTextIfChanged(islandLyrics, !TextUtils.isEmpty(state.musicLyrics)
-                    ? state.musicLyrics
-                    : !TextUtils.isEmpty(state.musicMeta) ? state.musicMeta : "");
+            setTextIfChanged(islandHeroLine, heroLine);
         } else if ("charging".equals(islandKind)) {
             setIconIfChanged(islandIcon, R.drawable.ic_bolt);
             islandIcon.setColorFilter(0xFF6FD39B);
@@ -1403,9 +1408,6 @@ public final class IslandOverlayService extends Service {
         if (islandControls != null) {
             boolean music = "music".equals(islandKind);
             islandControls.setVisibility(islandExpanded ? View.VISIBLE : View.GONE);
-            for (int i = 0; i < islandControls.getChildCount(); i++) {
-                islandControls.getChildAt(i).setVisibility(View.VISIBLE);
-            }
             if (islandPrev != null) islandPrev.setVisibility(music ? View.VISIBLE : View.GONE);
             if (islandNext != null) islandNext.setVisibility(music ? View.VISIBLE : View.GONE);
             boolean timer = "timer".equals(islandKind);
@@ -1429,14 +1431,6 @@ public final class IslandOverlayService extends Service {
             }
             if (islandDismiss != null) {
                 islandDismiss.setVisibility(notif ? View.VISIBLE : View.GONE);
-            }
-            if (music) {
-                for (int i = 0; i < islandControls.getChildCount(); i++) {
-                    View child = islandControls.getChildAt(i);
-                    if (child != islandPrev && child != islandPlayPause && child != islandNext) {
-                        child.setVisibility(View.GONE);
-                    }
-                }
             }
             if (!notif && islandReplyRow != null
                     && islandReplyRow.getVisibility() == View.VISIBLE) {
