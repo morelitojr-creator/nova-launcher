@@ -48,4 +48,7 @@ dependencies {
     implementation('dev.rikka.shizuku:provider:13.1.5') {
         exclude group: 'androidx.annotation', module: 'annotation'
     }
+    // Music stream extraction fallback (GPL-3.0): proven decipher + PO-token
+    // plumbing; our WebView minter backs its PoTokenProvider.
+    implementation 'com.github.TeamNewPipe:NewPipeExtractor:v0.26.1'
 }

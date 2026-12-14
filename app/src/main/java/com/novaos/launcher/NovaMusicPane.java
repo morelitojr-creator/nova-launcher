@@ -37,7 +37,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.Executors;
 
 /**
@@ -71,6 +73,9 @@ final class NovaMusicPane extends NovaToolPane {
     private android.media.session.MediaSession mediaSession;
     private final java.util.Map<String, String> streamCache = new java.util.HashMap<>();
     private volatile String visitorData;
+    private static volatile NovaMusicPane activePane;
+    private static volatile boolean npInit;
+    private static volatile boolean npInitFailed;
     private String currentTitle = "";
     private final List<Track> queue = new ArrayList<>();
     private int queueIndex = -1;
@@ -84,6 +89,7 @@ final class NovaMusicPane extends NovaToolPane {
 
     NovaMusicPane(Context context) {
         super(context);
+        activePane = this;
 
         LinearLayout page = new LinearLayout(context);
         page.setOrientation(LinearLayout.VERTICAL);
@@ -727,6 +733,159 @@ final class NovaMusicPane extends NovaToolPane {
      * (AAC, hardware-decoded on this class of phone), fall back to the
      * HLS manifest, cache results per video. No SABR/PO-token machinery.
      */
+    private static final class HttpDownloader
+            extends org.schabi.newpipe.extractor.downloader.Downloader {
+        @Override
+        public org.schabi.newpipe.extractor.downloader.Response execute(
+                org.schabi.newpipe.extractor.downloader.Request request)
+                throws java.io.IOException {
+            HttpURLConnection conn = (HttpURLConnection) new URL(request.url()).openConnection();
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(20000);
+            conn.setRequestMethod(request.httpMethod());
+            if (request.headers() != null) {
+                for (java.util.Map.Entry<String, java.util.List<String>> h
+                        : request.headers().entrySet()) {
+                    if (h.getValue() == null) continue;
+                    for (String value : h.getValue()) {
+                        conn.addRequestProperty(h.getKey(), value);
+                    }
+                }
+            }
+            byte[] data = request.dataToSend();
+            if (data != null && data.length > 0) {
+                conn.setDoOutput(true);
+                try (OutputStream out = conn.getOutputStream()) {
+                    out.write(data);
+                }
+            }
+            int code = conn.getResponseCode();
+            java.util.Map<String, java.util.List<String>> headers = new java.util.HashMap<>();
+            for (java.util.Map.Entry<String, java.util.List<String>> e
+                    : conn.getHeaderFields().entrySet()) {
+                if (e.getKey() != null) headers.put(e.getKey(), e.getValue());
+            }
+            InputStream in = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
+            String body = "";
+            if (in != null) {
+                try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(in, StandardCharsets.UTF_8))) {
+                    StringBuilder sb = new StringBuilder();
+                    char[] buf = new char[4096];
+                    int read;
+                    while ((read = reader.read(buf)) >= 0) {
+                        sb.append(buf, 0, read);
+                        if (sb.length() > 8_000_000) break;
+                    }
+                    body = sb.toString();
+                }
+            }
+            String message = conn.getResponseMessage();
+            String finalUrl = conn.getURL().toString();
+            conn.disconnect();
+            return new org.schabi.newpipe.extractor.downloader.Response(
+                    code, message == null ? "" : message, headers, body, finalUrl);
+        }
+    }
+
+    private static final class PoProvider
+            implements org.schabi.newpipe.extractor.services.youtube.PoTokenProvider {
+        @Override
+        public org.schabi.newpipe.extractor.services.youtube.PoTokenResult
+                getWebClientPoToken(String videoId) {
+            NovaMusicPane pane = activePane;
+            if (pane == null || pane.visitorData == null) return null;
+            String player = pane.mintBlocking(videoId);
+            if (player == null) return null;
+            String streaming = pane.mintBlocking(pane.visitorData);
+            return new org.schabi.newpipe.extractor.services.youtube.PoTokenResult(
+                    pane.visitorData, player, streaming);
+        }
+
+        @Override
+        public org.schabi.newpipe.extractor.services.youtube.PoTokenResult
+                getWebEmbedClientPoToken(String videoId) {
+            return null;
+        }
+
+        @Override
+        public org.schabi.newpipe.extractor.services.youtube.PoTokenResult
+                getAndroidClientPoToken(String videoId) {
+            return null;
+        }
+
+        @Override
+        public org.schabi.newpipe.extractor.services.youtube.PoTokenResult
+                getIosClientPoToken(String videoId) {
+            return null;
+        }
+    }
+
+    private String mintBlocking(String binding) {
+        CompletableFuture<String> future = new CompletableFuture<>();
+        main.post(() -> withPoToken(binding, future::complete));
+        try {
+            return future.get(25, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private String resolveViaNewPipe(String videoId) {
+        if (!ensureNpInit()) return null;
+        try {
+            org.schabi.newpipe.extractor.stream.StreamExtractor extractor =
+                    org.schabi.newpipe.extractor.ServiceList.YouTube.getStreamExtractor(
+                            "https://www.youtube.com/watch?v=" + videoId);
+            extractor.fetchPage();
+            java.util.List<org.schabi.newpipe.extractor.stream.AudioStream> audios =
+                    extractor.getAudioStreams();
+            org.schabi.newpipe.extractor.stream.AudioStream bestMp4 = null;
+            org.schabi.newpipe.extractor.stream.AudioStream bestAny = null;
+            for (org.schabi.newpipe.extractor.stream.AudioStream stream : audios) {
+                String url = stream.getUrl();
+                if (url == null || url.isEmpty()) continue;
+                String mime = stream.getFormat() == null ? ""
+                        : stream.getFormat().getMimeType();
+                if (bestAny == null || stream.getBitrate() > bestAny.getBitrate()) {
+                    bestAny = stream;
+                }
+                if (mime != null && mime.contains("mp4")
+                        && (bestMp4 == null || stream.getBitrate() > bestMp4.getBitrate())) {
+                    bestMp4 = stream;
+                }
+            }
+            org.schabi.newpipe.extractor.stream.AudioStream pick =
+                    bestMp4 != null ? bestMp4 : bestAny;
+            android.util.Log.d("NovaMusic", "newpipe streams=" + audios.size()
+                    + " pick=" + (pick == null ? "none" : pick.getFormat()));
+            return pick == null ? null : pick.getUrl();
+        } catch (Exception e) {
+            android.util.Log.d("NovaMusic", "newpipe failed: " + e);
+            return null;
+        }
+    }
+
+    private static boolean ensureNpInit() {
+        if (npInit) return true;
+        if (npInitFailed) return false;
+        synchronized (NovaMusicPane.class) {
+            if (npInit) return true;
+            if (npInitFailed) return false;
+            try {
+                org.schabi.newpipe.extractor.NewPipe.init(new HttpDownloader());
+                org.schabi.newpipe.extractor.services.youtube.extractors
+                        .YoutubeStreamExtractor.setPoTokenProvider(new PoProvider());
+                npInit = true;
+                return true;
+            } catch (Throwable t) {
+                android.util.Log.d("NovaMusic", "newpipe init failed: " + t);
+                npInitFailed = true;
+                return false;
+            }
+        }
+    }
+
     private String resolveStream(String videoId, String poToken) {
         String cachedRaw;
         synchronized (streamCache) {
@@ -800,6 +959,8 @@ final class NovaMusicPane extends NovaToolPane {
             }
             if (attempt == 0) fetchVisitorId();
         }
+        String viaNewPipe = resolveViaNewPipe(videoId);
+        if (viaNewPipe != null) return viaNewPipe;
         return hls == null ? null : withPot(hls, poToken);
     }
 
@@ -818,7 +979,8 @@ final class NovaMusicPane extends NovaToolPane {
     }
 
     private static String withPot(String url, String poToken) {
-        if (url == null || poToken == null || poToken.isEmpty()) return url;
+        if (url == null || poToken == null || poToken.isEmpty()
+                || url.contains("pot=")) return url;
         return url + (url.contains("?") ? "&" : "?") + "pot=" + poToken;
     }
 
@@ -1253,6 +1415,7 @@ final class NovaMusicPane extends NovaToolPane {
 
     @Override
     protected void onDetachedFromWindow() {
+        if (activePane == this) activePane = null;
         searchGen++;
         destroyPoWebView();
         poStarted = false;
