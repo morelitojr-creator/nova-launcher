@@ -81,6 +81,7 @@ import java.util.concurrent.Executors;
  * Receivers are registered only while the screen is visible, so nothing runs in the background.
  */
 public class HomeActivity extends Activity {
+    static volatile HomeActivity currentActivity;
 
     private static final int REQUEST_MOVIE = 4102;
     private static final int REQUEST_SCREEN_RECORD = 4103;
@@ -242,6 +243,7 @@ public class HomeActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        currentActivity = this;
         NovaShizuku.init(this);
         IslandOverlayService.setMovieMode(false);
         applySavedOrientation();
@@ -616,6 +618,7 @@ public class HomeActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (currentActivity == this) currentActivity = null;
         if (dynamicIslandEqAnimator != null) dynamicIslandEqAnimator.cancel();
         if (movieChromeHider != null) main.removeCallbacks(movieChromeHider);
         movieMode = false;
@@ -1009,7 +1012,14 @@ public class HomeActivity extends Activity {
     /** Mini app tapped in the drawer: close the drawer, then float it over any app. */
     private void launchNovaTool(String toolId) {
         closeAppDrawer();
-        main.postDelayed(() -> FloatToolsService.openTool(this, toolId), 230L);
+        main.postDelayed(() -> {
+            if (android.provider.Settings.canDrawOverlays(this)) {
+                FloatToolsService.openTool(this, toolId);
+            } else {
+                novaWorkspace.showWorkspace();
+                novaWorkspace.launchTool(toolId);
+            }
+        }, 230L);
     }
 
     private android.widget.ScrollView buildDrawerTools() {

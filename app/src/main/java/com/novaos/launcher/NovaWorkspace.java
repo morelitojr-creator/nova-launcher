@@ -103,8 +103,6 @@ final class NovaWorkspace extends FrameLayout {
         return out;
     }
 
-    static volatile NovaWorkspace current;
-
     void setOnHiddenListener(Runnable listener) { this.onHiddenListener = listener; }
 
     private Drawable homeBackground;
@@ -191,7 +189,6 @@ final class NovaWorkspace extends FrameLayout {
 
     NovaWorkspace(Context context, Dp dp) {
         super(context);
-        current = this;
         this.context = context;
         this.dp = dp;
         this.landscape = context.getResources().getConfiguration().orientation
