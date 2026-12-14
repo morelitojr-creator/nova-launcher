@@ -112,6 +112,8 @@ public final class IslandOverlayService extends Service {
     private int qcSheetTopMargin;
     private final android.graphics.Rect qcSheet = new android.graphics.Rect();
     private Runnable qcShowCardCallback;
+    private int qcPhaseGen;
+    private boolean qcSpringbackPending;
     private Runnable qcOpenTimeout;
 
     /** Called by QuickControlsActivity when it goes away without a morph close. */
@@ -122,6 +124,8 @@ public final class IslandOverlayService extends Service {
 
     private void onQcActivityGone() {
         if (!qcMorphActive) return;
+        qcPhaseGen++;
+        qcSpringbackPending = false;
         handler.removeCallbacks(qcOpenTimeout);
         qcMorphActive = false;
         qcOpenPhase = false;
@@ -274,6 +278,8 @@ public final class IslandOverlayService extends Service {
         super.onCreate();
         qcOpenTimeout = () -> {
             if (!qcMorphActive || qcCardShown) return;
+            qcPhaseGen++;
+            qcSpringbackPending = false;
             qcMorphActive = false;
             qcLaunchMorph = false;
             qcOpenPhase = false;
@@ -1479,7 +1485,9 @@ public final class IslandOverlayService extends Service {
         qcCardShown = true;
         handler.removeCallbacks(qcOpenTimeout);
         island.animate().cancel();
+        final int gen = ++qcPhaseGen;
         island.animate().alpha(0f).setDuration(150L).withEndAction(() -> {
+            if (gen != qcPhaseGen) return;
             qcOpenPhase = true;
             island.setVisibility(View.GONE);
             island.setAlpha(1f);
@@ -1489,8 +1497,14 @@ public final class IslandOverlayService extends Service {
 
     void qcRevealScrub(float p) {
         if (island == null || islandChildLp == null) return;
+        if (qcSpringbackPending) {
+            qcSpringbackPending = false;
+            qcPhaseGen++;
+            island.animate().cancel();
+        }
         if (!qcRevealed) {
             qcRevealed = true;
+            qcPhaseGen++;
             qcOpenPhase = false;
             morphing = true;
             island.animate().cancel();
@@ -1513,7 +1527,11 @@ public final class IslandOverlayService extends Service {
     void qcHideIslandAgain() {
         if (island == null) return;
         island.animate().cancel();
+        qcSpringbackPending = true;
+        final int gen = ++qcPhaseGen;
         island.animate().alpha(0f).setDuration(120L).withEndAction(() -> {
+            if (gen != qcPhaseGen) return;
+            qcSpringbackPending = false;
             qcOpenPhase = true;
             qcRevealed = false;
             island.setVisibility(View.GONE);
@@ -1523,6 +1541,8 @@ public final class IslandOverlayService extends Service {
     }
 
     void qcLandedClosed() {
+        qcPhaseGen++;
+        qcSpringbackPending = false;
         handler.removeCallbacks(qcOpenTimeout);
         qcMorphActive = false;
         qcOpenPhase = false;
@@ -1700,6 +1720,7 @@ public final class IslandOverlayService extends Service {
         }
         boolean hidden = isIslandHidden() || homeVisible || movieMode;
         island.setVisibility(hidden ? View.GONE : View.VISIBLE);
+        if (!hidden) island.setAlpha(1f);
         if (islandRestore != null) {
             islandRestore.setVisibility(isIslandHidden() && !homeVisible && !movieMode
                     ? View.VISIBLE : View.GONE);

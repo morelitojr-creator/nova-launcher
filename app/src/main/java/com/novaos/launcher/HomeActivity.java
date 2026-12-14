@@ -186,6 +186,8 @@ public class HomeActivity extends Activity {
     private ValueAnimator drawerCloseAnim;
     private boolean qcTargetTools;
     private ValueAnimator toolsCloseAnim;
+    private int qcPhaseGen;
+    private boolean qcSpringbackPending;
     private final android.graphics.Rect qcSheet = new android.graphics.Rect();
     private final Runnable mergeIsland = () -> {
         mergePending = false;
@@ -2465,6 +2467,7 @@ public class HomeActivity extends Activity {
         }
         boolean hidden = isIslandHidden() || movieMode;
         dynamicIsland.setVisibility(hidden ? View.GONE : View.VISIBLE);
+        if (!hidden) dynamicIsland.setAlpha(1f);
         if (dynamicIslandRestore != null) {
             dynamicIslandRestore.setVisibility(hidden && !movieMode ? View.VISIBLE : View.GONE);
         }
@@ -3262,7 +3265,9 @@ public class HomeActivity extends Activity {
     private void qcFadeIslandOut() {
         if (dynamicIsland == null) return;
         dynamicIsland.animate().cancel();
+        final int gen = ++qcPhaseGen;
         dynamicIsland.animate().alpha(0f).setDuration(150L).withEndAction(() -> {
+            if (gen != qcPhaseGen) return;
             qcOpenPhase = true;
             dynamicIsland.setVisibility(View.GONE);
             dynamicIsland.setAlpha(1f);
@@ -3273,8 +3278,14 @@ public class HomeActivity extends Activity {
         if (dynamicIsland == null) return;
         FrameLayout.LayoutParams lp = qcLp();
         if (lp == null) return;
+        if (qcSpringbackPending) {
+            qcSpringbackPending = false;
+            qcPhaseGen++;
+            dynamicIsland.animate().cancel();
+        }
         if (!qcRevealed) {
             qcRevealed = true;
+            qcPhaseGen++;
             qcOpenPhase = false;
             dynamicIsland.animate().cancel();
             lp.width = qcSheet.width();
@@ -3296,7 +3307,11 @@ public class HomeActivity extends Activity {
     private void qcHideIslandAgain() {
         if (dynamicIsland == null) return;
         dynamicIsland.animate().cancel();
+        qcSpringbackPending = true;
+        final int gen = ++qcPhaseGen;
         dynamicIsland.animate().alpha(0f).setDuration(120L).withEndAction(() -> {
+            if (gen != qcPhaseGen) return;
+            qcSpringbackPending = false;
             qcOpenPhase = true;
             qcRevealed = false;
             dynamicIsland.setVisibility(View.GONE);
@@ -3305,6 +3320,8 @@ public class HomeActivity extends Activity {
     }
 
     private void qcLandedClosed() {
+        qcPhaseGen++;
+        qcSpringbackPending = false;
         qcMorphActive = false;
         qcTargetDrawer = false;
         qcTargetTools = false;
