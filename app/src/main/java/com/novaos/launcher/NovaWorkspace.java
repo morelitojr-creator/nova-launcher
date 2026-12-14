@@ -1,6 +1,7 @@
 package com.novaos.launcher;
 
 import android.content.Context;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -54,6 +55,52 @@ final class NovaWorkspace extends FrameLayout {
     private boolean hiding;
     private MorphHooks morphHooks;
     private Runnable onHiddenListener;
+    private Runnable windowsChangedListener;
+    private View chromeTop;
+    private View chromeDockWrap;
+    private boolean bareMode;
+
+    void setWindowsChangedListener(Runnable listener) { this.windowsChangedListener = listener; }
+
+    private void notifyWindowsChanged() {
+        if (windowsChangedListener != null) windowsChangedListener.run();
+    }
+
+    /** Bare floating mode: no top bar / dock / welcome chrome, just the windows. */
+    void setBareMode(boolean bare) {
+        bareMode = bare;
+        if (chromeTop != null) chromeTop.setVisibility(bare ? GONE : VISIBLE);
+        if (chromeDockWrap != null) chromeDockWrap.setVisibility(bare ? GONE : VISIBLE);
+        if (bare) {
+            if (welcome != null) {
+                welcome.animate().cancel();
+                welcome.setVisibility(GONE);
+            }
+        } else {
+            showWelcomeIfEmpty();
+        }
+        notifyWindowsChanged();
+    }
+
+    boolean isBareMode() { return bareMode; }
+
+    /** Screen rects of every touchable floating element (window frames + bubbles). */
+    java.util.Map<String, Rect> floatTouchRects() {
+        java.util.Map<String, Rect> out = new java.util.LinkedHashMap<>();
+        int[] loc = new int[2];
+        for (Window r : windows.values()) {
+            if (r.bubble != null && r.bubble.getVisibility() == VISIBLE) {
+                r.bubble.getLocationOnScreen(loc);
+                out.put(r.id + "#bubble", new Rect(loc[0], loc[1],
+                        loc[0] + r.bubble.getWidth(), loc[1] + r.bubble.getHeight()));
+            } else if (r.frame.getVisibility() == VISIBLE) {
+                r.frame.getLocationOnScreen(loc);
+                out.put(r.id, new Rect(loc[0], loc[1],
+                        loc[0] + r.frame.getWidth(), loc[1] + r.frame.getHeight()));
+            }
+        }
+        return out;
+    }
 
     static volatile NovaWorkspace current;
 
@@ -197,6 +244,7 @@ final class NovaWorkspace extends FrameLayout {
         closeLp.leftMargin = px(2);
         top.addView(close, closeLp);
         close.setOnClickListener(v -> hideWorkspace());
+        chromeTop = top;
         shell.addView(top);
 
         desktop = new FrameLayout(context);
@@ -212,6 +260,7 @@ final class NovaWorkspace extends FrameLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         LinearLayout dockWrap = new LinearLayout(context);
+        chromeDockWrap = dockWrap;
         dockWrap.setPadding(pxc(8, 5), px(3), pxc(8, 5), pxc(5, 3));
         shell.addView(dockWrap, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, pxc(52, 40)));
@@ -510,6 +559,7 @@ final class NovaWorkspace extends FrameLayout {
         }
         hideWelcome();
         focus(old);
+        notifyWindowsChanged();
     }
 
     private void focus(Window window) {
@@ -689,6 +739,7 @@ final class NovaWorkspace extends FrameLayout {
         hideWelcome();
         focus(record);
         Motion.enter(frame, px(10), 0.94f, 0L, 240L);
+        notifyWindowsChanged();
     }
 
     private void closeWindow(Window record) {
@@ -700,6 +751,7 @@ final class NovaWorkspace extends FrameLayout {
             record.bubble = null;
         }
         record.frame.animate().cancel();
+        notifyWindowsChanged();
         Motion.exit(record.frame, px(8), 0.94f, 180L, () -> {
             if (record.frame.getParent() == desktop) desktop.removeView(record.frame);
             showWelcomeIfEmpty();
@@ -774,6 +826,7 @@ final class NovaWorkspace extends FrameLayout {
                     blp.topMargin = clampBubble((int) event.getRawY() - record.gy,
                             height - bubbleSize - px(12));
                     v.setLayoutParams(blp);
+                    notifyWindowsChanged();
                     return true;
                 case MotionEvent.ACTION_UP:
                     if (Math.hypot(event.getRawX() - record.gw,
@@ -785,6 +838,7 @@ final class NovaWorkspace extends FrameLayout {
                     return true;
             }
         });
+        notifyWindowsChanged();
         showWelcomeIfEmpty();
     }
 
@@ -866,6 +920,7 @@ final class NovaWorkspace extends FrameLayout {
         lp.leftMargin = window.x;
         lp.topMargin = window.y;
         window.frame.setLayoutParams(lp);
+        notifyWindowsChanged();
     }
 
     private void maximize(Window window) {
@@ -910,7 +965,7 @@ final class NovaWorkspace extends FrameLayout {
     }
 
     private void showWelcomeIfEmpty() {
-        if (!windows.isEmpty()) return;
+        if (bareMode || !windows.isEmpty()) return;
         welcome.animate().cancel();
         welcome.setVisibility(VISIBLE);
         welcome.setAlpha(0f);
