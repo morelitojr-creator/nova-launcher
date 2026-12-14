@@ -669,6 +669,7 @@ public final class IslandOverlayService extends Service {
                 return false;
             }
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                v.setPressed(false);
                 if (islandHoldHide[0] != null) {
                     v.removeCallbacks(islandHoldHide[0]);
                     islandHoldHide[0] = null;
@@ -1241,8 +1242,9 @@ public final class IslandOverlayService extends Service {
 
     /** Swipe on the island: next/previous notification when there are several, else next update. */
     private void cycleIslandBySwipe(int delta) {
-        if (DynamicIslandService.cycleNotification(delta)) {
+        if ("notification".equals(islandKind) && DynamicIslandService.cycleNotification(delta)) {
             restartIslandCollapse();
+            render();
             return;
         }
         islandCycle = Math.floorMod(islandCycle + delta, 1_000_000);
