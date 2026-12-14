@@ -654,8 +654,11 @@ final class NovaMusicPane extends NovaToolPane {
                     + "\"videoId\":" + JSONObject.quote(videoId) + ","
                     + "\"playbackContext\":{\"contentPlaybackContext\":{"
                     + "\"vis\":\"0\",\"referer\":\"https://music.youtube.com/\"}}}";
-            String json = post("https://www.youtube.com/youtubei/v1/player?key="
-                    + ANDROID_KEY, body, 8000);
+            String playerUrl = "https://www.youtube.com/youtubei/v1/player?key=" + ANDROID_KEY
+                    + (poToken != null && !poToken.isEmpty() ? "&pot=" + poToken : "");
+            String json = post(playerUrl, body, 8000);
+            android.util.Log.d("NovaMusic", "resolve " + client[0] + " resp="
+                    + (json == null ? "null" : String.valueOf(json.length())));
             if (json == null) continue;
             try {
                 JSONObject root = new JSONObject(json);
