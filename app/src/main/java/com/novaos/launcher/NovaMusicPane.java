@@ -420,8 +420,9 @@ final class NovaMusicPane extends NovaToolPane {
             String url = resolveStream(track.videoId);
             main.post(() -> {
                 if (url == null) {
-                    failedVideoId = track.videoId;
-                    onPlayError("Stream unavailable");
+                    playerBar.setVisibility(GONE);
+                    toast("Stream unavailable \u2014 opening in YouTube");
+                    openYouTube(track.videoId);
                     return;
                 }
                 startPlayer(() -> {
@@ -429,8 +430,9 @@ final class NovaMusicPane extends NovaToolPane {
                         player.setDataSource(url);
                         player.prepareAsync();
                     } catch (Exception e) {
-                        failedVideoId = track.videoId;
-                        onPlayError("Stream unavailable");
+                        playerBar.setVisibility(GONE);
+                        toast("Stream unavailable \u2014 opening in YouTube");
+                        openYouTube(track.videoId);
                     }
                 });
             });
@@ -459,17 +461,13 @@ final class NovaMusicPane extends NovaToolPane {
     }
 
     private void onPlayError(String message) {
-        playPause.setText(failedVideoId != null ? "Open in YouTube" : "Play");
+        playPause.setText("Play");
         toast(message);
     }
 
     private void togglePlay() {
         if (player == null) {
-            if (failedVideoId != null) {
-                openYouTube(failedVideoId);
-            } else if (queueIndex >= 0) {
-                playAt(queueIndex);
-            }
+            if (queueIndex >= 0) playAt(queueIndex);
             return;
         }
         try {
@@ -495,9 +493,20 @@ final class NovaMusicPane extends NovaToolPane {
     }
 
     private void openYouTube(String videoId) {
+        Uri watch = Uri.parse("https://music.youtube.com/watch?v=" + videoId);
+        String[] packages = {"com.google.android.apps.youtube.music",
+                "com.google.android.youtube"};
+        for (String pkg : packages) {
+            try {
+                Intent direct = new Intent(Intent.ACTION_VIEW, watch);
+                direct.setPackage(pkg);
+                direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(direct);
+                return;
+            } catch (RuntimeException ignored) { }
+        }
         try {
-            Intent view = new Intent(Intent.ACTION_VIEW,
-                    Uri.parse("https://music.youtube.com/watch?v=" + videoId));
+            Intent view = new Intent(Intent.ACTION_VIEW, watch);
             view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             context.startActivity(view);
         } catch (RuntimeException ignored) { }
@@ -623,24 +632,16 @@ final class NovaMusicPane extends NovaToolPane {
                     + "\"vis\":\"0\",\"referer\":\"https://music.youtube.com/\"}}}";
             String json = post("https://www.youtube.com/youtubei/v1/player?key="
                     + ANDROID_KEY, body, 8000);
-            android.util.Log.d("NovaMusic", "client=" + client[0]
-                    + " resp=" + (json == null ? "null" : json.length()));
             if (json == null) continue;
             try {
                 JSONObject root = new JSONObject(json);
                 JSONObject streaming = root.optJSONObject("streamingData");
-                if (streaming == null) {
-                    android.util.Log.d("NovaMusic", client[0] + " no streamingData"
-                            + " status=" + root.optJSONObject("playabilityStatus"));
-                    continue;
-                }
+                if (streaming == null) continue;
                 if (hls == null) {
                     String manifest = streaming.optString("hlsManifestUrl", "");
                     if (!manifest.isEmpty()) hls = manifest;
                 }
                 String direct = pickDirectAudio(streaming);
-                android.util.Log.d("NovaMusic", client[0] + " direct=" + (direct != null)
-                        + " hls=" + (hls != null));
                 if (direct != null) {
                     synchronized (streamCache) {
                         if (streamCache.size() > 32) streamCache.clear();
@@ -648,9 +649,7 @@ final class NovaMusicPane extends NovaToolPane {
                     }
                     return direct;
                 }
-            } catch (Exception e) {
-                android.util.Log.d("NovaMusic", client[0] + " parse err " + e);
-            }
+            } catch (Exception ignored) { }
         }
         return hls;
     }
