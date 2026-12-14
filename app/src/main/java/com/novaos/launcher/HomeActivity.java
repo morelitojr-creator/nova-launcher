@@ -756,6 +756,12 @@ public class HomeActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == NovaMusicPane.REQUEST_MUSIC) {
+            boolean granted = grantResults.length > 0
+                    && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if (novaWorkspace != null) novaWorkspace.onMusicPermission(granted);
+            return;
+        }
         if (requestCode != REQUEST_RECORD_AUDIO) return;
         if (grantResults.length > 0
                 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -1042,6 +1048,7 @@ public class HomeActivity extends Activity {
                 {"help", "NOVA Help", "Gestures and features", String.valueOf(R.drawable.ic_app_help)},
                 {"search", "Search", "Search the web in NOVA", String.valueOf(R.drawable.ic_search)},
                 {"diff", "Diff", "Compare two texts, Meld-style", String.valueOf(R.drawable.ic_tools)},
+                {"music", "Music", "YouTube Music + on-device songs", String.valueOf(R.drawable.ic_note)},
         };
         for (String[] tool : tools) {
             LinearLayout row = new LinearLayout(this);

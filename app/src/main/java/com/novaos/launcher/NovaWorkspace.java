@@ -304,6 +304,7 @@ final class NovaWorkspace extends FrameLayout {
         addDock(dock, "Help", R.drawable.ic_app_help, "help", () -> openTool("help"));
         addDock(dock, "Search", R.drawable.ic_search, "search", () -> openTool("search"));
         addDock(dock, "Diff", R.drawable.ic_tools, "diff", () -> openTool("diff"));
+        addDock(dock, "Music", R.drawable.ic_note, "music", () -> openTool("music"));
         addDock(dock, "Clear", R.drawable.ic_win_close, "clear", this::closeAllWindows);
         dockWrap.addView(scroller, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -386,6 +387,9 @@ final class NovaWorkspace extends FrameLayout {
         addQuickRow(quick, new String[][]{
                 {"Search", "search", String.valueOf(R.drawable.ic_search)},
                 {"Diff", "diff", String.valueOf(R.drawable.ic_tools)}
+        });
+        addQuickRow(quick, new String[][]{
+                {"Music", "music", String.valueOf(R.drawable.ic_note)}
         });
 
         TextView tip = text("Tip: windows float over any app. Drag the title bar to move, "
@@ -607,6 +611,7 @@ final class NovaWorkspace extends FrameLayout {
         else if ("timer".equals(id)) { title = "Timer"; iconRes = R.drawable.ic_timer; }
         else if ("search".equals(id)) { title = "Search"; iconRes = R.drawable.ic_search; }
         else if ("diff".equals(id)) { title = "Diff"; iconRes = R.drawable.ic_tools; }
+        else if ("music".equals(id)) { title = "Music"; iconRes = R.drawable.ic_note; }
         else { title = "NOVA Help"; iconRes = R.drawable.ic_app_help; }
 
         View content;
@@ -618,6 +623,7 @@ final class NovaWorkspace extends FrameLayout {
         } else if ("timer".equals(id)) content = new NovaTimerPane(context);
         else if ("search".equals(id)) content = new NovaSearchPane(context);
         else if ("diff".equals(id)) content = new NovaDiffPane(context);
+        else if ("music".equals(id)) content = new NovaMusicPane(context);
         else content = new NovaHelpPane(context);
         addWindow(id, title, null, iconRes, content, false);
     }
@@ -625,7 +631,7 @@ final class NovaWorkspace extends FrameLayout {
     private boolean validTool(String id) {
         return "notes".equals(id) || "calculator".equals(id) || "files".equals(id)
                 || "optimizer".equals(id) || "timer".equals(id) || "help".equals(id)
-                || "search".equals(id) || "diff".equals(id);
+                || "search".equals(id) || "diff".equals(id) || "music".equals(id);
     }
 
     void openAppWindow(String pkg, String label, Drawable icon,
@@ -1073,6 +1079,13 @@ final class NovaWorkspace extends FrameLayout {
                 Context.INPUT_METHOD_SERVICE);
         if (imm != null) imm.hideSoftInputFromWindow(focused.getWindowToken(), 0);
         focused.clearFocus();
+    }
+
+    void onMusicPermission(boolean granted) {
+        Window music = windows.get("music");
+        if (music != null && music.content instanceof NovaMusicPane) {
+            ((NovaMusicPane) music.content).onMusicPermission(granted);
+        }
     }
 
     boolean onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
