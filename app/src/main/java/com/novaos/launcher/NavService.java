@@ -90,6 +90,8 @@ public class NavService extends AccessibilityService {
     private float gestureStartX, gestureStartY;
     private long gestureDownTime;
     private long lastMoveTime;
+    private float lastMoveY;
+    private android.view.VelocityTracker gestureVelocity;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final SharedPreferences.OnSharedPreferenceChangeListener navigationStyleListener = (prefs, key) -> {
         if ("style".equals(key)) {
@@ -703,10 +705,21 @@ public class NavService extends AccessibilityService {
                 gestureStartX = event.getRawX();
                 gestureStartY = event.getRawY();
                 gestureDownTime = System.currentTimeMillis();
+                lastMoveTime = gestureDownTime;
+                lastMoveY = gestureStartY;
+                if (gestureVelocity == null) gestureVelocity = android.view.VelocityTracker.obtain();
+                gestureVelocity.clear();
+                gestureVelocity.addMovement(event);
                 showGestureHint();
                 return true;
             case MotionEvent.ACTION_MOVE:
-                lastMoveTime = System.currentTimeMillis();
+                if (gestureVelocity != null) gestureVelocity.addMovement(event);
+                // Only a real movement counts; finger jitter while holding must not
+                // keep refreshing the "last move" timestamp.
+                if (Math.abs(event.getRawY() - lastMoveY) > dp(4)) {
+                    lastMoveY = event.getRawY();
+                    lastMoveTime = System.currentTimeMillis();
+                }
                 if (region == GESTURE_LEFT_EDGE || region == GESTURE_RIGHT_EDGE) {
                     if (!adjustingEdge && System.currentTimeMillis() - gestureDownTime > 350L) {
                         adjustingEdge = true;
@@ -728,9 +741,17 @@ public class NavService extends AccessibilityService {
                 float dx = event.getRawX() - gestureStartX;
                 float dy = event.getRawY() - gestureStartY;
                 long now = System.currentTimeMillis();
-                // A finger that stopped moving before lifting counts as the "pause
-                // in the middle" that opens Recents instead of going Home.
-                boolean paused = now - lastMoveTime > 150L;
+                float velocityY = 0f;
+                if (gestureVelocity != null) {
+                    gestureVelocity.addMovement(event);
+                    gestureVelocity.computeCurrentVelocity(1000);
+                    velocityY = gestureVelocity.getYVelocity();
+                    gestureVelocity.recycle();
+                    gestureVelocity = null;
+                }
+                // Fast flick = Home. A slow drag or a hold before lifting = Recents.
+                boolean quickFlick = -velocityY > dp(500);
+                boolean held = now - lastMoveTime > 180L;
                 float threshold = dp(48);
                 if (region == GESTURE_LEFT_EDGE && dx > threshold) {
                     performGlobalAction(GLOBAL_ACTION_BACK);
@@ -738,8 +759,8 @@ public class NavService extends AccessibilityService {
                     performGlobalAction(GLOBAL_ACTION_BACK);
                 } else if (region == GESTURE_BOTTOM && dy < -threshold) {
                     // Quick swipe up: Home. Swipe up and pause: Recents.
-                    if (paused || now - gestureDownTime > 650L) toggleRecents();
-                    else performGlobalAction(GLOBAL_ACTION_HOME);
+                    if (quickFlick && !held) performGlobalAction(GLOBAL_ACTION_HOME);
+                    else toggleRecents();
                 } else if (region == GESTURE_BOTTOM && dy > threshold) {
                     performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
                 }

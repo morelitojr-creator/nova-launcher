@@ -129,6 +129,7 @@ public class HomeActivity extends Activity {
     private int batteryPercent = -1;
     private boolean charging;
     private int islandCycle;
+    private boolean islandCycleDirty;
     private String islandKind = "battery";
     private String islandPackage;
     private GlowWallpaperView glowWallpaper;
@@ -1860,8 +1861,9 @@ public class HomeActivity extends Activity {
         if (charging) options.add("charging");
         if (!QuickControls.dnd(this) && !TextUtils.isEmpty(state.notificationTitle)) options.add("notification");
         if (options.isEmpty()) options.add("battery");
-        if (!(islandExpanded && options.contains(islandKind))) {
+        if (islandCycleDirty || !(islandExpanded && options.contains(islandKind))) {
             islandKind = options.get(islandCycle % options.size());
+            islandCycleDirty = false;
         }
         return islandKind;
     }
@@ -2049,6 +2051,7 @@ public class HomeActivity extends Activity {
             return;
         }
         islandCycle = Math.floorMod(islandCycle + delta, 1_000_000);
+        islandCycleDirty = true;
         restartIslandCollapse();
         renderDynamicIsland();
     }
