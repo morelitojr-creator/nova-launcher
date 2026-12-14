@@ -353,7 +353,7 @@ public final class IslandOverlayService extends Service {
     private void buildIsland() {
         island = new LinearLayout(this);
         island.setOrientation(LinearLayout.VERTICAL);
-        island.setPadding(dp(14), dp(8), dp(16), dp(8));
+        island.setPadding(dp(12), dp(6), dp(12), dp(6));
         island.setBackground(NovaTheme.panel(this, 26));
         NovaTheme.elevate(island, this, 16);
         island.setClickable(true);
@@ -367,7 +367,7 @@ public final class IslandOverlayService extends Service {
         islandMusicRow = new LinearLayout(this);
         islandMusicRow.setOrientation(LinearLayout.VERTICAL);
         islandMusicRow.setGravity(Gravity.CENTER_HORIZONTAL);
-        islandMusicRow.setPadding(0, dp(10), 0, dp(2));
+        islandMusicRow.setPadding(0, dp(4), 0, dp(2));
         islandMusicRow.setVisibility(View.GONE);
 
         FrameLayout heroTile = new FrameLayout(this);
@@ -375,16 +375,16 @@ public final class IslandOverlayService extends Service {
         heroTile.setClickable(true);
         heroTile.setContentDescription("Open music app");
         heroTile.setOnClickListener(v -> openTarget());
-        LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(dp(72), dp(72));
+        LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(dp(34), dp(34));
         tileLp.gravity = Gravity.CENTER_HORIZONTAL;
-        tileLp.bottomMargin = dp(6);
+        tileLp.bottomMargin = dp(2);
         islandMusicRow.addView(heroTile, tileLp);
 
         islandHeroArt = new ImageView(this);
         islandHeroArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
         GradientDrawable heroArtBg = new GradientDrawable();
         heroArtBg.setColor(0x00000000);
-        heroArtBg.setCornerRadius(dp(16));
+        heroArtBg.setCornerRadius(dp(10));
         islandHeroArt.setBackground(heroArtBg);
         islandHeroArt.setClipToOutline(true);
         islandHeroArt.setVisibility(View.GONE);
@@ -395,30 +395,30 @@ public final class IslandOverlayService extends Service {
         islandHeroIcon.setImageResource(R.drawable.ic_note);
         islandHeroIcon.setColorFilter(0xFFFFCB66);
         islandHeroIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        islandHeroIcon.setPadding(dp(22), dp(22), dp(22), dp(22));
+        islandHeroIcon.setPadding(dp(6), dp(6), dp(6), dp(6));
         heroTile.addView(islandHeroIcon, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         islandHeroTitle = new TextView(this);
         islandHeroTitle.setTextColor(0xFFFFFFFF);
-        islandHeroTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        islandHeroTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         islandHeroTitle.setTypeface(NovaType.strong());
         islandHeroTitle.setGravity(Gravity.CENTER);
-        islandHeroTitle.setMaxLines(2);
+        islandHeroTitle.setMaxLines(1);
         islandHeroTitle.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams heroTitleLp = new LinearLayout.LayoutParams(
-                dp(230), ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         heroTitleLp.gravity = Gravity.CENTER_HORIZONTAL;
         islandMusicRow.addView(islandHeroTitle, heroTitleLp);
 
         islandHeroLine = new TextView(this);
         islandHeroLine.setTextColor(0xFF9A9FA8);
-        islandHeroLine.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        islandHeroLine.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
         islandHeroLine.setGravity(Gravity.CENTER);
         islandHeroLine.setMaxLines(1);
         islandHeroLine.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams heroLineLp = new LinearLayout.LayoutParams(
-                dp(230), ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         heroLineLp.gravity = Gravity.CENTER_HORIZONTAL;
         islandMusicRow.addView(islandHeroLine, heroLineLp);
 
@@ -426,18 +426,18 @@ public final class IslandOverlayService extends Service {
         eq.setOrientation(LinearLayout.HORIZONTAL);
         eq.setGravity(Gravity.BOTTOM);
         LinearLayout.LayoutParams eqLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(16));
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(10));
         eqLp.gravity = Gravity.CENTER_HORIZONTAL;
-        eqLp.topMargin = dp(5);
+        eqLp.topMargin = dp(2);
         islandEqBars = new View[4];
         for (int i = 0; i < islandEqBars.length; i++) {
             View bar = new View(this);
             bar.setBackground(NovaTheme.pill(this, 2, 0xFFFFB224, 0xFFFFB224));
-            LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(3), dp(16));
+            LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(3), dp(10));
             barLp.leftMargin = dp(1);
             barLp.rightMargin = dp(1);
             bar.setLayoutParams(barLp);
-            bar.setPivotY(dp(16));
+            bar.setPivotY(dp(10));
             bar.setScaleY(0.3f);
             eq.addView(bar);
             islandEqBars[i] = bar;
@@ -487,7 +487,7 @@ public final class IslandOverlayService extends Service {
         islandControls = new LinearLayout(this);
         islandControls.setOrientation(LinearLayout.HORIZONTAL);
         islandControls.setGravity(Gravity.CENTER);
-        islandControls.setPadding(0, dp(6), 0, 0);
+        islandControls.setPadding(0, dp(2), 0, 0);
         islandControls.setVisibility(View.GONE);
         islandPrev = islandControlButton(R.drawable.ic_prev, "Previous track", () -> {
             DynamicIslandService.skipPrevious();
@@ -580,7 +580,7 @@ public final class IslandOverlayService extends Service {
         islandSeekRow = new LinearLayout(this);
         islandSeekRow.setOrientation(LinearLayout.HORIZONTAL);
         islandSeekRow.setGravity(Gravity.CENTER_VERTICAL);
-        islandSeekRow.setPadding(0, dp(4), 0, 0);
+        islandSeekRow.setPadding(0, 0, 0, 0);
         islandSeekRow.setVisibility(View.GONE);
         islandSeek = new SeekBar(this);
         islandSeek.setMax(1000);
@@ -653,7 +653,7 @@ public final class IslandOverlayService extends Service {
             if (action == MotionEvent.ACTION_UP) {
                 float dx = event.getRawX() - islandDown[0];
                 float dy = event.getRawY() - islandDown[1];
-                if (Math.abs(dx) > dp(56) && Math.abs(dx) > Math.abs(dy) * 1.4f) {
+                if (Math.abs(dx) > dp(40) && Math.abs(dx) > Math.abs(dy) * 1.2f) {
                     cycleIslandBySwipe(dx < 0 ? 1 : -1);
                     return true;
                 }
@@ -811,9 +811,9 @@ public final class IslandOverlayService extends Service {
     private TextView islandSeekTimeLabel() {
         TextView label = new TextView(this);
         label.setTextColor(0xFF9A9FA8);
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f);
         label.setGravity(Gravity.CENTER);
-        label.setLayoutParams(new LinearLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.WRAP_CONTENT));
+        label.setLayoutParams(new LinearLayout.LayoutParams(dp(32), ViewGroup.LayoutParams.WRAP_CONTENT));
         return label;
     }
 
@@ -887,15 +887,15 @@ public final class IslandOverlayService extends Service {
         button.setImageResource(iconRes);
         button.setColorFilter(0xFFFFFFFF);
         button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        button.setPadding(dp(9), dp(9), dp(9), dp(9));
+        button.setPadding(dp(7), dp(7), dp(7), dp(7));
         button.setContentDescription(description);
-        button.setBackground(NovaTheme.pill(this, 19, 0x24FFFFFF, 0x1FFFFFFF));
+        button.setBackground(NovaTheme.pill(this, 16, 0x24FFFFFF, 0x1FFFFFFF));
         button.setClickable(true);
         Motion.applyPress(button);
         button.setOnClickListener(v -> action.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(38), dp(38));
-        lp.leftMargin = dp(3);
-        lp.rightMargin = dp(3);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(32), dp(32));
+        lp.leftMargin = dp(2);
+        lp.rightMargin = dp(2);
         button.setLayoutParams(lp);
         return button;
     }
@@ -1088,16 +1088,21 @@ public final class IslandOverlayService extends Service {
             islandLabels.setVisibility(View.VISIBLE);
         } else {
             islandLabels.setVisibility(View.VISIBLE);
-            // The expanded island keeps the compact pill's width: only the height
-            // grows, so the width cannot snap as the seek/controls rows come and go.
+            // Compact pill is the base; the expanded island spans the screen
+            // (seek bar to the bezels) and is capped at 20% of the screen height.
             applyExpandedRows(false);
             island.measure(View.MeasureSpec.makeMeasureSpec(screenWidth, View.MeasureSpec.AT_MOST),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-            endWidth = island.getMeasuredWidth();
+            int compactWidth = island.getMeasuredWidth();
+            int compactHeight = island.getMeasuredHeight();
             applyExpandedRows(expanded);
             island.measure(View.MeasureSpec.makeMeasureSpec(screenWidth, View.MeasureSpec.AT_MOST),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-            endHeight = island.getMeasuredHeight();
+            endWidth = expanded ? Math.max(compactWidth, screenWidth - dp(16)) : compactWidth;
+            endHeight = expanded
+                    ? Math.min(island.getMeasuredHeight(),
+                            getResources().getDisplayMetrics().heightPixels / 5)
+                    : compactHeight;
         }
         final int endTop = restingTop(merged);
         android.util.Log.d("NovaIslandMorph", "OVL start merged=" + merged + " expanded=" + expanded
@@ -1114,7 +1119,7 @@ public final class IslandOverlayService extends Service {
         }
 
         if (startWidth <= 0 || startHeight <= 0 || endWidth <= 0 || endHeight <= 0) {
-            finishIslandLayout(merged, expanded, endTop, endAlpha, endWidth);
+            finishIslandLayout(merged, expanded, endTop, endAlpha, endWidth, endHeight);
             return;
         }
 
@@ -1155,14 +1160,14 @@ public final class IslandOverlayService extends Service {
             @Override public void onAnimationEnd(Animator animation) {
                 if (generation != islandAnimGeneration) return;
                 islandLayoutAnimator = null;
-                finishIslandLayout(merged, expanded, endTop, endAlpha, endWidth);
+                finishIslandLayout(merged, expanded, endTop, endAlpha, endWidth, endHeight);
             }
         });
         islandLayoutAnimator.start();
     }
 
     /** Lands the island on wrap-content at its destination and re-aims the touch window. */
-    private void finishIslandLayout(boolean merged, boolean expanded, int endTop, float endAlpha, int endWidth) {
+    private void finishIslandLayout(boolean merged, boolean expanded, int endTop, float endAlpha, int endWidth, int endHeight) {
         if (island == null || islandChildLp == null) return;
         island.setLayerType(View.LAYER_TYPE_NONE, null);
         island.setElevation(islandMorphElevation);
@@ -1186,7 +1191,8 @@ public final class IslandOverlayService extends Service {
         }
         islandChildLp.width = expanded && !merged
                 ? endWidth : ViewGroup.LayoutParams.WRAP_CONTENT;
-        islandChildLp.height = merged ? dp(44) : ViewGroup.LayoutParams.WRAP_CONTENT;
+        islandChildLp.height = merged ? dp(44)
+                : expanded ? endHeight : ViewGroup.LayoutParams.WRAP_CONTENT;
         islandChildLp.topMargin = endTop;
         island.setLayoutParams(islandChildLp);
         morphing = false;
