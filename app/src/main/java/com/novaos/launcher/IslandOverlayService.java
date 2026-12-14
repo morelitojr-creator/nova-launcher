@@ -100,6 +100,18 @@ public final class IslandOverlayService extends Service {
         setIslandMerged(true);
     };
     private WindowManager.LayoutParams islandLp;
+    /**
+     * The island is drawn in a fixed, never-resized, non-touchable window ({@link #islandHost}).
+     * Touches come through this separate invisible window that is resized to the island's
+     * bounds and forwards events. Resizing a window shows its stale buffer at the new origin
+     * for a frame or two (the pill jumped sideways on open/close); the invisible one can
+     * resize freely because there is nothing in it to glitch.
+     */
+    private FrameLayout islandTouch;
+    private WindowManager.LayoutParams islandTouchLp;
+    private boolean morphing;
+    private android.view.GestureDetector restoreDetector;
+    private final Runnable syncTouch = this::syncTouchWindow;
     private View islandRestore;
     private final Runnable collapseIsland = () -> setIslandExpanded(false);
     private int batteryPercent = -1;
@@ -120,9 +132,7 @@ public final class IslandOverlayService extends Service {
                 stopSelf();
                 return;
             }
-            if (islandHost != null && islandHost.getParent() == null) {
-                try { wm.addView(islandHost, islandParams()); } catch (RuntimeException ignored) { }
-            }
+            addIslandWindows();
             render();
             handler.postDelayed(this, QuickControls.batterySaver(IslandOverlayService.this)
                     ? 10000L : 5000L);
@@ -208,11 +218,7 @@ public final class IslandOverlayService extends Service {
             return START_NOT_STICKY;
         }
         if (islandHost == null) buildIsland();
-        try {
-            if (islandHost != null && islandHost.getParent() == null) {
-                wm.addView(islandHost, islandParams());
-            }
-        } catch (RuntimeException ignored) { }
+        addIslandWindows();
         render();
         IslandKeepAliveJobService.schedule(this);
         NavGuardService.start(this);
@@ -241,17 +247,92 @@ public final class IslandOverlayService extends Service {
         int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                 : WindowManager.LayoutParams.TYPE_PHONE;
+        // Fixed size for its whole life: wide and tall enough for the biggest island. It never
+        // takes touches, so the empty area around the pill does not block the app below.
+        int height = Math.min(getResources().getDisplayMetrics().heightPixels, dp(420));
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.MATCH_PARENT, height,
                 type,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        lp.y = cutoutTop() + dp(6);   // clear the punch-hole camera
+        lp.y = 0;
         islandLp = lp;
         return lp;
+    }
+
+    private WindowManager.LayoutParams touchParams() {
+        int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                : WindowManager.LayoutParams.TYPE_PHONE;
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                1, 1, type,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        islandTouchLp = lp;
+        return lp;
+    }
+
+    /** Adds the drawing window first and the touch window on top of it. */
+    private void addIslandWindows() {
+        if (wm == null || islandHost == null) return;
+        try {
+            if (islandHost.getParent() == null) wm.addView(islandHost, islandParams());
+            if (islandTouch != null && islandTouch.getParent() == null) {
+                wm.addView(islandTouch, touchParams());
+            }
+        } catch (RuntimeException ignored) { }
+        handler.post(syncTouch);
+    }
+
+    /** Resting top margin of the island inside its window: below the camera, or up in the bezel. */
+    private int restingTop(boolean merged) {
+        return merged ? Math.max(0, (cutoutTop() - dp(44)) / 2) : cutoutTop() + dp(6);
+    }
+
+    /**
+     * Keeps the invisible touch window exactly over the island (or over the restore strip while
+     * the island is hidden). It is untouchable while the island morphs or is not shown.
+     */
+    private void syncTouchWindow() {
+        if (wm == null || islandTouch == null || islandTouch.getParent() == null
+                || island == null || islandTouchLp == null) return;
+        boolean hiddenMode = isIslandHidden() && !homeVisible && !movieMode;
+        boolean shown = !hiddenMode && !homeVisible && !movieMode
+                && island.getVisibility() == View.VISIBLE
+                && island.getWidth() > 0 && island.getHeight() > 0 && !morphing;
+        int w = 1;
+        int h = 1;
+        int y = 0;
+        boolean touchable = false;
+        if (hiddenMode) {
+            w = dp(96);
+            h = dp(30);
+            y = cutoutTop() + dp(6);
+            touchable = true;
+        } else if (shown && islandChildLp != null) {
+            w = island.getWidth();
+            h = island.getHeight();
+            y = islandChildLp.topMargin;
+            touchable = true;
+        }
+        WindowManager.LayoutParams lp = islandTouchLp;
+        int flags = touchable
+                ? lp.flags & ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                : lp.flags | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        if (lp.width == w && lp.height == h && lp.y == y && lp.flags == flags) return;
+        lp.width = w;
+        lp.height = h;
+        lp.y = y;
+        lp.flags = flags;
+        try { wm.updateViewLayout(islandTouch, lp); } catch (RuntimeException ignored) { }
     }
 
     /** Height of the display cutout so the floating island never covers the camera. */
@@ -600,7 +681,32 @@ public final class IslandOverlayService extends Service {
         islandChildLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        islandChildLp.topMargin = restingTop(false);
         islandHost.addView(island, islandChildLp);
+        island.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (r - l != or - ol || b - t != ob - ot) {
+                handler.removeCallbacks(syncTouch);
+                handler.post(syncTouch);
+            }
+        });
+
+        // Invisible touch window: forwards to the island, or restores it after a hide.
+        restoreDetector = new android.view.GestureDetector(this,
+                new android.view.GestureDetector.SimpleOnGestureListener() {
+                    @Override public void onLongPress(MotionEvent e) { setIslandHidden(false); }
+                });
+        islandTouch = new FrameLayout(this);
+        islandTouch.setOnTouchListener((v, event) -> {
+            if (isIslandHidden() && !homeVisible && !movieMode) {
+                restoreDetector.onTouchEvent(event);
+                return true;
+            }
+            if (island == null) return false;
+            MotionEvent copy = MotionEvent.obtain(event);
+            island.dispatchTouchEvent(copy);
+            copy.recycle();
+            return true;
+        });
 
         // Restore target after a long-press hide. It is invisible and only present while
         // the island is hidden, so it cannot steal touches from the normal island.
@@ -682,19 +788,14 @@ public final class IslandOverlayService extends Service {
         handler.removeCallbacks(collapseIsland);
         handler.removeCallbacks(mergeIsland);
         if (islandLayoutAnimator != null) islandLayoutAnimator.cancel();
+        morphing = false;
         if (island != null && islandChildLp != null) {
-            island.setTranslationY(0f);
             islandChildLp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
             islandChildLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            islandChildLp.topMargin = restingTop(false);
             island.setLayoutParams(islandChildLp);
         }
-        if (islandLp != null && islandHost != null && wm != null) {
-            islandLp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
-            islandLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-            islandLp.y = cutoutTop() + dp(6);
-            islandLp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-            try { wm.updateViewLayout(islandHost, islandLp); } catch (RuntimeException ignored) { }
-        }
+        handler.post(syncTouch);
         if (islandLabels != null) {
             islandLabels.setAlpha(1f);
             islandLabels.setVisibility(View.VISIBLE);
@@ -950,22 +1051,20 @@ public final class IslandOverlayService extends Service {
 
     /**
      * Single morph animator for the floating island: merge/unmerge and expand/collapse
-     * share it, animating width, height, Y and label alpha to one composed target.
-     * The window is pinned once so WindowManager is not relaid out on every frame.
+     * share it, animating width, height, top margin and label alpha to one composed target.
+     * Everything happens inside the fixed drawing window, so the window itself is never
+     * resized (that was what made the pill jump sideways).
      */
     private void animateIslandLayout() {
-        if (island == null || islandHost == null || islandChildLp == null
-                || islandLp == null || wm == null) return;
+        if (island == null || islandHost == null || islandChildLp == null || wm == null) return;
         final int generation = ++islandAnimGeneration;
         if (islandLayoutAnimator != null) islandLayoutAnimator.cancel();
-        island.animate().cancel();
-        island.setAlpha(1f);
 
         final boolean merged = islandMerged;
         final boolean expanded = islandExpanded;
         final int startWidth = island.getWidth();
         final int startHeight = island.getHeight();
-        final int startY = islandLp.y;
+        final int startTop = islandChildLp.topMargin;
         final float startAlpha = islandLabels.getAlpha();
 
         int visControls = islandControls == null ? View.GONE : islandControls.getVisibility();
@@ -999,7 +1098,7 @@ public final class IslandOverlayService extends Service {
             endWidth = island.getMeasuredWidth();
             endHeight = island.getMeasuredHeight();
         }
-        final int endY = merged ? Math.max(0, (cutoutTop() - dp(44)) / 2) : cutoutTop() + dp(6);
+        final int endTop = restingTop(merged);
         final float endAlpha = merged ? 0f : 1f;
 
         if (!expanded) {
@@ -1012,31 +1111,17 @@ public final class IslandOverlayService extends Service {
         }
 
         if (startWidth <= 0 || startHeight <= 0 || endWidth <= 0 || endHeight <= 0) {
-            finishIslandLayout(merged, expanded, endY, endAlpha, 0);
+            finishIslandLayout(merged, expanded, endTop, endAlpha);
             return;
         }
 
-        // Pin the window once to cover both ends of the morph. From here only the
-        // island view's own size changes, so WindowManager stays untouched.
-        final int windowY = Math.min(startY, endY);
-        final int pinWidth = Math.max(startWidth, endWidth);
-        // A window that has to grow shows its old, smaller buffer at the new origin for a
-        // frame or two (the pill jumps sideways). Hide the pill until the window has
-        // really resized, then let the morph (and a quick fade) take over.
-        final boolean growsWindow = pinWidth > islandHost.getWidth() + dp(2) || windowY < startY;
+        morphing = true;
+        syncTouchWindow();
         islandChildLp.width = startWidth;
         islandChildLp.height = startHeight;
         island.setLayoutParams(islandChildLp);
-        island.setTranslationY(startY - windowY);
-        if (growsWindow) island.setAlpha(0f);
-        islandLp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-        islandLp.y = windowY;
-        islandLp.width = pinWidth;
-        islandLp.height = Math.max(startY - windowY + startHeight, endY - windowY + endHeight);
-        try { wm.updateViewLayout(islandHost, islandLp); } catch (RuntimeException ignored) { }
 
         islandLayoutAnimator = ValueAnimator.ofFloat(0f, 1f);
-        // Width needs time to read as motion: slower than before, gentle ease-out.
         islandLayoutAnimator.setDuration(merged ? 360L : expanded ? 380L : 300L);
         islandLayoutAnimator.setInterpolator(merged
                 ? new PathInterpolator(0.3f, 0f, 0.2f, 1f)
@@ -1046,69 +1131,23 @@ public final class IslandOverlayService extends Service {
             float f = (Float) a.getAnimatedValue();
             islandChildLp.width = startWidth + Math.round((endWidth - startWidth) * f);
             islandChildLp.height = startHeight + Math.round((endHeight - startHeight) * f);
+            islandChildLp.topMargin = startTop + Math.round((endTop - startTop) * f);
             island.setLayoutParams(islandChildLp);
-            island.setTranslationY(startY + (endY - startY) * f - windowY);
             islandLabels.setAlpha(startAlpha + (endAlpha - startAlpha) * f);
         });
         islandLayoutAnimator.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
                 if (generation != islandAnimGeneration) return;
                 islandLayoutAnimator = null;
-                finishIslandLayout(merged, expanded, endY, endAlpha, endWidth);
+                finishIslandLayout(merged, expanded, endTop, endAlpha);
             }
         });
-        final ValueAnimator morph = islandLayoutAnimator;
-        if (!growsWindow) {
-            morph.start();
-            return;
-        }
-        waitForWindowWidth(generation, pinWidth, true, () -> {
-            if (generation != islandAnimGeneration || islandLayoutAnimator != morph) return;
-            morph.start();
-            island.animate().alpha(1f).setDuration(140L).start();
-        });
+        islandLayoutAnimator.start();
     }
 
-    /**
-     * Runs {@code action} once the overlay window has actually been resized (or after a short
-     * fallback), one frame later so the new-size buffer is on screen first.
-     */
-    private void waitForWindowWidth(final int generation, final int width,
-                                    final boolean atLeast, final Runnable action) {
-        if (islandHost == null) { action.run(); return; }
-        final boolean[] done = {false};
-        final android.view.ViewTreeObserver.OnGlobalLayoutListener[] listener =
-                new android.view.ViewTreeObserver.OnGlobalLayoutListener[1];
-        final Runnable fire = () -> {
-            if (done[0]) return;
-            done[0] = true;
-            if (islandHost != null && listener[0] != null) {
-                android.view.ViewTreeObserver vto = islandHost.getViewTreeObserver();
-                if (vto.isAlive()) vto.removeOnGlobalLayoutListener(listener[0]);
-            }
-            action.run();
-        };
-        listener[0] = () -> {
-            if (done[0] || islandHost == null) return;
-            int w = islandHost.getWidth();
-            boolean ready = atLeast ? w >= width - dp(2) : w <= width + dp(3);
-            if (ready) islandHost.postOnAnimation(fire);
-        };
-        islandHost.getViewTreeObserver().addOnGlobalLayoutListener(listener[0]);
-        handler.postDelayed(fire, 110L);
-    }
-
-    /** Restores wrap-content sizing and lands the window on its destination. */
-    private void finishIslandLayout(boolean merged, boolean expanded, int endY, float endAlpha,
-                                    int expectWidth) {
-        if (island == null || islandHost == null || islandChildLp == null
-                || islandLp == null || wm == null) return;
-        // Shrinking the window re-centres it, and for a frame or two the old wide buffer is
-        // drawn at the new origin (the pill appears to slide in from the right). Hide the
-        // pill across that swap and fade it back once the small window is on screen.
-        final boolean maskSwap = expectWidth > 0 && islandHost.getWidth() > expectWidth + dp(3);
-        final int swapGeneration = islandAnimGeneration;
-        if (maskSwap) island.setAlpha(0f);
+    /** Lands the island on wrap-content at its destination and re-aims the touch window. */
+    private void finishIslandLayout(boolean merged, boolean expanded, int endTop, float endAlpha) {
+        if (island == null || islandChildLp == null) return;
         // Hide/restore the rows and labels *before* the final layout pass: applying
         // wrap-content while the old rows are still visible makes the island flash
         // back to its expanded size for one frame (the close flicker).
@@ -1117,22 +1156,13 @@ public final class IslandOverlayService extends Service {
             islandLabels.setAlpha(endAlpha);
             islandLabels.setVisibility(merged ? View.GONE : View.VISIBLE);
         }
-        island.setTranslationY(0f);
         islandChildLp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
-        islandChildLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+        islandChildLp.height = merged ? dp(44) : ViewGroup.LayoutParams.WRAP_CONTENT;
+        islandChildLp.topMargin = endTop;
         island.setLayoutParams(islandChildLp);
-        islandLp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-        islandLp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
-        islandLp.height = merged ? dp(44) : ViewGroup.LayoutParams.WRAP_CONTENT;
-        islandLp.y = endY;
-        try { wm.updateViewLayout(islandHost, islandLp); } catch (RuntimeException ignored) { }
-        if (maskSwap) {
-            waitForWindowWidth(swapGeneration, expectWidth, false, () -> {
-                if (island == null || swapGeneration != islandAnimGeneration) return;
-                island.animate().cancel();
-                island.animate().alpha(1f).setDuration(110L).start();
-            });
-        }
+        morphing = false;
+        handler.removeCallbacks(syncTouch);
+        handler.post(syncTouch);
     }
 
     /** Opens Quick Controls over the current app, via NavService when available. */
@@ -1257,8 +1287,14 @@ public final class IslandOverlayService extends Service {
             islandRestore.setVisibility(isIslandHidden() && !homeVisible && !movieMode
                     ? View.VISIBLE : View.GONE);
         }
+        handler.post(syncTouch);
         if (hidden) return;
         checkKeyboardState();
+        if (!morphing && islandChildLp != null
+                && islandChildLp.topMargin != restingTop(islandMerged)) {
+            islandChildLp.topMargin = restingTop(islandMerged);
+            island.setLayoutParams(islandChildLp);
+        }
         DynamicIslandService.Snapshot state = DynamicIslandService.snapshot();
         resolveIslandKind(state);
         islandPackage = null;
@@ -1454,11 +1490,17 @@ public final class IslandOverlayService extends Service {
 
     private void removeIsland() {
         if (islandLayoutAnimator != null) islandLayoutAnimator.cancel();
+        handler.removeCallbacks(syncTouch);
+        if (wm != null && islandTouch != null && islandTouch.getParent() != null) {
+            try { wm.removeView(islandTouch); } catch (RuntimeException ignored) { }
+        }
         if (wm != null && islandHost != null && islandHost.getParent() != null) {
             try { wm.removeView(islandHost); } catch (RuntimeException ignored) { }
         }
         island = null;
         islandHost = null;
+        islandTouch = null;
         islandChildLp = null;
+        morphing = false;
     }
 }
