@@ -763,8 +763,14 @@ final class NovaMusicPane extends NovaToolPane {
                 if (ma.find()) {
                     try {
                         JSONObject loose = new JSONObject(looseToStrict(ma.group(1)));
-                        JSONObject r = loose.optJSONObject("R");
-                        JSONObject bg = r == null ? null : r.optJSONObject("bgChallenge");
+                        JSONObject bg = null;
+                        Object rObj = loose.opt("R");
+                        if (rObj instanceof JSONObject) {
+                            bg = ((JSONObject) rObj).optJSONObject("bgChallenge");
+                        } else if (rObj instanceof String) {
+                            JSONObject inner = new JSONObject(decodeHexEscapes((String) rObj));
+                            bg = inner.optJSONObject("bgChallenge");
+                        }
                         if (bg != null) {
                             program = bg.optString("program", null);
                             globalName = bg.optString("globalName", null);
@@ -989,6 +995,18 @@ final class NovaMusicPane extends NovaToolPane {
         }
         m.appendTail(sb);
         return sb.toString().replaceAll("([{,]\\s*)([a-zA-Z0-9_$]+)\\s*:", "$1\"$2\":");
+    }
+
+    private static String decodeHexEscapes(String value) {
+        java.util.regex.Matcher m = Pattern.compile("\\\\x([0-9A-Fa-f]{2})").matcher(value);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            int code = Integer.parseInt(m.group(1), 16);
+            m.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(
+                    String.valueOf((char) code)));
+        }
+        m.appendTail(sb);
+        return sb.toString();
     }
 
     private String get(String url, String ua) {
