@@ -1332,6 +1332,10 @@ final class NovaMusicPane extends NovaToolPane {
                 org.schabi.newpipe.extractor.NewPipe.init(new HttpDownloader());
                 org.schabi.newpipe.extractor.services.youtube.extractors
                         .YoutubeStreamExtractor.setPoTokenProvider(new PoProvider());
+                // Playable direct streams in extractor 0.26 come from the
+                // iOS client (with streaming-url po token); opt in explicitly.
+                org.schabi.newpipe.extractor.services.youtube.extractors
+                        .YoutubeStreamExtractor.setFetchIosClient(true);
                 npInit = true;
                 android.util.Log.d("NovaMusic", "newpipe init ok");
                 return true;
