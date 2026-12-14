@@ -108,6 +108,8 @@ final class NovaMusicPane extends NovaToolPane {
     private boolean lastResolveWasHls;
     private boolean newPipeTried;
     private String lastResolveSource = "";
+    private String npHlsUrl;
+    private String npDashUrl;
     private String lastDirectMime = "";
     private String failedVideoId;
     private android.media.session.MediaSession mediaSession;
@@ -683,9 +685,14 @@ final class NovaMusicPane extends NovaToolPane {
                     startEmbed(track);
                     return;
                 }
+                final boolean isHls = lastResolveWasHls;
                 startPlayer(() -> {
                     try {
-                        player.setDataSource(new HttpMediaSource(url));
+                        if (isHls) {
+                            player.setDataSource(url);
+                        } else {
+                            player.setDataSource(new HttpMediaSource(url));
+                        }
                         player.prepareAsync();
                     } catch (Exception e) {
                         fallbackAfterPrepareError(track);
@@ -864,6 +871,22 @@ final class NovaMusicPane extends NovaToolPane {
             main.post(() -> {
                 if (!isAttachedToWindow()) return;
                 if (url == null) {
+                    final String manifest = npHlsUrl != null ? npHlsUrl : npDashUrl;
+                    if (manifest != null) {
+                        android.util.Log.d("NovaMusic", "fallback: playing manifest "
+                                + (npHlsUrl != null ? "hls" : "dash"));
+                        lastResolveSource = "newpipe-manifest";
+                        stopPlayer();
+                        startPlayer(() -> {
+                            try {
+                                player.setDataSource(manifest);
+                                player.prepareAsync();
+                            } catch (Exception e) {
+                                fallbackAfterPrepareError(track);
+                            }
+                        });
+                        return;
+                    }
                     if (!embedTried) {
                         embedTried = true;
                         startEmbed(track);
@@ -1156,6 +1179,10 @@ final class NovaMusicPane extends NovaToolPane {
             InputStream in = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
             String body = "";
             if (in != null) {
+                String enc = conn.getHeaderField("Content-Encoding");
+                if (enc != null && enc.toLowerCase(java.util.Locale.ROOT).contains("gzip")) {
+                    in = new java.util.zip.GZIPInputStream(in);
+                }
                 try (BufferedReader reader = new BufferedReader(
                         new InputStreamReader(in, StandardCharsets.UTF_8))) {
                     StringBuilder sb = new StringBuilder();
@@ -1170,6 +1197,13 @@ final class NovaMusicPane extends NovaToolPane {
             }
             String message = conn.getResponseMessage();
             String finalUrl = conn.getURL().toString();
+            try {
+                java.net.URL u = new URL(finalUrl);
+                android.util.Log.d("NovaMusic", "np-http " + request.httpMethod() + " "
+                        + u.getHost() + u.getPath() + " code=" + code
+                        + " enc=" + conn.getHeaderField("Content-Encoding")
+                        + " bodylen=" + body.length());
+            } catch (Exception ignored) { }
             conn.disconnect();
             return new org.schabi.newpipe.extractor.downloader.Response(
                     code, message == null ? "" : message, headers, body, finalUrl);
@@ -1237,11 +1271,15 @@ final class NovaMusicPane extends NovaToolPane {
                                     "https://www.youtube.com/watch?v=" + videoId,
                                     videoId, videoId));
             extractor.fetchPage();
+            npHlsUrl = null;
+            npDashUrl = null;
             try {
+                npDashUrl = extractor.getDashMpdUrl();
+                npHlsUrl = extractor.getHlsUrl();
                 android.util.Log.d("NovaMusic", "newpipe videoStreams="
                         + extractor.getVideoStreams().size()
-                        + " dash=" + (extractor.getDashMpdUrl() != null)
-                        + " hls=" + (extractor.getHlsUrl() != null));
+                        + " dash=" + (npDashUrl != null)
+                        + " hls=" + (npHlsUrl != null));
             } catch (Exception ignored) { }
             java.util.List<org.schabi.newpipe.extractor.stream.AudioStream> audios =
                     extractor.getAudioStreams();
