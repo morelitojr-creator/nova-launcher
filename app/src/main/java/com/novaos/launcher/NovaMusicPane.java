@@ -283,6 +283,12 @@ final class NovaMusicPane extends NovaToolPane {
             if (i > 0) lp.leftMargin = dp(6);
             actionsRow.addView(barButtons[i], lp);
         }
+        embedHost = new FrameLayout(context);
+        embedHost.setVisibility(GONE);
+        LinearLayout.LayoutParams embedLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(170));
+        embedLp.topMargin = dp(8);
+        page.addView(embedHost, embedLp);
         page.addView(playerBar);
 
         mediaSession = new android.media.session.MediaSession(context, "NovaMusic");
@@ -547,6 +553,10 @@ final class NovaMusicPane extends NovaToolPane {
 
     private void ensureEmbedView() {
         if (embedView != null) return;
+        if (embedHost == null) {
+            android.util.Log.d("NovaMusic", "embed host missing, cannot start embed");
+            return;
+        }
         embedView = new android.webkit.WebView(context);
         embedView.getSettings().setJavaScriptEnabled(true);
         embedView.getSettings().setDomStorageEnabled(true);
@@ -589,6 +599,12 @@ final class NovaMusicPane extends NovaToolPane {
 
     private void startEmbed(Track track) {
         ensureEmbedView();
+        if (embedView == null || embedHost == null) {
+            android.util.Log.d("NovaMusic", "embed unavailable for " + track.title);
+            toast("Stream unavailable");
+            openSpotifySearch(track);
+            return;
+        }
         embedActive = true;
         embedTrack = track;
         embedHost.setVisibility(VISIBLE);
