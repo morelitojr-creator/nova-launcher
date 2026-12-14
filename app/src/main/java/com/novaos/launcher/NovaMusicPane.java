@@ -97,6 +97,11 @@ final class NovaMusicPane extends NovaToolPane {
     };
 
     private MediaPlayer player;
+    private TextView downloadBtn;
+    private volatile boolean downloading;
+    private volatile boolean downloadCancelled;
+    private boolean lastResolveWasHls;
+    private String lastDirectMime = "";
     private String failedVideoId;
     private android.media.session.MediaSession mediaSession;
     private final java.util.Map<String, String> streamCache = new java.util.HashMap<>();
@@ -240,6 +245,18 @@ final class NovaMusicPane extends NovaToolPane {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         playPause = deskButton("Pause", true);
         playPause.setOnClickListener(v -> togglePlay());
+        TextView radioBtn = deskButton("Radio", false);
+        LinearLayout.LayoutParams radioLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
+        radioLp.rightMargin = dp(6);
+        playerBar.addView(radioBtn, radioLp);
+        radioBtn.setOnClickListener(v -> startRadio());
+        downloadBtn = deskButton("Download", false);
+        LinearLayout.LayoutParams dlLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
+        dlLp.rightMargin = dp(6);
+        playerBar.addView(downloadBtn, dlLp);
+        downloadBtn.setOnClickListener(v -> downloadCurrent());
         playerBar.addView(playPause, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
         embedHost = new FrameLayout(context);
@@ -567,6 +584,7 @@ final class NovaMusicPane extends NovaToolPane {
     private void playAt(int index) {
         if (index < 0 || index >= queue.size()) return;
         queueIndex = index;
+        downloadCancelled = true;
         embedTried = false;
         Track track = queue.get(index);
         clearLyrics();
@@ -1073,7 +1091,10 @@ final class NovaMusicPane extends NovaToolPane {
         synchronized (streamCache) {
             cachedRaw = streamCache.get(videoId);
         }
-        if (cachedRaw != null) return withPot(cachedRaw, poToken);
+        if (cachedRaw != null) {
+            lastResolveWasHls = false;
+            return withPot(cachedRaw, poToken);
+        }
         if (visitorData == null) fetchVisitorId();
         String hls = null;
         String[][] clients = {
@@ -1131,6 +1152,7 @@ final class NovaMusicPane extends NovaToolPane {
                             + " status=" + status + " direct=" + (direct != null)
                             + " hls=" + (hls != null));
                     if (direct != null) {
+                        lastResolveWasHls = false;
                         synchronized (streamCache) {
                             if (streamCache.size() > 32) streamCache.clear();
                             streamCache.put(videoId, direct);
@@ -1142,7 +1164,12 @@ final class NovaMusicPane extends NovaToolPane {
             if (attempt == 0) fetchVisitorId();
         }
         String viaNewPipe = resolveViaNewPipe(videoId);
-        if (viaNewPipe != null) return viaNewPipe;
+        if (viaNewPipe != null) {
+            lastResolveWasHls = false;
+            lastDirectMime = viaNewPipe.contains("mime=audio%2Fwebm") ? "audio/webm" : "audio/mp4";
+            return viaNewPipe;
+        }
+        lastResolveWasHls = hls != null;
         return hls == null ? null : withPot(hls, poToken);
     }
 
@@ -1529,6 +1556,7 @@ final class NovaMusicPane extends NovaToolPane {
         String bestMp4 = null;
         long bestMp4Bitrate = -1;
         String bestAudio = null;
+        String bestAudioMime = "";
         long bestAudioBitrate = -1;
         for (int i = 0; i < formats.length(); i++) {
             JSONObject f = formats.optJSONObject(i);
@@ -1536,7 +1564,10 @@ final class NovaMusicPane extends NovaToolPane {
             String mime = f.optString("mimeType", "");
             String url = f.optString("url", "");
             if (url.isEmpty() || !mime.startsWith("audio")) continue;
-            if (f.optInt("itag", -1) == 140) return url;
+            if (f.optInt("itag", -1) == 140) {
+                lastDirectMime = "audio/mp4";
+                return url;
+            }
             long bitrate = f.optLong("bitrate", 0);
             if (mime.startsWith("audio/mp4") && bitrate > bestMp4Bitrate) {
                 bestMp4Bitrate = bitrate;
@@ -1545,9 +1576,15 @@ final class NovaMusicPane extends NovaToolPane {
             if (bitrate > bestAudioBitrate) {
                 bestAudioBitrate = bitrate;
                 bestAudio = url;
+                bestAudioMime = mime;
             }
         }
-        return bestMp4 != null ? bestMp4 : bestAudio;
+        if (bestMp4 != null) {
+            lastDirectMime = "audio/mp4";
+            return bestMp4;
+        }
+        lastDirectMime = bestAudioMime;
+        return bestAudio;
     }
 
     private String post(String url, String body) {
@@ -1928,6 +1965,173 @@ final class NovaMusicPane extends NovaToolPane {
                 lyricsScroll.scrollTo(0, Math.max(0, top - lyricsScroll.getHeight() / 3));
             });
         }
+    }
+
+
+    // ---- Radio (innertube next queue) + Downloads ----
+
+    private void startRadio() {
+        if (queueIndex < 0 || queueIndex >= queue.size()
+                || queue.get(queueIndex).videoId == null) {
+            toast("Radio needs a YouTube track playing");
+            return;
+        }
+        final String videoId = queue.get(queueIndex).videoId;
+        status.setText("Loading radio\u2026");
+        IO.execute(() -> {
+            List<Track> radio = fetchRadio(videoId);
+            main.post(() -> {
+                if (!isAttachedToWindow()) return;
+                if (radio.isEmpty()) {
+                    toast("Radio unavailable for this track");
+                    return;
+                }
+                showTracks(radio, false);
+                status.setText("Radio \u00b7 " + radio.size() + " tracks");
+                playAt(0);
+            });
+        });
+    }
+
+    private List<Track> fetchRadio(String videoId) {
+        List<Track> out = new ArrayList<>();
+        try {
+            String body = "{\"context\":{\"client\":{\"clientName\":\"WEB_REMIX\","
+                    + "\"clientVersion\":\"1.20241127.01.00\",\"hl\":\"en\",\"gl\":\"US\"}},"
+                    + "\"videoId\":" + JSONObject.quote(videoId) + ","
+                    + "\"playlistId\":" + JSONObject.quote("RDAMVM" + videoId) + "}";
+            String json = post("https://music.youtube.com/youtubei/v1/next?key="
+                    + WEB_KEY, body, 12000);
+            if (json == null) return out;
+            collectRadioTracks(new JSONObject(json), out);
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    private void collectRadioTracks(Object node, List<Track> out) {
+        if (out.size() >= 50) return;
+        if (node instanceof JSONObject) {
+            JSONObject obj = (JSONObject) node;
+            JSONObject panel = obj.optJSONObject("playlistPanelVideoRenderer");
+            if (panel != null) {
+                JSONObject nav = panel.optJSONObject("navigationEndpoint");
+                JSONObject watch = nav == null ? null : nav.optJSONObject("watchEndpoint");
+                String vid = watch == null ? null : watch.optString("videoId", null);
+                String title = runsText(panel.optJSONObject("title"));
+                if (vid != null && title != null && !title.isEmpty()) {
+                    Track t = new Track();
+                    t.videoId = vid;
+                    t.title = title;
+                    String byline = runsText(panel.optJSONObject("byline"));
+                    String length = runsText(panel.optJSONObject("lengthText"));
+                    t.subtitle = (byline == null ? "" : byline)
+                            + (length == null ? "" : " \u00b7 " + length);
+                    out.add(t);
+                    return;
+                }
+            }
+            java.util.Iterator<String> keys = obj.keys();
+            while (keys.hasNext()) {
+                collectRadioTracks(obj.opt(keys.next()), out);
+                if (out.size() >= 50) return;
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray arr = (JSONArray) node;
+            for (int i = 0; i < arr.length(); i++) {
+                collectRadioTracks(arr.opt(i), out);
+                if (out.size() >= 50) return;
+            }
+        }
+    }
+
+    private void downloadCurrent() {
+        if (downloading) {
+            downloadCancelled = true;
+            return;
+        }
+        if (queueIndex < 0 || queueIndex >= queue.size()) {
+            toast("Play a song first");
+            return;
+        }
+        final Track track = queue.get(queueIndex);
+        if (track.localUri != null) {
+            toast("Already on this device");
+            return;
+        }
+        if (track.videoId == null) {
+            toast("Downloads work for YouTube tracks");
+            return;
+        }
+        downloading = true;
+        downloadCancelled = false;
+        downloadBtn.setText("Cancel");
+        status.setText("Downloading\u2026");
+        IO.execute(() -> {
+            String token = mintBlocking(track.videoId);
+            String url = resolveStream(track.videoId, token);
+            if (url == null || lastResolveWasHls) {
+                main.post(() -> {
+                    downloading = false;
+                    downloadBtn.setText("Download");
+                    toast(lastResolveWasHls
+                            ? "This stream can't be saved as a file"
+                            : "Stream unavailable");
+                });
+                return;
+            }
+            String ext = lastDirectMime != null && lastDirectMime.contains("webm")
+                    ? "webm" : "m4a";
+            String safe = track.title == null ? "track"
+                    : track.title.replaceAll("[\\\\/:*?\"<>|]", "").trim();
+            if (safe.isEmpty()) safe = "track";
+            java.io.File dir = new java.io.File(
+                    context.getExternalFilesDir(android.os.Environment.DIRECTORY_MUSIC),
+                    "NovaMusic");
+            dir.mkdirs();
+            java.io.File outFile = new java.io.File(dir, safe + "." + ext);
+            boolean ok = false;
+            HttpMediaSource src = new HttpMediaSource(url);
+            try (java.io.FileOutputStream fileOut = new java.io.FileOutputStream(outFile)) {
+                long total = src.getSize();
+                byte[] buf = new byte[65536];
+                long doneBytes = 0;
+                long lastPosted = 0;
+                int r;
+                while (!downloadCancelled
+                        && (r = src.readAt(doneBytes, buf, 0, buf.length)) > 0) {
+                    fileOut.write(buf, 0, r);
+                    doneBytes += r;
+                    if (total > 0 && doneBytes - lastPosted > 512 * 1024) {
+                        lastPosted = doneBytes;
+                        final int pct = (int) (doneBytes * 100 / total);
+                        main.post(() -> status.setText("Downloading\u2026 " + pct + "%"));
+                    }
+                }
+                ok = !downloadCancelled && doneBytes > 0;
+            } catch (Exception e) {
+                ok = false;
+            } finally {
+                src.close();
+            }
+            if (!ok) outFile.delete();
+            final boolean success = ok;
+            final boolean cancelled = downloadCancelled;
+            main.post(() -> {
+                downloading = false;
+                downloadBtn.setText("Download");
+                if (success) {
+                    toast("Saved to NovaMusic/" + outFile.getName());
+                    status.setText("Saved \u00b7 " + outFile.getName());
+                    try {
+                        android.media.MediaScannerConnection.scanFile(context,
+                                new String[]{outFile.getAbsolutePath()}, null, null);
+                    } catch (RuntimeException ignored) { }
+                    if (localMode) loadLocal();
+                } else {
+                    toast(cancelled ? "Download cancelled" : "Download failed");
+                }
+            });
+        });
     }
 
     @Override
