@@ -695,6 +695,8 @@ final class NovaMusicPane extends NovaToolPane {
                         }
                         player.prepareAsync();
                     } catch (Exception e) {
+                        android.util.Log.d("NovaMusic", "setDataSource failed: "
+                                + e.getClass().getSimpleName() + ": " + e.getMessage());
                         fallbackAfterPrepareError(track);
                     }
                 });
@@ -882,6 +884,8 @@ final class NovaMusicPane extends NovaToolPane {
                                 player.setDataSource(manifest);
                                 player.prepareAsync();
                             } catch (Exception e) {
+                                android.util.Log.d("NovaMusic", "manifest setDataSource failed: "
+                                        + e.getClass().getSimpleName() + ": " + e.getMessage());
                                 fallbackAfterPrepareError(track);
                             }
                         });
@@ -906,6 +910,8 @@ final class NovaMusicPane extends NovaToolPane {
                                         + "Chrome/120.0 Mobile Safari/537.36"));
                         player.prepareAsync();
                     } catch (Exception e) {
+                        android.util.Log.d("NovaMusic", "setDataSource failed: "
+                                + e.getClass().getSimpleName() + ": " + e.getMessage());
                         fallbackAfterPrepareError(track);
                     }
                 });
@@ -1233,19 +1239,25 @@ final class NovaMusicPane extends NovaToolPane {
         @Override
         public org.schabi.newpipe.extractor.services.youtube.PoTokenResult
                 getWebEmbedClientPoToken(String videoId) {
-            return null;
+            return mintAll("web-embed", videoId);
         }
 
         @Override
         public org.schabi.newpipe.extractor.services.youtube.PoTokenResult
                 getAndroidClientPoToken(String videoId) {
-            return null;
+            return mintAll("android", videoId);
         }
 
         @Override
         public org.schabi.newpipe.extractor.services.youtube.PoTokenResult
                 getIosClientPoToken(String videoId) {
-            return null;
+            return mintAll("ios", videoId);
+        }
+
+        private org.schabi.newpipe.extractor.services.youtube.PoTokenResult
+                mintAll(String kind, String videoId) {
+            android.util.Log.d("NovaMusic", "po-provider " + kind + " called");
+            return getWebClientPoToken(videoId);
         }
     }
 
