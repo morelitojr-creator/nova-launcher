@@ -278,6 +278,7 @@ public class NavService extends AccessibilityService {
     }
 
     private void resetAutoHideTimer() {
+        if (recentsOverlay != null) return;
         List<View> windows = barWindows();
         if (windows.isEmpty()) return;
         if (navRevealStrip != null && wm != null) {
@@ -1136,21 +1137,7 @@ public class NavService extends AccessibilityService {
     }
 
     private void removeRecents() {
-        final View oldOverlay = recentsOverlay;
-        recentsOverlay = null;
-        recentList = null;
-        if (wm != null && oldOverlay != null) {
-            oldOverlay.animate().cancel();
-            oldOverlay.animate().alpha(0f).setDuration(140L).withEndAction(() -> {
-                try { wm.removeView(oldOverlay); } catch (RuntimeException ignored) { }
-                showGestureHint();
-            }).start();
-            // Safety net: never let a stale full-screen overlay keep blocking the display.
-            handler.postDelayed(() -> {
-                try { wm.removeView(oldOverlay); } catch (RuntimeException ignored) { }
-            }, 300L);
-        }
-        scheduleImmersiveReapply();
+        removeRecentsNow();
     }
 
     /** Removes Recents immediately (used when another window is about to open). */
@@ -1163,7 +1150,8 @@ public class NavService extends AccessibilityService {
             try { wm.removeView(oldOverlay); } catch (RuntimeException ignored) { }
         }
         showGestureHint();
-        scheduleImmersiveReapply();
+        handler.removeCallbacks(reapplyImmersive);
+        handler.postDelayed(reapplyImmersive, 300L);
     }
 
     private void removeBar() {
@@ -1232,7 +1220,7 @@ public class NavService extends AccessibilityService {
         super.onDestroy();
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event == null) return;
+        if (event == null || recentsOverlay != null) return;
         // Accessibility callbacks are activity signals only; event text/content is not inspected.
         scheduleImmersiveReapply();
         resetAutoHideTimer();
