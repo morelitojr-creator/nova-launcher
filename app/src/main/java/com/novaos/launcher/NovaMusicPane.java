@@ -429,7 +429,12 @@ final class NovaMusicPane extends NovaToolPane {
                 }
                 startPlayer(() -> {
                     try {
-                        player.setDataSource(url);
+                        java.util.Map<String, String> headers = new java.util.HashMap<>();
+                        headers.put("User-Agent",
+                                "com.google.android.apps.youtube.vr.oculus/1.65.10 "
+                                        + "(Linux; U; Android 12L; "
+                                        + "eureka-user Build/SQ3A.220605.009.A1) gzip");
+                        player.setDataSource(context, Uri.parse(url), headers);
                         player.prepareAsync();
                     } catch (Exception e) {
                         playerBar.setVisibility(GONE);
@@ -449,6 +454,7 @@ final class NovaMusicPane extends NovaToolPane {
             publishSession(true);
         });
         player.setOnErrorListener((mp, what, extra) -> {
+            android.util.Log.d("NovaMusic", "play error what=" + what + " extra=" + extra);
             onPlayError("Playback failed");
             return true;
         });
