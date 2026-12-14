@@ -386,6 +386,10 @@ final class QuickControls {
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 if (morphOpenActive && scrubbed[0]) {
                     finishCloseScrub(prog[0] > 0.32f);
+                } else if (morphOpenActive && closeScrubbing
+                        && action == MotionEvent.ACTION_CANCEL) {
+                    // Synthetic cancel from the activity dispatch scrub: that path
+                    // owns this gesture and will finish/spring back on UP.
                 } else {
                     close();
                 }
@@ -683,6 +687,8 @@ final class QuickControls {
 
     boolean isMorphOpen() { return morphOpenActive; }
 
+    boolean isCloseScrubbing() { return closeScrubbing; }
+
     /** Natural card rect in display coordinates (valid after layout). */
     Rect sheetRectNow() { return new Rect(sheetRectNow); }
 
@@ -722,21 +728,24 @@ final class QuickControls {
         panelCard.setAlpha(0f);
         panelCard.setVisibility(View.VISIBLE);
         panel.requestLayout();
-        final int[] tries = {0};
-        final Runnable measure = new Runnable() {
-            @Override public void run() {
-                if (panelCard.getWidth() > 0 && panelCard.getHeight() > 0) {
-                    cacheSheetRect();
-                    if (morphListener != null) morphListener.onSheetMeasured(sheetRectNow());
-                    if (onMeasured != null) onMeasured.run();
-                } else if (++tries[0] < 60) {
-                    panelCard.post(this);
-                } else if (onMeasured != null) {
-                    onMeasured.run();
-                }
-            }
+        final boolean[] done = {false};
+        final Runnable finishMeasure = () -> {
+            if (done[0]) return;
+            done[0] = true;
+            cacheSheetRect();
+            if (morphListener != null) morphListener.onSheetMeasured(sheetRectNow());
+            if (onMeasured != null) onMeasured.run();
         };
-        panelCard.post(measure);
+        panelCard.getViewTreeObserver().addOnGlobalLayoutListener(
+                new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+                    @Override public void onGlobalLayout() {
+                        if (panelCard.getWidth() > 0 && panelCard.getHeight() > 0) {
+                            panelCard.getViewTreeObserver().removeOnGlobalLayoutListener(this);
+                            finishMeasure.run();
+                        }
+                    }
+                });
+        panelCard.postDelayed(finishMeasure, 400L);
     }
 
     /** Morph-open stage 2: crossfade the card in over the island at the same rect. */

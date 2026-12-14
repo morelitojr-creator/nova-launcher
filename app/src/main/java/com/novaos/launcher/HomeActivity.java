@@ -1647,6 +1647,7 @@ public class HomeActivity extends Activity {
                         openQcFromIsland();
                     } else {
                         qcScrubbing = false;
+                        if (dynamicIslandIcon != null) dynamicIslandIcon.setAlpha(1f);
                         animateIslandLayout();
                     }
                     return true;
@@ -2948,6 +2949,7 @@ public class HomeActivity extends Activity {
         if (dynamicIslandLabels != null) {
             dynamicIslandLabels.setAlpha(qcSavedMerged ? 0f : 1f - p);
         }
+        if (dynamicIslandIcon != null) dynamicIslandIcon.setAlpha(1f - p);
     }
 
     private void qcMorphToSheet(long dur, Runnable done) {
@@ -2958,6 +2960,7 @@ public class HomeActivity extends Activity {
         }
         final int generation = ++islandAnimGeneration;
         if (islandLayoutAnimator != null) islandLayoutAnimator.cancel();
+        applyExpandedRows(false);
         final int startW = lp.width > 0 ? lp.width : Math.max(qcSavedW, dynamicIsland.getWidth());
         final int startH = lp.height > 0 ? lp.height : Math.max(qcSavedH, dynamicIsland.getHeight());
         final int startTop = lp.topMargin;
@@ -2967,7 +2970,7 @@ public class HomeActivity extends Activity {
         dynamicIsland.setLayoutParams(lp);
         islandLayoutAnimator = ValueAnimator.ofFloat(0f, 1f);
         islandLayoutAnimator.setDuration(dur);
-        islandLayoutAnimator.setInterpolator(new SpringInterpolator(0.75f, dur));
+        islandLayoutAnimator.setInterpolator(new SpringInterpolator(1f, dur));
         islandLayoutAnimator.addUpdateListener(a -> {
             float f = (Float) a.getAnimatedValue();
             lp.width = startW + Math.round((qcSheet.width() - startW) * f);
@@ -2977,6 +2980,7 @@ public class HomeActivity extends Activity {
             if (dynamicIslandLabels != null) {
                 dynamicIslandLabels.setAlpha(startAlpha * (1f - f));
             }
+            if (dynamicIslandIcon != null) dynamicIslandIcon.setAlpha(1f - f);
         });
         islandLayoutAnimator.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
@@ -3040,6 +3044,7 @@ public class HomeActivity extends Activity {
         if (dynamicIsland == null) return;
         dynamicIsland.animate().cancel();
         dynamicIsland.setAlpha(1f);
+        if (dynamicIslandIcon != null) dynamicIslandIcon.setAlpha(1f);
         if (isIslandHidden() || movieMode) {
             dynamicIsland.setVisibility(View.GONE);
             return;
@@ -3132,7 +3137,21 @@ public class HomeActivity extends Activity {
                     boolean atTop = listView.getChildCount() == 0
                             || (listView.getFirstVisiblePosition() == 0 && listView.getChildAt(0).getTop() >= 0);
                     downY = ev.getRawY();
-                    trackSwipe = !inList || atTop;
+                    // Touches starting on the island belong to the island's own
+                    // drag-to-controls morph, never to this header gesture
+                    // (the synthetic CANCEL below would spring it back closed).
+                    boolean onIsland = false;
+                    if (dynamicIsland != null
+                            && dynamicIsland.getVisibility() == View.VISIBLE
+                            && dynamicIsland.getWidth() > 0 && dynamicIsland.getHeight() > 0) {
+                        int[] iloc = new int[2];
+                        dynamicIsland.getLocationOnScreen(iloc);
+                        onIsland = ev.getRawX() >= iloc[0]
+                                && ev.getRawX() <= iloc[0] + dynamicIsland.getWidth()
+                                && ev.getRawY() >= iloc[1]
+                                && ev.getRawY() <= iloc[1] + dynamicIsland.getHeight();
+                    }
+                    trackSwipe = !onIsland && (!inList || atTop);
                     break;
                 }
                 case MotionEvent.ACTION_MOVE:

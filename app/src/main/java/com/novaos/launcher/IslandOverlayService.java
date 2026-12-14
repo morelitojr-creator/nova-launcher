@@ -814,6 +814,7 @@ public final class IslandOverlayService extends Service {
                         qcScrubbing = false;
                         qcDragTouch = false;
                         morphing = false;
+                        if (islandIcon != null) islandIcon.setAlpha(1f);
                         animateIslandLayout();
                         handler.post(syncTouch);
                     }
@@ -1420,6 +1421,7 @@ public final class IslandOverlayService extends Service {
         if (islandLabels != null) {
             islandLabels.setAlpha(qcSavedMerged ? 0f : 1f - p);
         }
+        if (islandIcon != null) islandIcon.setAlpha(1f - p);
     }
 
     private void qcMorphToSheet(long dur, Runnable done) {
@@ -1429,6 +1431,7 @@ public final class IslandOverlayService extends Service {
         }
         final int generation = ++islandAnimGeneration;
         if (islandLayoutAnimator != null) islandLayoutAnimator.cancel();
+        applyExpandedRows(false);
         morphing = true;
         final int startW = islandChildLp.width > 0 ? islandChildLp.width
                 : Math.max(qcSavedW, island.getWidth());
@@ -1441,7 +1444,7 @@ public final class IslandOverlayService extends Service {
         island.setLayoutParams(islandChildLp);
         islandLayoutAnimator = ValueAnimator.ofFloat(0f, 1f);
         islandLayoutAnimator.setDuration(dur);
-        islandLayoutAnimator.setInterpolator(new SpringInterpolator(0.75f, dur));
+        islandLayoutAnimator.setInterpolator(new SpringInterpolator(1f, dur));
         islandLayoutAnimator.addUpdateListener(a -> {
             float f = (Float) a.getAnimatedValue();
             islandChildLp.width = startW + Math.round((qcSheet.width() - startW) * f);
@@ -1451,6 +1454,7 @@ public final class IslandOverlayService extends Service {
             if (islandLabels != null) {
                 islandLabels.setAlpha(startAlpha * (1f - f));
             }
+            if (islandIcon != null) islandIcon.setAlpha(1f - f);
         });
         islandLayoutAnimator.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
@@ -1523,6 +1527,7 @@ public final class IslandOverlayService extends Service {
         if (island == null) return;
         island.animate().cancel();
         island.setAlpha(1f);
+        if (islandIcon != null) islandIcon.setAlpha(1f);
         island.setVisibility(View.VISIBLE);
         animateIslandLayout();
         if (qcSavedExpanded) restartIslandCollapse();
