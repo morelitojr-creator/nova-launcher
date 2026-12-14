@@ -607,6 +607,17 @@ final class NovaMusicPane extends NovaToolPane {
                 playPause.setText("Pause");
                 publishSession(true);
                 fetchLyricsForCurrent();
+                main.postDelayed(() -> {
+                    if (!embedActive || embedView == null) return;
+                    embedView.evaluateJavascript(
+                            "(function(){var v=document.querySelector('video');"
+                                    + " if(!v) return 'novideo';"
+                                    + " if(v.paused){var p=v.play();"
+                                    + " if(p&&p.catch)p.catch(function(){});}"
+                                    + " return 'paused='+v.paused+' t='+v.currentTime"
+                                    + " +' dur='+v.duration;})()",
+                            value -> dbg("embed probe: " + value));
+                }, 3000L);
             });
         }
 
@@ -699,8 +710,10 @@ final class NovaMusicPane extends NovaToolPane {
         playerBar.setVisibility(VISIBLE);
         nowPlaying.setText(track.title);
         playPause.setText("Loading\u2026");
-        String embedUrl = "https://www.youtube.com/embed/" + track.videoId
-                + "?autoplay=1&playsinline=1&rel=0&modestbranding=1";
+        // Play through the real YouTube Music web player in the WebView:
+        // the site mints its own tokens and plays with its own player,
+        // bypassing our extraction/token problems entirely.
+        String embedUrl = "https://music.youtube.com/watch?v=" + track.videoId;
         embedView.loadUrl(embedUrl);
     }
 
