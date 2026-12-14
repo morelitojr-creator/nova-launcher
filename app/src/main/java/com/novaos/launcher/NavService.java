@@ -89,6 +89,7 @@ public class NavService extends AccessibilityService {
     private SharedPreferences navigationPrefs;
     private float gestureStartX, gestureStartY;
     private long gestureDownTime;
+    private long lastMoveTime;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final SharedPreferences.OnSharedPreferenceChangeListener navigationStyleListener = (prefs, key) -> {
         if ("style".equals(key)) {
@@ -705,6 +706,7 @@ public class NavService extends AccessibilityService {
                 showGestureHint();
                 return true;
             case MotionEvent.ACTION_MOVE:
+                lastMoveTime = System.currentTimeMillis();
                 if (region == GESTURE_LEFT_EDGE || region == GESTURE_RIGHT_EDGE) {
                     if (!adjustingEdge && System.currentTimeMillis() - gestureDownTime > 350L) {
                         adjustingEdge = true;
@@ -725,18 +727,21 @@ public class NavService extends AccessibilityService {
                 }
                 float dx = event.getRawX() - gestureStartX;
                 float dy = event.getRawY() - gestureStartY;
+                long now = System.currentTimeMillis();
+                // A finger that stopped moving before lifting counts as the "pause
+                // in the middle" that opens Recents instead of going Home.
+                boolean paused = now - lastMoveTime > 150L;
                 float threshold = dp(48);
                 if (region == GESTURE_LEFT_EDGE && dx > threshold) {
                     performGlobalAction(GLOBAL_ACTION_BACK);
                 } else if (region == GESTURE_RIGHT_EDGE && dx < -threshold) {
                     performGlobalAction(GLOBAL_ACTION_BACK);
                 } else if (region == GESTURE_BOTTOM && dy < -threshold) {
-                    // A swipe up opens recent apps; a plain tap on the bottom does nothing.
-                    toggleRecents();
+                    // Quick swipe up: Home. Swipe up and pause: Recents.
+                    if (paused || now - gestureDownTime > 650L) toggleRecents();
+                    else performGlobalAction(GLOBAL_ACTION_HOME);
                 } else if (region == GESTURE_BOTTOM && dy > threshold) {
                     performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
-                } else if (region == GESTURE_BOTTOM && Math.abs(dx) > threshold) {
-                    toggleRecents();
                 }
                 return true;
             case MotionEvent.ACTION_CANCEL:
