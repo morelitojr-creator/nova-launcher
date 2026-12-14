@@ -18,6 +18,7 @@ import android.view.KeyEvent;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -181,11 +182,24 @@ final class NovaMusicPane extends NovaToolPane {
         playPause.setOnClickListener(v -> togglePlay());
         playerBar.addView(playPause, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+        embedHost = new FrameLayout(context);
+        embedHost.setVisibility(GONE);
+        LinearLayout.LayoutParams embedLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(170));
+        embedLp.topMargin = dp(8);
+        page.addView(embedHost, embedLp);
         page.addView(playerBar);
 
         mediaSession = new android.media.session.MediaSession(context, "NovaMusic");
         mediaSession.setCallback(new android.media.session.MediaSession.Callback() {
             @Override public void onPlay() {
+                if (embedActive && embedView != null) {
+                    embedView.evaluateJavascript(
+                            "if (player) { player.playVideo(); }", null);
+                    playPause.setText("Pause");
+                    publishSession(true);
+                    return;
+                }
                 if (player != null && !player.isPlaying()) {
                     try { player.start(); } catch (RuntimeException ignored) { }
                     playPause.setText("Pause");
@@ -195,6 +209,13 @@ final class NovaMusicPane extends NovaToolPane {
                 }
             }
             @Override public void onPause() {
+                if (embedActive && embedView != null) {
+                    embedView.evaluateJavascript(
+                            "if (player) { player.pauseVideo(); }", null);
+                    playPause.setText("Play");
+                    publishSession(false);
+                    return;
+                }
                 if (player != null && player.isPlaying()) {
                     try { player.pause(); } catch (RuntimeException ignored) { }
                     playPause.setText("Play");
@@ -404,9 +425,84 @@ final class NovaMusicPane extends NovaToolPane {
         }
     }
 
+    private android.webkit.WebView embedView;
+    private FrameLayout embedHost;
+    private boolean embedActive;
+    private boolean embedTried;
+    private Track embedTrack;
+
+    private void ensureEmbedView() {
+        if (embedView != null) return;
+        embedView = new android.webkit.WebView(context);
+        embedView.getSettings().setJavaScriptEnabled(true);
+        embedView.getSettings().setDomStorageEnabled(true);
+        embedView.getSettings().setMediaPlaybackRequiresUserGesture(false);
+        embedView.addJavascriptInterface(new EmbedBridge(), "NovaBg");
+        embedHost.addView(embedView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private final class EmbedBridge {
+        @android.webkit.JavascriptInterface
+        public void onReady() {
+            main.post(() -> {
+                if (!embedActive) return;
+                playPause.setText("Pause");
+                publishSession(true);
+            });
+        }
+
+        @android.webkit.JavascriptInterface
+        public void onError(String code) {
+            main.post(() -> {
+                if (!embedActive) return;
+                Track track = embedTrack;
+                stopEmbed();
+                playerBar.setVisibility(GONE);
+                toast("Stream unavailable");
+                if (track != null) openSpotifySearch(track);
+            });
+        }
+    }
+
+    private void startEmbed(Track track) {
+        ensureEmbedView();
+        embedActive = true;
+        embedTrack = track;
+        embedHost.setVisibility(VISIBLE);
+        playerBar.setVisibility(VISIBLE);
+        nowPlaying.setText(track.title);
+        playPause.setText("Loading\u2026");
+        String html = "<html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+                + "<style>html,body{margin:0;padding:0;background:#000;height:100%}"
+                + "iframe{display:block;width:100%;height:100%;border:0}</style></head><body>"
+                + "<div id=\"p\"></div>"
+                + "<script src=\"https://www.youtube.com/iframe_api\"></script>"
+                + "<script>var player;function onYouTubeIframeAPIReady(){"
+                + "player=new YT.Player('p',{width:'100%',height:'100%',videoId:'"
+                + track.videoId + "',playerVars:{autoplay:1,playsinline:1,rel:0,modestbranding:1},"
+                + "events:{onReady:function(e){NovaBg.onReady();},"
+                + "onError:function(e){NovaBg.onError(''+e.data);}}});}</script>"
+                + "</body></html>";
+        embedView.loadDataWithBaseURL("https://www.youtube.com/", html,
+                "text/html", "UTF-8", null);
+    }
+
+    private void stopEmbed() {
+        embedActive = false;
+        embedTrack = null;
+        if (embedView != null) {
+            try {
+                embedView.loadUrl("about:blank");
+            } catch (RuntimeException ignored) { }
+        }
+        if (embedHost != null) embedHost.setVisibility(GONE);
+    }
+
     private void playAt(int index) {
         if (index < 0 || index >= queue.size()) return;
         queueIndex = index;
+        embedTried = false;
         Track track = queue.get(index);
         currentTitle = track.title;
         nowPlaying.setText(track.title);
@@ -428,9 +524,7 @@ final class NovaMusicPane extends NovaToolPane {
             String url = resolveStream(track.videoId, token);
             main.post(() -> {
                 if (url == null) {
-                    playerBar.setVisibility(GONE);
-                    toast("Stream unavailable");
-                    openSpotifySearch(track);
+                    startEmbed(track);
                     return;
                 }
                 startPlayer(() -> {
@@ -438,9 +532,7 @@ final class NovaMusicPane extends NovaToolPane {
                         player.setDataSource(new HttpMediaSource(url));
                         player.prepareAsync();
                     } catch (Exception e) {
-                        playerBar.setVisibility(GONE);
-                        toast("Stream unavailable");
-                        openSpotifySearch(track);
+                        startEmbed(track);
                     }
                 });
             });
@@ -547,6 +639,12 @@ final class NovaMusicPane extends NovaToolPane {
         player.setOnErrorListener((mp, what, extra) -> {
             android.util.Log.d("NovaMusic", "play error what=" + what + " extra=" + extra
                     + " track=" + currentTitle);
+            if (!embedTried && queueIndex >= 0 && queueIndex < queue.size()
+                    && queue.get(queueIndex).videoId != null) {
+                embedTried = true;
+                startEmbed(queue.get(queueIndex));
+                return true;
+            }
             onPlayError("Playback failed");
             return true;
         });
@@ -566,6 +664,18 @@ final class NovaMusicPane extends NovaToolPane {
     }
 
     private void togglePlay() {
+        if (embedActive && embedView != null) {
+            embedView.evaluateJavascript(
+                    "(function(){ if (window.__paused) { player.playVideo();"
+                            + " window.__paused = false; return 'play'; }"
+                            + " player.pauseVideo(); window.__paused = true; return 'pause'; })()",
+                    value -> {
+                        boolean play = value != null && value.contains("play");
+                        playPause.setText(play ? "Pause" : "Play");
+                        publishSession(play);
+                    });
+            return;
+        }
         if (player == null) {
             if (queueIndex >= 0) playAt(queueIndex);
             return;
@@ -584,6 +694,7 @@ final class NovaMusicPane extends NovaToolPane {
     }
 
     private void stopPlayer() {
+        stopEmbed();
         if (player != null) {
             try {
                 player.release();
@@ -1429,6 +1540,12 @@ final class NovaMusicPane extends NovaToolPane {
             mediaSession = null;
         }
         stopPlayer();
+        if (embedView != null) {
+            try {
+                embedView.destroy();
+            } catch (RuntimeException ignored) { }
+            embedView = null;
+        }
         super.onDetachedFromWindow();
     }
 }
