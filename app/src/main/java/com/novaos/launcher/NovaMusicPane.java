@@ -1182,10 +1182,16 @@ final class NovaMusicPane extends NovaToolPane {
         public org.schabi.newpipe.extractor.services.youtube.PoTokenResult
                 getWebClientPoToken(String videoId) {
             NovaMusicPane pane = activePane;
+            android.util.Log.d("NovaMusic", "po-provider web called pane="
+                    + (pane != null) + " visitor=" + (pane != null && pane.visitorData != null));
             if (pane == null || pane.visitorData == null) return null;
             String player = pane.mintBlocking(videoId);
+            android.util.Log.d("NovaMusic", "po-provider player="
+                    + (player == null ? "null" : "len" + player.length()));
             if (player == null) return null;
             String streaming = pane.mintBlocking(pane.visitorData);
+            android.util.Log.d("NovaMusic", "po-provider streaming="
+                    + (streaming == null ? "null" : "len" + streaming.length()));
             return new org.schabi.newpipe.extractor.services.youtube.PoTokenResult(
                     pane.visitorData, player, streaming);
         }
@@ -1231,6 +1237,12 @@ final class NovaMusicPane extends NovaToolPane {
                                     "https://www.youtube.com/watch?v=" + videoId,
                                     videoId, videoId));
             extractor.fetchPage();
+            try {
+                android.util.Log.d("NovaMusic", "newpipe videoStreams="
+                        + extractor.getVideoStreams().size()
+                        + " dash=" + (extractor.getDashMpdUrl() != null)
+                        + " hls=" + (extractor.getHlsUrl() != null));
+            } catch (Exception ignored) { }
             java.util.List<org.schabi.newpipe.extractor.stream.AudioStream> audios =
                     extractor.getAudioStreams();
             org.schabi.newpipe.extractor.stream.AudioStream bestMp4 = null;
@@ -1271,6 +1283,7 @@ final class NovaMusicPane extends NovaToolPane {
                 org.schabi.newpipe.extractor.services.youtube.extractors
                         .YoutubeStreamExtractor.setPoTokenProvider(new PoProvider());
                 npInit = true;
+                android.util.Log.d("NovaMusic", "newpipe init ok");
                 return true;
             } catch (Throwable t) {
                 android.util.Log.d("NovaMusic", "newpipe init failed: " + t);
