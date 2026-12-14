@@ -1160,11 +1160,11 @@ public final class IslandOverlayService extends Service {
         island.setLayoutParams(islandChildLp);
 
         islandLayoutAnimator = ValueAnimator.ofFloat(0f, 1f);
-        islandLayoutAnimator.setDuration(merged ? 360L : expanded ? 380L : 300L);
-        islandLayoutAnimator.setInterpolator(merged
-                ? new PathInterpolator(0.3f, 0f, 0.2f, 1f)
-                : expanded ? new PathInterpolator(0.25f, 0.1f, 0.2f, 1f)
-                : new PathInterpolator(0.3f, 0f, 0.2f, 1f));
+        final long morphMs = merged ? 420L : expanded ? 520L : 380L;
+        islandLayoutAnimator.setDuration(morphMs);
+        // Spring: expand overshoots a touch and settles, collapse barely, merge none.
+        islandLayoutAnimator.setInterpolator(new SpringInterpolator(
+                merged ? 1f : expanded ? 0.62f : 0.82f, morphMs));
         islandLayoutAnimator.addUpdateListener(a -> {
             float f = (Float) a.getAnimatedValue();
             islandChildLp.width = startWidth + Math.round((endWidth - startWidth) * f);
