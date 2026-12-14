@@ -299,8 +299,7 @@ final class NovaMusicPane extends NovaToolPane {
         mediaSession.setCallback(new android.media.session.MediaSession.Callback() {
             @Override public void onPlay() {
                 if (embedActive && embedView != null) {
-                    embedView.evaluateJavascript(
-                            "if (player) { player.playVideo(); }", null);
+                    embedView.evaluateJavascript(EMBED_PLAY_JS, null);
                     playPause.setText("Pause");
                     publishSession(true);
                     return;
@@ -315,8 +314,7 @@ final class NovaMusicPane extends NovaToolPane {
             }
             @Override public void onPause() {
                 if (embedActive && embedView != null) {
-                    embedView.evaluateJavascript(
-                            "if (player) { player.pauseVideo(); }", null);
+                    embedView.evaluateJavascript(EMBED_PAUSE_JS, null);
                     playPause.setText("Play");
                     publishSession(false);
                     return;
@@ -343,7 +341,7 @@ final class NovaMusicPane extends NovaToolPane {
                 | android.media.session.MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
     sleepTimerTask = () -> {
         if (embedActive && embedView != null) {
-            embedView.evaluateJavascript("if (player) { player.pauseVideo(); }", null);
+            embedView.evaluateJavascript(EMBED_PAUSE_JS, null);
             playPause.setText("Play");
             publishSession(false);
         } else if (player != null && player.isPlaying()) {
@@ -592,11 +590,31 @@ final class NovaMusicPane extends NovaToolPane {
     /** YouTube rejects embed iframe documents without a verifiable
      *  Referer (error 152); data-URL pages send none, so re-fetch
      *  embed requests with explicit Referer/Origin headers. */
-    private static final class EmbedWebClient extends android.webkit.WebViewClient {
+    private static final String EMBED_PLAY_JS =
+            "(function(){var v=document.querySelector('video'); if(v){v.play();}"
+                    + "else{var b=document.querySelector('.ytp-play-button'); if(b)b.click();}})()";
+    private static final String EMBED_PAUSE_JS =
+            "(function(){var v=document.querySelector('video'); if(v){v.pause();}"
+                    + "else{var b=document.querySelector('.ytp-play-button'); if(b)b.click();}})()";
+
+    private final class EmbedWebClient extends android.webkit.WebViewClient {
+        @Override
+        public void onPageFinished(android.webkit.WebView view, String url) {
+            dbg("embed page finished: " + url);
+            if (!embedActive) return;
+            main.post(() -> {
+                if (!embedActive) return;
+                playPause.setText("Pause");
+                publishSession(true);
+                fetchLyricsForCurrent();
+            });
+        }
+
         @Override
         public android.webkit.WebResourceResponse shouldInterceptRequest(
                 android.webkit.WebView view, android.webkit.WebResourceRequest request) {
             String url = request.getUrl() == null ? "" : request.getUrl().toString();
+            if (request.isForMainFrame()) return null;
             if (!url.contains("youtube.com/embed/")) return null;
             HttpURLConnection conn = null;
             try {
@@ -605,6 +623,8 @@ final class NovaMusicPane extends NovaToolPane {
                 conn.setReadTimeout(20000);
                 conn.setRequestProperty("Referer", "https://www.youtube.com/");
                 conn.setRequestProperty("Origin", "https://www.youtube.com");
+                String cookies = android.webkit.CookieManager.getInstance().getCookie(url);
+                if (cookies != null) conn.setRequestProperty("Cookie", cookies);
                 String ua = request.getRequestHeaders() == null ? null
                         : request.getRequestHeaders().get("User-Agent");
                 if (ua != null) conn.setRequestProperty("User-Agent", ua);
@@ -679,20 +699,9 @@ final class NovaMusicPane extends NovaToolPane {
         playerBar.setVisibility(VISIBLE);
         nowPlaying.setText(track.title);
         playPause.setText("Loading\u2026");
-        String html = "<html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-                + "<style>html,body{margin:0;padding:0;background:#000;height:100%}"
-                + "iframe{display:block;width:100%;height:100%;border:0}</style></head><body>"
-                + "<div id=\"p\"></div>"
-                + "<script src=\"https://www.youtube.com/iframe_api\"></script>"
-                + "<script>var player;function onYouTubeIframeAPIReady(){"
-                + "player=new YT.Player('p',{width:'100%',height:'100%',videoId:'"
-                + track.videoId + "',playerVars:{autoplay:1,playsinline:1,rel:0,modestbranding:1},"
-                + "events:{onReady:function(e){NovaBg.onReady();},"
-                + "onStateChange:function(e){if(e.data===0)NovaBg.onEnded();},"
-                + "onError:function(e){NovaBg.onError(''+e.data);}}});}</script>"
-                + "</body></html>";
-        embedView.loadDataWithBaseURL("https://www.youtube.com/", html,
-                "text/html", "UTF-8", null);
+        String embedUrl = "https://www.youtube.com/embed/" + track.videoId
+                + "?autoplay=1&playsinline=1&rel=0&modestbranding=1";
+        embedView.loadUrl(embedUrl);
     }
 
     private void stopEmbed() {
@@ -1232,7 +1241,8 @@ final class NovaMusicPane extends NovaToolPane {
         if (repeatMode == 2) {
             if (embedActive && embedView != null) {
                 embedView.evaluateJavascript(
-                        "if (player) { player.seekTo(0); player.playVideo(); }", null);
+                        "(function(){var v=document.querySelector('video');"
+                                + " if(v){v.currentTime=0; v.play();}})()", null);
                 playPause.setText("Pause");
                 publishSession(true);
             } else if (player != null) {
@@ -1264,9 +1274,8 @@ final class NovaMusicPane extends NovaToolPane {
     private void togglePlay() {
         if (embedActive && embedView != null) {
             embedView.evaluateJavascript(
-                    "(function(){ if (window.__paused) { player.playVideo();"
-                            + " window.__paused = false; return 'play'; }"
-                            + " player.pauseVideo(); window.__paused = true; return 'pause'; })()",
+                    "(function(){var v=document.querySelector('video'); if(!v) return 'none';"
+                            + " if(v.paused){v.play(); return 'play';} v.pause(); return 'pause';})()",
                     value -> {
                         boolean play = value != null && value.contains("play");
                         playPause.setText(play ? "Pause" : "Play");
