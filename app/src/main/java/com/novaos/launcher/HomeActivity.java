@@ -1040,6 +1040,8 @@ public class HomeActivity extends Activity {
                 {"optimizer", "Optimizer", "Device status and Shizuku", String.valueOf(R.drawable.ic_app_optimizer)},
                 {"timer", "Timer", "Focus and Pomodoro", String.valueOf(R.drawable.ic_timer)},
                 {"help", "NOVA Help", "Gestures and features", String.valueOf(R.drawable.ic_app_help)},
+                {"search", "Search", "Search the web in NOVA", String.valueOf(R.drawable.ic_search)},
+                {"diff", "Diff", "Compare two texts, Meld-style", String.valueOf(R.drawable.ic_tools)},
         };
         for (String[] tool : tools) {
             LinearLayout row = new LinearLayout(this);
