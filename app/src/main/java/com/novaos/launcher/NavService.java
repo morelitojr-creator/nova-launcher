@@ -1010,7 +1010,7 @@ public class NavService extends AccessibilityService {
         name.setText(appLabel);
         name.setTextColor(TEXT);
         name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-        name.setTypeface(android.graphics.NovaType.strong());
+        name.setTypeface(NovaType.strong());
         name.setGravity(Gravity.CENTER);
         name.setSingleLine(true);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
