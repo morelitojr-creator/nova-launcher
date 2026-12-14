@@ -36,6 +36,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -416,8 +417,8 @@ final class NovaMusicPane extends NovaToolPane {
             });
             return;
         }
-        IO.execute(() -> {
-            String url = resolveStream(track.videoId);
+        withPoToken(track.videoId, token -> IO.execute(() -> {
+            String url = resolveStream(track.videoId, token);
             main.post(() -> {
                 if (url == null) {
                     playerBar.setVisibility(GONE);
@@ -436,7 +437,7 @@ final class NovaMusicPane extends NovaToolPane {
                     }
                 });
             });
-        });
+        }));
     }
 
     private void startPlayer(Runnable prepare) {
@@ -629,11 +630,12 @@ final class NovaMusicPane extends NovaToolPane {
      * (AAC, hardware-decoded on this class of phone), fall back to the
      * HLS manifest, cache results per video. No SABR/PO-token machinery.
      */
-    private String resolveStream(String videoId) {
+    private String resolveStream(String videoId, String poToken) {
+        String cachedRaw;
         synchronized (streamCache) {
-            String cached = streamCache.get(videoId);
-            if (cached != null) return cached;
+            cachedRaw = streamCache.get(videoId);
         }
+        if (cachedRaw != null) return withPot(cachedRaw, poToken);
         String hls = null;
         String[][] clients = {
                 {"ANDROID_VR", "1.65.10",
@@ -644,12 +646,6 @@ final class NovaMusicPane extends NovaToolPane {
                         "\"deviceMake\":\"Google\",\"deviceModel\":\"Pixel 7\","
                                 + "\"osName\":\"Android\",\"osVersion\":\"13\","
                                 + "\"androidSdkVersion\":33"},
-                {"TVHTML5", "7.20241113.16.00",
-                        "\"deviceMake\":\"Samsung\",\"deviceModel\":\"SmartTV\","
-                                + "\"osName\":\"Android TV\",\"osVersion\":\"12\","
-                                + "\"androidSdkVersion\":32"},
-                {"WEB_REMIX", "1.20241127.01.00",
-                        "\"platform\":\"DESKTOP\""},
         };
         for (String[] client : clients) {
             String body = "{\"context\":{\"client\":{\"clientName\":\"" + client[0]
@@ -675,12 +671,350 @@ final class NovaMusicPane extends NovaToolPane {
                         if (streamCache.size() > 32) streamCache.clear();
                         streamCache.put(videoId, direct);
                     }
-                    return direct;
+                    return withPot(direct, poToken);
                 }
             } catch (Exception ignored) { }
         }
-        return hls;
+        return hls == null ? null : withPot(hls, poToken);
     }
+
+    private static String withPot(String url, String poToken) {
+        if (url == null || poToken == null || poToken.isEmpty()) return url;
+        return url + (url.contains("?") ? "&" : "?") + "pot=" + poToken;
+    }
+
+    // ---- PO token minting (bgutils protocol via a hidden WebView) ----
+
+    private android.webkit.WebView poWebView;
+    private boolean poStarted;
+    private boolean poMinterReady;
+    private long poMintExpiry;
+    private String poMintingFor;
+    private final java.util.Map<String, String> poTokens = new java.util.HashMap<>();
+    private final java.util.List<Object[]> poPending = new ArrayList<>();
+
+    private void withPoToken(String videoId, java.util.function.Consumer<String> done) {
+        String cached = poTokens.get(videoId);
+        if (cached != null) {
+            done.accept(cached);
+            return;
+        }
+        poPending.add(new Object[]{videoId, done});
+        if (poMintingFor == null) pumpPo();
+    }
+
+    @SuppressWarnings("unchecked")
+    private void pumpPo() {
+        if (poPending.isEmpty()) {
+            poMintingFor = null;
+            return;
+        }
+        Object[] next = poPending.get(0);
+        String vid = (String) next[0];
+        String cached = poTokens.get(vid);
+        if (cached != null) {
+            poPending.remove(0);
+            ((java.util.function.Consumer<String>) next[1]).accept(cached);
+            pumpPo();
+            return;
+        }
+        poMintingFor = vid;
+        if (!poMinterReady) {
+            ensurePoSession();
+            return;
+        }
+        if (poWebView == null) {
+            failPoSession("no webview");
+            return;
+        }
+        String glue = "(async () => { try {"
+                + " const bytes = await window.__mintCb(new TextEncoder().encode("
+                + JSONObject.quote(vid) + "));"
+                + " let bin = ''; bytes.forEach(b => bin += String.fromCharCode(b));"
+                + " NovaBg.postToken(btoa(bin).replace(/\\+/g, '-').replace(/\\//g, '_'));"
+                + " } catch (e) { NovaBg.postError('' + e); } })()";
+        poWebView.evaluateJavascript(glue, null);
+    }
+
+    private void ensurePoSession() {
+        if (poStarted) return;
+        if (poMinterReady && System.currentTimeMillis() > poMintExpiry) {
+            destroyPoWebView();
+            poMinterReady = false;
+        }
+        if (poMinterReady) {
+            pumpPo();
+            return;
+        }
+        poStarted = true;
+        IO.execute(() -> {
+            String html = get("https://www.youtube.com/", PO_UA);
+            String ytcfg = null;
+            String program = null;
+            String globalName = null;
+            String interpreterUrl = null;
+            if (html != null) {
+                java.util.regex.Matcher mc = Pattern.compile(
+                        "ytcfg\\.set\\((\\{.+?}})\\);", Pattern.DOTALL).matcher(html);
+                if (mc.find()) ytcfg = mc.group(1);
+                java.util.regex.Matcher ma = Pattern.compile(
+                        "window\\.ytAtN\\(\\s*(\\{[\\s\\S]*?})\\s*\\)").matcher(html);
+                if (ma.find()) {
+                    try {
+                        JSONObject loose = new JSONObject(looseToStrict(ma.group(1)));
+                        JSONObject r = loose.optJSONObject("R");
+                        JSONObject bg = r == null ? null : r.optJSONObject("bgChallenge");
+                        if (bg != null) {
+                            program = bg.optString("program", null);
+                            globalName = bg.optString("globalName", null);
+                            Object iu = bg.opt("interpreterUrl");
+                            if (iu instanceof JSONObject) {
+                                JSONObject wrapped = (JSONObject) iu;
+                                interpreterUrl = wrapped.optString(
+                                        "privateDoNotAccessOrElseTrustedResourceUrlWrappedValue", null);
+                                if (interpreterUrl == null) {
+                                    java.util.Iterator<String> keys = wrapped.keys();
+                                    while (keys.hasNext() && interpreterUrl == null) {
+                                        Object v = wrapped.opt(keys.next());
+                                        if (v instanceof String) interpreterUrl = (String) v;
+                                    }
+                                }
+                            } else if (iu instanceof JSONArray) {
+                                JSONArray arr = (JSONArray) iu;
+                                for (int i = 0; i < arr.length(); i++) {
+                                    if (arr.opt(i) instanceof String) {
+                                        interpreterUrl = arr.optString(i);
+                                        break;
+                                    }
+                                }
+                            } else if (iu instanceof String) {
+                                interpreterUrl = (String) iu;
+                            }
+                        }
+                    } catch (Exception ignored) { }
+                }
+            }
+            final String fYtcfg = ytcfg;
+            final String fProgram = program;
+            final String fGlobal = globalName;
+            final String fInterpUrl = interpreterUrl;
+            main.post(() -> {
+                if (fYtcfg == null || fProgram == null || fGlobal == null || fInterpUrl == null) {
+                    android.util.Log.d("NovaMusic", "po: page parse failed");
+                    failPoSession("parse");
+                    return;
+                }
+                IO.execute(() -> {
+                    String js = get("https:" + fInterpUrl, PO_UA);
+                    main.post(() -> {
+                        if (js == null) {
+                            failPoSession("interpreter fetch");
+                            return;
+                        }
+                        startPoWebView(fYtcfg, fProgram, fGlobal, js);
+                    });
+                });
+            });
+        });
+    }
+
+    private void startPoWebView(String ytcfg, String program, String globalName, String interpreterJs) {
+        try {
+            poWebView = new android.webkit.WebView(context);
+            poWebView.getSettings().setJavaScriptEnabled(true);
+            poWebView.setWebViewClient(new android.webkit.WebViewClient() {
+                @Override
+                public void onPageFinished(android.webkit.WebView view, String url) {
+                    view.evaluateJavascript(interpreterJs, null);
+                    String glue = "(async () => { try {"
+                            + " const out = window.__wpo = [];"
+                            + " let fns = null;"
+                            + " const vm = window[" + JSONObject.quote(globalName) + "];"
+                            + " const ret = vm.a(" + JSONObject.quote(program) + ","
+                            + " function(a, b, c, d) { fns = {asyncFn: a, shutdownFunction: b,"
+                            + " passEventFunction: c, checkCameraFunction: d}; },"
+                            + " true, undefined, function() {}, [[], []], undefined, false,"
+                            + " [function(){}, function(){}, function(){}, function(){}, function(){}]);"
+                            + " window.__syncFn = ret && ret[0];"
+                            + " for (let i = 0; i < 100 && !fns; i++) {"
+                            + " await new Promise(r => setTimeout(r, 100)); }"
+                            + " if (!fns) throw new Error('no vm fns');"
+                            + " const resp = await new Promise((resolve, reject) => {"
+                            + " const to = setTimeout(() => reject(new Error('snap timeout')), 20000);"
+                            + " fns.asyncFn(function(x) { clearTimeout(to); resolve(x); },"
+                            + " [null, undefined, out, false]); });"
+                            + " NovaBg.postSnapshot(resp);"
+                            + " } catch (e) { NovaBg.postError('' + e); } })()";
+                    view.evaluateJavascript(glue, null);
+                }
+            });
+            poWebView.addJavascriptInterface(new PoBridge(), "NovaBg");
+            String html = "<html><head><script>window.yt = {config_: " + ytcfg
+                    + "};</script></head><body></body></html>";
+            poWebView.loadDataWithBaseURL("https://www.youtube.com/", html,
+                    "text/html", "UTF-8", null);
+        } catch (RuntimeException e) {
+            failPoSession("webview");
+        }
+    }
+
+    private final class PoBridge {
+        @android.webkit.JavascriptInterface
+        public void postSnapshot(String resp) {
+            main.post(() -> {
+                IO.execute(() -> {
+                    String integrityToken = null;
+                    long ttlSecs = 0;
+                    try {
+                        String body = new org.json.JSONArray()
+                                .put("O43z0dpjhgX20SCx4KAo").put(resp).toString();
+                        java.util.Map<String, String> headers = new java.util.HashMap<>();
+                        headers.put("Content-Type", "application/json+protobuf");
+                        headers.put("x-goog-api-key", PO_API_KEY);
+                        headers.put("x-user-agent", "grpc-web-javascript/0.1");
+                        headers.put("User-Agent", PO_UA);
+                        String json = post("https://www.youtube.com/api/jnn/v1/GenerateIT",
+                                body, 15000, headers);
+                        if (json != null) {
+                            org.json.JSONArray arr = new org.json.JSONArray(json);
+                            integrityToken = arr.optString(0, null);
+                            ttlSecs = arr.optLong(1, 0);
+                        }
+                    } catch (Exception ignored) { }
+                    final String it = integrityToken;
+                    final long ttl = ttlSecs;
+                    main.post(() -> {
+                        if (it == null || poWebView == null) {
+                            failPoSession("generateIT");
+                            return;
+                        }
+                        poMintExpiry = System.currentTimeMillis()
+                                + Math.max(60_000L, (ttl - 120) * 1000L);
+                        String glue = "window.__itB64 = " + JSONObject.quote(it) + ";"
+                                + "(async () => { try {"
+                                + " const b64 = window.__itB64.replace(/-/g, '+').replace(/_/g, '/');"
+                                + " const bin = atob(b64);"
+                                + " const bytes = new Uint8Array(bin.length);"
+                                + " for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);"
+                                + " const getMinter = window.__wpo[0];"
+                                + " window.__mintCb = await getMinter(bytes);"
+                                + " NovaBg.postMinterReady();"
+                                + " } catch (e) { NovaBg.postError('' + e); } })()";
+                        poWebView.evaluateJavascript(glue, null);
+                    });
+                });
+            });
+        }
+
+        @android.webkit.JavascriptInterface
+        public void postMinterReady() {
+            main.post(() -> {
+                poMinterReady = true;
+                android.util.Log.d("NovaMusic", "po: minter ready");
+                pumpPo();
+            });
+        }
+
+        @android.webkit.JavascriptInterface
+        public void postToken(String token) {
+            main.post(() -> {
+                String vid = poMintingFor;
+                if (vid != null && token != null) poTokens.put(vid, token);
+                poMintingFor = null;
+                java.util.List<Object[]> deliver = new ArrayList<>();
+                for (Object[] p : new ArrayList<>(poPending)) {
+                    if (vid == null || vid.equals(p[0])) deliver.add(p);
+                }
+                poPending.removeAll(deliver);
+                android.util.Log.d("NovaMusic", "po: token for " + vid
+                        + " len=" + (token == null ? -1 : token.length()));
+                for (Object[] p : deliver) {
+                    @SuppressWarnings("unchecked")
+                    java.util.function.Consumer<String> cb =
+                            (java.util.function.Consumer<String>) p[1];
+                    cb.accept(token);
+                }
+                pumpPo();
+            });
+        }
+
+        @android.webkit.JavascriptInterface
+        public void postError(String error) {
+            main.post(() -> {
+                android.util.Log.d("NovaMusic", "po error: " + error);
+                failPoSession(error);
+            });
+        }
+    }
+
+    private void failPoSession(String why) {
+        android.util.Log.d("NovaMusic", "po session failed: " + why);
+        destroyPoWebView();
+        poStarted = false;
+        poMinterReady = false;
+        poMintingFor = null;
+        java.util.List<Object[]> pending = new ArrayList<>(poPending);
+        poPending.clear();
+        for (Object[] p : pending) {
+            @SuppressWarnings("unchecked")
+            java.util.function.Consumer<String> cb =
+                    (java.util.function.Consumer<String>) p[1];
+            cb.accept(null);
+        }
+    }
+
+    private void destroyPoWebView() {
+        if (poWebView != null) {
+            try {
+                poWebView.destroy();
+            } catch (RuntimeException ignored) { }
+            poWebView = null;
+        }
+    }
+
+    private static String looseToStrict(String loose) {
+        String s = loose.replaceAll(",\\s*([\\]}])", "$1");
+        java.util.regex.Matcher m = Pattern.compile(
+                "'((?:[^'\\\\]|\\\\[\\s\\S])*)'").matcher(s);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            String inner = m.group(1).replace("\\'", "'");
+            m.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(
+                    JSONObject.quote(inner)));
+        }
+        m.appendTail(sb);
+        return sb.toString().replaceAll("([{,]\\s*)([a-zA-Z0-9_$]+)\\s*:", "$1\"$2\":");
+    }
+
+    private String get(String url, String ua) {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(20000);
+            conn.setRequestProperty("User-Agent", ua);
+            try (InputStream in = conn.getInputStream();
+                 BufferedReader reader = new BufferedReader(
+                         new InputStreamReader(in, StandardCharsets.UTF_8))) {
+                StringBuilder sb = new StringBuilder();
+                char[] buf = new char[4096];
+                int read;
+                while ((read = reader.read(buf)) >= 0) {
+                    sb.append(buf, 0, read);
+                    if (sb.length() > 2_000_000) break;
+                }
+                return sb.toString();
+            }
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static final String PO_API_KEY = "AIzaSyDyT5W0Jh49F30Pqqtyfdf7pDLFKLJoAnw";
+    private static final String PO_UA =
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36(KHTML, like Gecko)";
 
     private String pickDirectAudio(JSONObject streaming) {
         JSONArray formats = streaming.optJSONArray("adaptiveFormats");
@@ -715,6 +1049,11 @@ final class NovaMusicPane extends NovaToolPane {
     }
 
     private String post(String url, String body, int timeoutMs) {
+        return post(url, body, timeoutMs, null);
+    }
+
+    private String post(String url, String body, int timeoutMs,
+                        java.util.Map<String, String> headers) {
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(url).openConnection();
@@ -723,7 +1062,13 @@ final class NovaMusicPane extends NovaToolPane {
             conn.setRequestMethod("POST");
             conn.setDoOutput(true);
             conn.setRequestProperty("Content-Type", "application/json");
-            conn.setRequestProperty("User-Agent", UA_ANDROID);
+            if (headers != null) {
+                for (java.util.Map.Entry<String, String> h : headers.entrySet()) {
+                    conn.setRequestProperty(h.getKey(), h.getValue());
+                }
+            } else {
+                conn.setRequestProperty("User-Agent", UA_ANDROID);
+            }
             try (OutputStream out = conn.getOutputStream()) {
                 out.write(body.getBytes(StandardCharsets.UTF_8));
             }
@@ -747,6 +1092,10 @@ final class NovaMusicPane extends NovaToolPane {
     @Override
     protected void onDetachedFromWindow() {
         searchGen++;
+        destroyPoWebView();
+        poStarted = false;
+        poMinterReady = false;
+        poPending.clear();
         if (mediaSession != null) {
             try {
                 mediaSession.setActive(false);
