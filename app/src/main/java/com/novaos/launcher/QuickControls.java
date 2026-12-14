@@ -151,6 +151,8 @@ final class QuickControls {
     private boolean editing;
     private boolean started;
     private Runnable onClose;
+    private float swipeDownY;
+    private boolean swipeTracking;
 
     private CameraManager cam;
     private String torchId;
@@ -641,6 +643,36 @@ final class QuickControls {
 
     boolean isOpen() {
         return panel != null && panel.getVisibility() == View.VISIBLE;
+    }
+
+    /**
+     * Activity-level swipe-up-to-close, so it works immediately — even while the
+     * enter animation is still running and the touch lands on a tile. Disabled
+     * while editing or when the content itself needs to scroll.
+     */
+    boolean onDispatchTouch(MotionEvent ev) {
+        if (panel == null || !isOpen() || editing) return false;
+        if (panelScroll != null && panelScroll.canScrollVertically(1)) return false;
+        if (contentScroll != null && contentScroll.canScrollVertically(1)) return false;
+        switch (ev.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                swipeDownY = ev.getRawY();
+                swipeTracking = true;
+                return false;
+            case MotionEvent.ACTION_MOVE:
+                if (swipeTracking && ev.getRawY() - swipeDownY < -dp(72)) {
+                    swipeTracking = false;
+                    close();
+                    return true;
+                }
+                return false;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                swipeTracking = false;
+                return false;
+            default:
+                return false;
+        }
     }
 
     /** Registers the torch callback while the activity is started. */

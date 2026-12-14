@@ -8,6 +8,7 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.widget.FrameLayout;
 import android.widget.Toast;
+import android.view.MotionEvent;
 
 /**
  * Translucent host for Quick Controls when it is opened over another app (from the
@@ -74,6 +75,20 @@ public final class QuickControlsActivity extends Activity {
     protected void onStop() {
         if (quickControls != null) quickControls.stop();
         super.onStop();
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (quickControls != null && quickControls.onDispatchTouch(ev)) {
+            if (ev.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                MotionEvent cancel = MotionEvent.obtain(ev);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+            }
+            return true;
+        }
+        return super.dispatchTouchEvent(ev);
     }
 
     @Override

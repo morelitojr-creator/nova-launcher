@@ -100,6 +100,7 @@ public class HomeActivity extends Activity {
 
     private interface AppSelectionListener { void onSelected(AppEntry entry); }
 
+    private static volatile java.util.List<AppEntry> cachedApps;
     private final List<AppEntry> all = new ArrayList<>();
     private final List<AppEntry> shown = new ArrayList<>();
     private final ExecutorService io = Executors.newSingleThreadExecutor();
@@ -186,7 +187,7 @@ public class HomeActivity extends Activity {
         @Override public void onReceive(Context c, Intent i) { updateBattery(i); }
     };
     private final BroadcastReceiver packageReceiver = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) { loadApps(); }
+        @Override public void onReceive(Context c, Intent i) { loadApps(true); }
     };
     private final BroadcastReceiver islandReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
@@ -774,7 +775,16 @@ public class HomeActivity extends Activity {
     }
 
     /** Reads the launchable apps off the main thread, then updates the list. */
-    private void loadApps() {
+    private void loadApps() { loadApps(false); }
+
+    private void loadApps(boolean force) {
+        java.util.List<AppEntry> cached = cachedApps;
+        if (!force && cached != null && !cached.isEmpty()) {
+            all.clear();
+            all.addAll(cached);
+            applyFilter();
+            return;
+        }
         try {
             io.execute(() -> {
                 PackageManager pm = getPackageManager();
@@ -793,6 +803,7 @@ public class HomeActivity extends Activity {
                     out.add(e);
                 }
                 Collections.sort(out, (a, b) -> a.label.compareToIgnoreCase(b.label));
+                cachedApps = new ArrayList<>(out);
                 main.post(() -> {
                     all.clear();
                     all.addAll(out);
@@ -877,9 +888,15 @@ public class HomeActivity extends Activity {
         styleDrawerTabs();
         applyFilter();
         if (listView != null) {
-            listView.animate().cancel();
-            listView.setAlpha(0f);
-            listView.animate().alpha(1f).setDuration(180L).start();
+            listView.post(() -> {
+                for (int i = 0; i < listView.getChildCount(); i++) {
+                    View child = listView.getChildAt(i);
+                    child.animate().cancel();
+                    child.setAlpha(0f);
+                    child.animate().alpha(1f).setStartDelay(i * 35L)
+                            .setDuration(180L).start();
+                }
+            });
         }
     }
 
@@ -2657,6 +2674,15 @@ public class HomeActivity extends Activity {
     /** Swipe down on the header/search area, or on the list when it is already at the top, opens the panel. */
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (quickControls != null && quickControls.onDispatchTouch(ev)) {
+            if (ev.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                MotionEvent cancel = MotionEvent.obtain(ev);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+            }
+            return true;
+        }
         if (quickControls == null || !quickControls.isOpen()) {
             switch (ev.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN: {
@@ -2761,6 +2787,12 @@ public class HomeActivity extends Activity {
                 lp.topMargin = dp(4);
                 row.addView(h.label, lp);
                 Motion.applyPress(row);
+                int cols = parent instanceof GridView && ((GridView) parent).getNumColumns() > 0
+                        ? ((GridView) parent).getNumColumns() : 4;
+                row.setAlpha(0f);
+                row.animate().alpha(1f)
+                        .setStartDelay(Math.min(300L, (position / Math.max(1, cols)) * 45L))
+                        .setDuration(200L).start();
                 row.setTag(h);
                 v = row;
             } else {

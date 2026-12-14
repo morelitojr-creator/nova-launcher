@@ -828,13 +828,35 @@ public class NavService extends AccessibilityService {
         overlay.setBackgroundResource(R.drawable.nova_wallpaper);
         View scrim = new View(this);
         scrim.setBackgroundColor(0x33000000);
-        scrim.setOnClickListener(v -> removeRecents());
+        final float[] scrimDownY = {0f};
+        scrim.setOnTouchListener((v, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                scrimDownY[0] = event.getRawY();
+                return true;
+            }
+            if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                float dy = event.getRawY() - scrimDownY[0];
+                if (dy > dp(56) || Math.abs(dy) < dp(10)) removeRecents();
+                return true;
+            }
+            return event.getActionMasked() == MotionEvent.ACTION_MOVE;
+        });
         overlay.addView(scrim, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         HorizontalScrollView scroll = new HorizontalScrollView(this);
         scroll.setHorizontalScrollBarEnabled(false);
         scroll.setFillViewport(true);
+        final float[] scrollDownY = {0f};
+        scroll.setOnTouchListener((v, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                scrollDownY[0] = event.getRawY();
+            } else if (event.getActionMasked() == MotionEvent.ACTION_UP
+                    && event.getRawY() - scrollDownY[0] > dp(56)) {
+                removeRecents();
+            }
+            return false;
+        });
         recentList = new LinearLayout(this);
         recentList.setOrientation(LinearLayout.HORIZONTAL);
         recentList.setGravity(Gravity.CENTER_VERTICAL);
@@ -865,21 +887,27 @@ public class NavService extends AccessibilityService {
         panelNav.setPadding(dp(6), dp(4), dp(6), dp(4));
         panelNav.setBackground(glassBackground());
         panelNav.setElevation(dp(14));
-        add(panelNav, R.drawable.ic_nav_back, "Close Recents (hold to lock)", this::removeRecents, this::lockScreen);
-        add(panelNav, R.drawable.ic_nav_home, "Home (hold for screenshot)", () -> {
-            removeRecentsNow();
-            performGlobalAction(GLOBAL_ACTION_HOME);
-        }, this::takeScreenshot);
-        add(panelNav, R.drawable.ic_nav_recents, "Close Recents (hold to clear)", this::removeRecents, this::clearRecentsHistory);
-        add(panelNav, R.drawable.ic_nav_controls, "Notifications and quick settings", () -> {
-            removeRecentsNow();
-            performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
-        });
-        FrameLayout.LayoutParams panelNavParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        panelNavParams.bottomMargin = dp(14);
-        overlay.addView(panelNav, panelNavParams);
+        // The Recents nav pill mirrors the navigation style in use: three or
+        // four buttons, and none at all in gesture mode (swipe down/cards).
+        if (!isGestureNavigation()) {
+            add(panelNav, R.drawable.ic_nav_back, "Close Recents (hold to lock)", this::removeRecents, this::lockScreen);
+            add(panelNav, R.drawable.ic_nav_home, "Home (hold for screenshot)", () -> {
+                removeRecentsNow();
+                performGlobalAction(GLOBAL_ACTION_HOME);
+            }, this::takeScreenshot);
+            add(panelNav, R.drawable.ic_nav_recents, "Close Recents (hold to clear)", this::removeRecents, this::clearRecentsHistory);
+            if (!isThreeButtonNavigation()) {
+                add(panelNav, R.drawable.ic_nav_controls, "Notifications and quick settings", () -> {
+                    removeRecentsNow();
+                    performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
+                });
+            }
+            FrameLayout.LayoutParams panelNavParams = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            panelNavParams.bottomMargin = dp(14);
+            overlay.addView(panelNav, panelNavParams);
+        }
 
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
@@ -1024,7 +1052,9 @@ public class NavService extends AccessibilityService {
                 }
                 case MotionEvent.ACTION_UP: {
                     float drag = event.getRawY() - startY[0];
-                    if (swiping[0] && drag < -dp(70)) {
+                    if (drag > dp(70)) {
+                        removeRecents();
+                    } else if (swiping[0] && drag < -dp(70)) {
                         dismissRecentCard(view, packageName);
                     } else {
                         view.animate().translationY(0f).alpha(1f)
