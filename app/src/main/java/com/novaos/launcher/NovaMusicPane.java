@@ -155,6 +155,9 @@ final class NovaMusicPane extends NovaToolPane {
             return false;
         });
 
+        status = text("YouTube Music search. Tap a song to play it here.", 11f, NovaTheme.DIM);
+        status.setPadding(dp(4), dp(8), dp(4), dp(4));
+
         LinearLayout tabs = row();
         LinearLayout.LayoutParams tabsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(34));
@@ -197,8 +200,6 @@ final class NovaMusicPane extends NovaToolPane {
             }
         });
 
-        status = text("YouTube Music search. Tap a song to play it here.", 11f, NovaTheme.DIM);
-        status.setPadding(dp(4), dp(8), dp(4), dp(4));
         page.addView(status);
 
         ScrollView scroll = new ScrollView(context);
