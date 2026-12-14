@@ -1222,9 +1222,14 @@ final class NovaMusicPane extends NovaToolPane {
     private String resolveViaNewPipe(String videoId) {
         if (!ensureNpInit()) return null;
         try {
+            // Direct construction skips link-handler URL parsing entirely.
             org.schabi.newpipe.extractor.stream.StreamExtractor extractor =
-                    org.schabi.newpipe.extractor.ServiceList.YouTube.getStreamExtractor(
-                            "https://www.youtube.com/watch?v=" + videoId);
+                    new org.schabi.newpipe.extractor.services.youtube.extractors
+                            .YoutubeStreamExtractor(
+                            org.schabi.newpipe.extractor.ServiceList.YouTube,
+                            new org.schabi.newpipe.extractor.linkhandler.LinkHandler(
+                                    "https://www.youtube.com/watch?v=" + videoId,
+                                    videoId, videoId));
             extractor.fetchPage();
             java.util.List<org.schabi.newpipe.extractor.stream.AudioStream> audios =
                     extractor.getAudioStreams();
