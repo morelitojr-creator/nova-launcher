@@ -1,7 +1,6 @@
 package com.novaos.launcher;
 
 import android.content.Context;
-import android.graphics.Color;
 import android.text.SpannableStringBuilder;
 import android.text.Spannable;
 import android.text.style.BackgroundColorSpan;

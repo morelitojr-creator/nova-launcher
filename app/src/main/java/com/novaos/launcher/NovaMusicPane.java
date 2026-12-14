@@ -64,6 +64,8 @@ final class NovaMusicPane extends NovaToolPane {
     private boolean localMode;
 
     private MediaPlayer player;
+    private android.media.session.MediaSession mediaSession;
+    private final java.util.Map<String, String> streamCache = new java.util.HashMap<>();
     private String currentTitle = "";
     private final List<Track> queue = new ArrayList<>();
     private int queueIndex = -1;
@@ -169,6 +171,80 @@ final class NovaMusicPane extends NovaToolPane {
         playerBar.addView(playPause, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
         page.addView(playerBar);
+
+        mediaSession = new android.media.session.MediaSession(context, "NovaMusic");
+        mediaSession.setCallback(new android.media.session.MediaSession.Callback() {
+            @Override public void onPlay() {
+                if (player != null && !player.isPlaying()) {
+                    try { player.start(); } catch (RuntimeException ignored) { }
+                    playPause.setText("Pause");
+                    publishSession(true);
+                } else if (player == null && queueIndex >= 0) {
+                    playAt(queueIndex);
+                }
+            }
+            @Override public void onPause() {
+                if (player != null && player.isPlaying()) {
+                    try { player.pause(); } catch (RuntimeException ignored) { }
+                    playPause.setText("Play");
+                    publishSession(false);
+                }
+            }
+            @Override public void onSkipToNext() {
+                if (queueIndex + 1 < queue.size()) playAt(queueIndex + 1);
+            }
+            @Override public void onSkipToPrevious() {
+                if (queueIndex > 0) playAt(queueIndex - 1);
+            }
+            @Override public void onStop() {
+                stopPlayer();
+                playPause.setText("Play");
+                publishSession(false);
+            }
+        });
+        mediaSession.setFlags(android.media.session.MediaSession.FLAG_HANDLES_MEDIA_BUTTONS
+                | android.media.session.MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+    }
+
+    private void publishSession(boolean playing) {
+        if (mediaSession == null) return;
+        try {
+            String artist = "";
+            if (queueIndex >= 0 && queueIndex < queue.size()) {
+                String sub = queue.get(queueIndex).subtitle;
+                if (sub != null) {
+                    int cut = sub.indexOf(" \u00b7 ");
+                    artist = cut > 0 ? sub.substring(0, cut) : sub;
+                }
+            }
+            long duration = 0;
+            long position = 0;
+            try {
+                if (player != null) {
+                    duration = Math.max(0, player.getDuration());
+                    position = Math.max(0, player.getCurrentPosition());
+                }
+            } catch (RuntimeException ignored) { }
+            android.media.MediaMetadata.Builder meta = new android.media.MediaMetadata.Builder()
+                    .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, currentTitle)
+                    .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, artist);
+            if (duration > 0) {
+                meta.putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, duration);
+            }
+            mediaSession.setMetadata(meta.build());
+            mediaSession.setPlaybackState(new android.media.session.PlaybackState.Builder()
+                    .setActions(android.media.session.PlaybackState.ACTION_PLAY
+                            | android.media.session.PlaybackState.ACTION_PAUSE
+                            | android.media.session.PlaybackState.ACTION_SKIP_TO_NEXT
+                            | android.media.session.PlaybackState.ACTION_SKIP_TO_PREVIOUS
+                            | android.media.session.PlaybackState.ACTION_STOP)
+                    .setState(playing ? android.media.session.PlaybackState.STATE_PLAYING
+                                    : android.media.session.PlaybackState.STATE_PAUSED,
+                            position, playing ? 1f : 0f,
+                            android.os.SystemClock.uptimeMillis())
+                    .build());
+            mediaSession.setActive(true);
+        } catch (RuntimeException ignored) { }
     }
 
     private void restyleTabs(TextView active, TextView inactive) {
@@ -336,7 +412,7 @@ final class NovaMusicPane extends NovaToolPane {
             return;
         }
         IO.execute(() -> {
-            String url = streamUrl(track.videoId);
+            String url = resolveStream(track.videoId);
             main.post(() -> {
                 if (url == null) {
                     onPlayError("Stream unavailable");
@@ -361,6 +437,7 @@ final class NovaMusicPane extends NovaToolPane {
         player.setOnPreparedListener(mp -> {
             mp.start();
             playPause.setText("Pause");
+            publishSession(true);
         });
         player.setOnErrorListener((mp, what, extra) -> {
             onPlayError("Playback failed");
@@ -390,9 +467,11 @@ final class NovaMusicPane extends NovaToolPane {
             if (player.isPlaying()) {
                 player.pause();
                 playPause.setText("Play");
+                publishSession(false);
             } else {
                 player.start();
                 playPause.setText("Pause");
+                publishSession(true);
             }
         } catch (RuntimeException ignored) { }
     }
@@ -495,56 +574,97 @@ final class NovaMusicPane extends NovaToolPane {
         return text.isEmpty() ? null : text;
     }
 
-    private String streamUrl(String videoId) {
-        try {
-            String body = "{\"context\":{\"client\":{\"clientName\":\"ANDROID\","
-                    + "\"clientVersion\":\"19.09.37\",\"deviceMake\":\"Google\","
-                    + "\"deviceModel\":\"Pixel 7\",\"osName\":\"Android\",\"osVersion\":\"13\","
-                    + "\"androidSdkVersion\":33,\"hl\":\"en\",\"gl\":\"US\"}},"
+    /**
+     * Optimized stream resolve (Meld-style strategy, leaner stack): try
+     * innerTube clients that return direct audio URLs, prefer itag 140
+     * (AAC, hardware-decoded on this class of phone), fall back to the
+     * HLS manifest, cache results per video. No SABR/PO-token machinery.
+     */
+    private String resolveStream(String videoId) {
+        synchronized (streamCache) {
+            String cached = streamCache.get(videoId);
+            if (cached != null) return cached;
+        }
+        String hls = null;
+        String[][] clients = {
+                {"ANDROID_VR", "1.65.10",
+                        "\"deviceMake\":\"Oculus\",\"deviceModel\":\"Quest 3\","
+                                + "\"osName\":\"Android\",\"osVersion\":\"12L\","
+                                + "\"androidSdkVersion\":32"},
+                {"ANDROID", "19.09.37",
+                        "\"deviceMake\":\"Google\",\"deviceModel\":\"Pixel 7\","
+                                + "\"osName\":\"Android\",\"osVersion\":\"13\","
+                                + "\"androidSdkVersion\":33"},
+        };
+        for (String[] client : clients) {
+            String body = "{\"context\":{\"client\":{\"clientName\":\"" + client[0]
+                    + "\",\"clientVersion\":\"" + client[1] + "\","
+                    + client[2] + ",\"hl\":\"en\",\"gl\":\"US\"}},"
                     + "\"videoId\":" + JSONObject.quote(videoId) + ","
                     + "\"playbackContext\":{\"contentPlaybackContext\":{"
                     + "\"vis\":\"0\",\"referer\":\"https://music.youtube.com/\"}}}";
-            String json = post("https://www.youtube.com/youtubei/v1/player?key=" + ANDROID_KEY, body);
-            if (json == null) return null;
-            JSONObject root = new JSONObject(json);
-            JSONObject streaming = root.optJSONObject("streamingData");
-            if (streaming == null) return null;
-            JSONArray formats = streaming.optJSONArray("adaptiveFormats");
-            if (formats == null) formats = streaming.optJSONArray("formats");
-            if (formats == null) return null;
-            String best = null;
-            long bestBitrate = -1;
-            String bestAudioOnly = null;
-            long bestAudioBitrate = -1;
-            for (int i = 0; i < formats.length(); i++) {
-                JSONObject f = formats.optJSONObject(i);
-                if (f == null) continue;
-                String mime = f.optString("mimeType", "");
-                String url = f.optString("url", "");
-                if (url.isEmpty()) continue;
-                long bitrate = f.optLong("bitrate", 0);
-                if (mime.startsWith("audio")) {
-                    if (bitrate > bestAudioBitrate) {
-                        bestAudioBitrate = bitrate;
-                        bestAudioOnly = url;
-                    }
-                } else if (bitrate > bestBitrate) {
-                    bestBitrate = bitrate;
-                    best = url;
+            String json = post("https://www.youtube.com/youtubei/v1/player?key="
+                    + ANDROID_KEY, body, 8000);
+            if (json == null) continue;
+            try {
+                JSONObject root = new JSONObject(json);
+                JSONObject streaming = root.optJSONObject("streamingData");
+                if (streaming == null) continue;
+                if (hls == null) {
+                    String manifest = streaming.optString("hlsManifestUrl", "");
+                    if (!manifest.isEmpty()) hls = manifest;
                 }
-            }
-            return bestAudioOnly != null ? bestAudioOnly : best;
-        } catch (Exception e) {
-            return null;
+                String direct = pickDirectAudio(streaming);
+                if (direct != null) {
+                    synchronized (streamCache) {
+                        if (streamCache.size() > 32) streamCache.clear();
+                        streamCache.put(videoId, direct);
+                    }
+                    return direct;
+                }
+            } catch (Exception ignored) { }
         }
+        return hls;
+    }
+
+    private String pickDirectAudio(JSONObject streaming) {
+        JSONArray formats = streaming.optJSONArray("adaptiveFormats");
+        if (formats == null) formats = streaming.optJSONArray("formats");
+        if (formats == null) return null;
+        String bestMp4 = null;
+        long bestMp4Bitrate = -1;
+        String bestAudio = null;
+        long bestAudioBitrate = -1;
+        for (int i = 0; i < formats.length(); i++) {
+            JSONObject f = formats.optJSONObject(i);
+            if (f == null) continue;
+            String mime = f.optString("mimeType", "");
+            String url = f.optString("url", "");
+            if (url.isEmpty() || !mime.startsWith("audio")) continue;
+            if (f.optInt("itag", -1) == 140) return url;
+            long bitrate = f.optLong("bitrate", 0);
+            if (mime.startsWith("audio/mp4") && bitrate > bestMp4Bitrate) {
+                bestMp4Bitrate = bitrate;
+                bestMp4 = url;
+            }
+            if (bitrate > bestAudioBitrate) {
+                bestAudioBitrate = bitrate;
+                bestAudio = url;
+            }
+        }
+        return bestMp4 != null ? bestMp4 : bestAudio;
     }
 
     private String post(String url, String body) {
+        return post(url, body, 15000);
+    }
+
+    private String post(String url, String body, int timeoutMs) {
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(url).openConnection();
-            conn.setConnectTimeout(10000);
-            conn.setReadTimeout(15000);
+            conn.setConnectTimeout(timeoutMs);
+            conn.setReadTimeout(timeoutMs);
             conn.setRequestMethod("POST");
             conn.setDoOutput(true);
             conn.setRequestProperty("Content-Type", "application/json");
@@ -572,6 +692,13 @@ final class NovaMusicPane extends NovaToolPane {
     @Override
     protected void onDetachedFromWindow() {
         searchGen++;
+        if (mediaSession != null) {
+            try {
+                mediaSession.setActive(false);
+                mediaSession.release();
+            } catch (RuntimeException ignored) { }
+            mediaSession = null;
+        }
         stopPlayer();
         super.onDetachedFromWindow();
     }
