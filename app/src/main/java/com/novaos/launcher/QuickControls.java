@@ -313,7 +313,7 @@ final class QuickControls {
         handle.setTextColor(NovaTheme.DIM);
         handle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         handle.setGravity(Gravity.CENTER);
-        handle.setPadding(0, dp(isLandscape() ? 6 : 10), 0, dp(isLandscape() ? 6 : 10));
+        handle.setPadding(0, dp(isLandscape() ? 4 : 10), 0, dp(isLandscape() ? 4 : 10));
         final float[] startY = new float[1];
         handle.setOnTouchListener((v, ev) -> {
             if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
@@ -396,10 +396,10 @@ final class QuickControls {
     private TextView makeTile(final String id) {
         TextView t = new TextView(activity);
         t.setTag(iconOf(id));
-        t.setCompoundDrawablePadding(dp(isLandscape() ? 6 : 8));
+        t.setCompoundDrawablePadding(dp(isLandscape() ? 4 : 8));
         t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(4), dp(isLandscape() ? 5 : 8), dp(4), dp(isLandscape() ? 5 : 8));
-        t.setMinHeight(dp(isLandscape() ? 42 : 62));
+        t.setPadding(dp(4), dp(isLandscape() ? 3 : 8), dp(4), dp(isLandscape() ? 3 : 8));
+        t.setMinHeight(dp(isLandscape() ? 44 : 62));
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         Motion.applyPress(t);
@@ -672,16 +672,17 @@ final class QuickControls {
         String sub = tileSub(id);
         boolean active = tileActive(id);
         boolean unavailable = tileUnavailable(id);
+        boolean landscape = isLandscape();
         String text = title + "\n" + sub;
         SpannableString span = new SpannableString(text);
         int split = title.length();
-        span.setSpan(new AbsoluteSizeSpan(Math.round(12f
+        span.setSpan(new AbsoluteSizeSpan(Math.round((landscape ? 10f : 12f)
                         * activity.getResources().getDisplayMetrics().scaledDensity)),
                 0, split, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         span.setSpan(new StyleSpan(Typeface.BOLD), 0, split, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         span.setSpan(new ForegroundColorSpan(active ? NovaTheme.BG : NovaTheme.TEXT),
                 0, split, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-        span.setSpan(new AbsoluteSizeSpan(Math.round(9.5f
+        span.setSpan(new AbsoluteSizeSpan(Math.round((landscape ? 8f : 9.5f)
                         * activity.getResources().getDisplayMetrics().scaledDensity)),
                 split + 1, text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         span.setSpan(new ForegroundColorSpan(active ? 0xC0000812 : 0xFF9BA7BE),
@@ -692,7 +693,7 @@ final class QuickControls {
         Drawable icon = activity.getResources().getDrawable(iconOf(id),
                 activity.getTheme()).mutate();
         icon.setTint(active ? NovaTheme.BG : NovaTheme.TEXT);
-        icon.setBounds(0, 0, dp(21), dp(21));
+        icon.setBounds(0, 0, dp(landscape ? 16 : 21), dp(landscape ? 16 : 21));
         t.setCompoundDrawables(null, icon, null, null);
         StateListDrawable background = new StateListDrawable();
         background.addState(new int[]{android.R.attr.state_focused},
@@ -1203,7 +1204,7 @@ final class QuickControls {
     private int landscapeCardHeight() {
         android.util.DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
         int available = metrics.heightPixels - topInset() - dp(10);
-        return Math.max(dp(220), Math.min(dp(286), available));
+        return Math.max(dp(220), Math.min(dp(300), available));
     }
 
     private int cutoutTop() {
