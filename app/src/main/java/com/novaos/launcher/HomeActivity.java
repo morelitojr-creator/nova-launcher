@@ -1922,21 +1922,29 @@ public class HomeActivity extends Activity {
         int mergedHeight = dp(44);
         int mergedTop = Math.max(0, (cutoutTop() - mergedHeight) / 2);
         int normalTop = cutoutTop() + dp(6);
+        dynamicIslandLabels.animate().cancel();
         if (!merged) {
-            reveal(dynamicIslandLabels);
+            dynamicIslandLabels.setVisibility(View.VISIBLE);
             dynamicIslandLabels.setAlpha(0f);
-            dynamicIslandLabels.animate().alpha(1f).setDuration(220L).start();
-        } else {
-            dynamicIslandLabels.animate().alpha(0f).setDuration(180L).start();
         }
+        int startWidth = dynamicIsland.getWidth();
         int startHeight = dynamicIsland.getHeight();
         int startTop = lp.topMargin;
+        // Measure the destination with the labels in their end state so the pill
+        // morphs its width as well as its height instead of snapping.
+        int endWidth;
         int endHeight;
         if (merged) {
+            dynamicIslandLabels.setVisibility(View.GONE);
+            dynamicIsland.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            endWidth = dynamicIsland.getMeasuredWidth();
             endHeight = mergedHeight;
+            dynamicIslandLabels.setVisibility(View.VISIBLE);
         } else {
             dynamicIsland.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            endWidth = dynamicIsland.getMeasuredWidth();
             endHeight = Math.max(startHeight, dynamicIsland.getMeasuredHeight());
         }
         int endTop = merged ? mergedTop : normalTop;
@@ -1947,17 +1955,21 @@ public class HomeActivity extends Activity {
         islandMergeAnimator.setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f));
         islandMergeAnimator.addUpdateListener(a -> {
             float f = (Integer) a.getAnimatedValue() / 1000f;
+            lp.width = startWidth + Math.round((endWidth - startWidth) * f);
             lp.height = startHeight + Math.round((endHeight - startHeight) * f);
             lp.topMargin = startTop + Math.round((endTop - startTop) * f);
             dynamicIsland.setLayoutParams(lp);
+            dynamicIslandLabels.setAlpha(merged ? 1f - f : f);
         });
         islandMergeAnimator.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
                 if (generation != islandMergeGeneration) return;
+                lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
                 if (merged) {
                     dynamicIslandLabels.setVisibility(View.GONE);
                     lp.height = mergedHeight;
                 } else {
+                    dynamicIslandLabels.setAlpha(1f);
                     lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
                 }
                 lp.topMargin = endTop;

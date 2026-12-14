@@ -1097,21 +1097,29 @@ public final class IslandOverlayService extends Service {
         int mergedHeight = dp(44);
         int mergedY = Math.max(0, (cutoutTop() - mergedHeight) / 2);
         int normalY = cutoutTop() + dp(6);
+        islandLabels.animate().cancel();
         if (!merged) {
             islandLabels.setVisibility(View.VISIBLE);
             islandLabels.setAlpha(0f);
-            islandLabels.animate().alpha(1f).setDuration(220L).start();
-        } else {
-            islandLabels.animate().alpha(0f).setDuration(180L).start();
         }
+        int startWidth = island.getWidth();
         int startHeight = island.getHeight();
         int startY = islandLp.y;
+        // Measure the destination with the labels in their end state so the pill
+        // morphs its width as well as its height instead of snapping.
+        int endWidth;
         int endHeight;
         if (merged) {
+            islandLabels.setVisibility(View.GONE);
+            island.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            endWidth = island.getMeasuredWidth();
             endHeight = mergedHeight;
+            islandLabels.setVisibility(View.VISIBLE);
         } else {
             island.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            endWidth = island.getMeasuredWidth();
             endHeight = Math.max(startHeight, island.getMeasuredHeight());
         }
         int endY = merged ? mergedY : normalY;
@@ -1122,17 +1130,23 @@ public final class IslandOverlayService extends Service {
         islandMergeAnimator.setInterpolator(new DecelerateInterpolator(1.4f));
         islandMergeAnimator.addUpdateListener(a -> {
             float f = (Integer) a.getAnimatedValue() / 1000f;
+            islandChildLp.width = startWidth + Math.round((endWidth - startWidth) * f);
+            island.setLayoutParams(islandChildLp);
             islandLp.height = startHeight + Math.round((endHeight - startHeight) * f);
             islandLp.y = startY + Math.round((endY - startY) * f);
+            islandLabels.setAlpha(merged ? 1f - f : f);
             try { wm.updateViewLayout(islandHost, islandLp); } catch (RuntimeException ignored) { }
         });
         islandMergeAnimator.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
                 if (generation != islandMergeGeneration) return;
+                islandChildLp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+                island.setLayoutParams(islandChildLp);
                 if (merged) {
                     islandLabels.setVisibility(View.GONE);
                     islandLp.height = mergedHeight;
                 } else {
+                    islandLabels.setAlpha(1f);
                     islandLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
                 }
                 islandLp.y = endY;

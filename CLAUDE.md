@@ -306,7 +306,7 @@ until one of those calls runs.
 | Dialogs | `showAnimatedDialog()` | `Motion.pop(content, 0.88, 280ms)` |
 | Boot splash | `showBootAnimation()` | logo pop 520ms, wordmark/sub enters, progress scaleX 950ms delay 300, exit at 1550ms (tap skips) |
 | Home island height (expand/collapse) | `animateIslandHeight()` in **both** `HomeActivity` and `IslandOverlayService` | pin window/child to max(start,end) once, then animate child height only. Expand 280ms `PathInterpolator(0.2,0,0,1)`, collapse 220ms Decelerate 1.6. New rows `fadeInRow` 240ms. Guarded by `islandAnimGeneration`. **Keep home + overlay copies in sync.** |
-| Island bezel merge | `setIslandMerged()` (both classes) | 320ms Decelerate 1.4, interpolates height + Y/topMargin; labels alpha 180/220ms; `islandMergeGeneration` guard; auto after ~4.5–5s idle |
+| Island bezel merge | `setIslandMerged()` (both classes) | 320ms Decelerate 1.4, interpolates **width + height + Y/topMargin** in one animator (destination size measured with labels in their end state); labels alpha follows the same progress (no separate fade); `islandMergeGeneration` guard; auto after ~4.5–5s idle |
 | Island EQ bars | `syncEqualizer()` (both) | infinite reverse 440ms ValueAnimator, sine waves per bar; stopped when paused or battery-saver |
 | Island control pops | `setIslandExpanded(true)` | `Motion.pop` each visible control 0.55 scale, 45ms stagger |
 | Nav bar auto-hide | `NavService.hideBar` / `resetAutoHideTimer()` | exit 0.98 scale 240ms → INVISIBLE, reveal strip installed at +260ms; show = `Motion.enter` 180ms. Delay from `autohide_ms` pref clamped 5–10s (0 = off) |
