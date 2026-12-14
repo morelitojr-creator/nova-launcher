@@ -1571,6 +1571,7 @@ public class HomeActivity extends Activity {
         final java.util.List<android.content.pm.ShortcutInfo> shortcuts =
                 loadAppShortcuts(launcherApps, e.pkg);
         java.util.List<CharSequence> items = new java.util.ArrayList<>();
+        items.add("Open floating");
         items.add("App info");
         items.add("Uninstall");
         final int shortcutHeader = shortcuts.isEmpty() ? -1 : items.size();
@@ -1586,8 +1587,9 @@ public class HomeActivity extends Activity {
         AlertDialog actionDialog = new AlertDialog.Builder(this)
                 .setTitle(e.label)
                 .setItems(items.toArray(new CharSequence[0]), (dialog, which) -> {
-                    if (which == 0) openAppInfo(e);
-                    else if (which == 1) {
+                    if (which == 0) floatApp(e);
+                    else if (which == 1) openAppInfo(e);
+                    else if (which == 2) {
                         try {
                             startActivity(new Intent(Intent.ACTION_DELETE,
                                     Uri.parse("package:" + e.pkg)));
@@ -1636,6 +1638,45 @@ public class HomeActivity extends Activity {
             }
         } catch (RuntimeException ignored) { }
         return result;
+    }
+
+    /** Launches the app in a floating window (system freeform; NavService retries
+     *  in split-screen when Vivo ignores freeform and opens it fullscreen). */
+    private void floatApp(AppEntry e) {
+        if (e == null || e.cls == null) {
+            Toast.makeText(this, "Can't float " + (e == null ? "that app" : e.label),
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        getSharedPreferences("nova_launcher", MODE_PRIVATE).edit()
+                .putString("float_target_pkg", e.pkg)
+                .putString("float_target_cls", e.cls)
+                .putLong("float_target_time", System.currentTimeMillis())
+                .apply();
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        int w = Math.max(dp(280), Math.min(dp(360), m.widthPixels - dp(28)));
+        int h = Math.max(dp(240), Math.min(dp(480), m.heightPixels - dp(150)));
+        int left = Math.max(dp(14), (m.widthPixels - w) / 2);
+        int top = Math.max(dp(40), m.heightPixels - h - dp(96));
+        Intent intent = new Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .setClassName(e.pkg, e.cls)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        ActivityOptions options = ActivityOptions.makeBasic();
+        options.setLaunchBounds(new android.graphics.Rect(left, top, left + w, top + h));
+        try {
+            options.getClass().getMethod("setLaunchWindowingMode", int.class).invoke(options, 1);
+        } catch (Exception ignored) { }
+        android.os.Bundle bundle = options.toBundle();
+        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.R) {
+            bundle.putInt("android.activity.windowingMode", 1);
+        }
+        try {
+            startActivity(intent, bundle);
+        } catch (RuntimeException ex) {
+            Toast.makeText(this, "Can't float " + e.label, Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void openAppInfo(AppEntry e) {
