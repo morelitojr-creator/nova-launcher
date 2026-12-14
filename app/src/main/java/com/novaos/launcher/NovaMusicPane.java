@@ -748,6 +748,7 @@ final class NovaMusicPane extends NovaToolPane {
         }
         poStarted = true;
         IO.execute(() -> {
+          try {
             String html = get("https://www.youtube.com/", PO_UA);
             String ytcfg = null;
             String program = null;
@@ -755,10 +756,10 @@ final class NovaMusicPane extends NovaToolPane {
             String interpreterUrl = null;
             if (html != null) {
                 java.util.regex.Matcher mc = Pattern.compile(
-                        "ytcfg\\.set\\((\\{.+?}})\\);", Pattern.DOTALL).matcher(html);
+                        "ytcfg\\.set\\((\\{.+?\\})\\);", Pattern.DOTALL).matcher(html);
                 if (mc.find()) ytcfg = mc.group(1);
                 java.util.regex.Matcher ma = Pattern.compile(
-                        "window\\.ytAtN\\(\\s*(\\{[\\s\\S]*?})\\s*\\)").matcher(html);
+                        "window\\.ytAtN\\(\\s*(\\{[\\s\\S]*?\\})\\s*\\)").matcher(html);
                 if (ma.find()) {
                     try {
                         JSONObject loose = new JSONObject(looseToStrict(ma.group(1)));
@@ -815,6 +816,10 @@ final class NovaMusicPane extends NovaToolPane {
                     });
                 });
             });
+          } catch (Exception e) {
+            android.util.Log.d("NovaMusic", "po bootstrap failed: " + e);
+            main.post(() -> failPoSession("bootstrap"));
+          }
         });
     }
 
