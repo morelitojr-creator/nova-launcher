@@ -100,6 +100,7 @@ public final class FloatToolsService extends Service {
         try {
             wm.removeView(ws);
         } catch (RuntimeException ignored) { }
+        ws.restoreHomeBackground();
         if (homeParent != null && ws.getParent() == null) {
             homeParent.addView(ws, homeLp);
         }
@@ -114,6 +115,7 @@ public final class FloatToolsService extends Service {
             try {
                 wm.removeView(ws);
             } catch (RuntimeException ignored) { }
+            ws.restoreHomeBackground();
             if (homeParent != null && ws.getParent() == null) {
                 homeParent.addView(ws, homeLp);
             }

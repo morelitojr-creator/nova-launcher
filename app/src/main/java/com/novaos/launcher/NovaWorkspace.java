@@ -59,8 +59,13 @@ final class NovaWorkspace extends FrameLayout {
 
     void setOnHiddenListener(Runnable listener) { this.onHiddenListener = listener; }
 
-    /** Show as the floating overlay surface (no island morph). */
+    private Drawable homeBackground;
+
+    /** Show as the floating overlay surface (no island morph). The surface
+     *  goes transparent so the app underneath shows around the windows. */
     void showInOverlay() {
+        if (homeBackground == null) homeBackground = getBackground();
+        setBackgroundColor(0x00000000);
         hiding = false;
         animate().cancel();
         setAlpha(1f);
@@ -72,6 +77,10 @@ final class NovaWorkspace extends FrameLayout {
     }
 
     void launchTool(String id) { openTool(id); }
+
+    void restoreHomeBackground() {
+        if (homeBackground != null) setBackground(homeBackground);
+    }
 
     interface Dp { int px(int value); }
 
