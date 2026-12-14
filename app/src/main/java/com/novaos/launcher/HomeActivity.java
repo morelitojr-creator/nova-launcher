@@ -1946,6 +1946,8 @@ public class HomeActivity extends Activity {
         }
         final int endTop = merged ? Math.max(0, (cutoutTop() - dp(44)) / 2) : cutoutTop() + dp(6);
         final float endAlpha = merged ? 0f : 1f;
+        android.util.Log.d("NovaIslandMorph", "start merged=" + merged + " expanded=" + expanded
+                + " from=" + startWidth + "x" + startHeight + " to=" + endWidth + "x" + endHeight);
 
         if (!expanded) {
             // Keep the old rows on screen while the island shrinks; hide at the end.
@@ -1973,6 +1975,8 @@ public class HomeActivity extends Activity {
             lp.height = startHeight + Math.round((endHeight - startHeight) * f);
             lp.topMargin = startTop + Math.round((endTop - startTop) * f);
             dynamicIsland.setLayoutParams(lp);
+            android.util.Log.d("NovaIslandMorph", "f=" + f + " lp=" + lp.width + "x" + lp.height
+                    + " actual=" + dynamicIsland.getWidth() + "x" + dynamicIsland.getHeight());
             dynamicIslandLabels.setAlpha(startAlpha + (endAlpha - startAlpha) * f);
             // Rows share the same progress as the size, so content can never
             // appear before the pill has widened to make room for it.
@@ -1997,6 +2001,8 @@ public class HomeActivity extends Activity {
     /** Lands the island on wrap-content at its destination state. */
     private void finishIslandLayout(boolean merged, boolean expanded, int endTop, float endAlpha) {
         if (dynamicIsland == null) return;
+        android.util.Log.d("NovaIslandMorph", "finish merged=" + merged + " expanded=" + expanded
+                + " actual=" + dynamicIsland.getWidth() + "x" + dynamicIsland.getHeight());
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) dynamicIsland.getLayoutParams();
         if (lp == null) return;
         // Hide/restore the rows and labels *before* the final layout pass: applying
