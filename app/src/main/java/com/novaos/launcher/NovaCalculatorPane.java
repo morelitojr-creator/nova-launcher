@@ -24,12 +24,19 @@ final class NovaCalculatorPane extends NovaToolPane {
         addView(page, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
+        LinearLayout displayCard = card(14);
+        displayCard.setPadding(dp(12), dp(8), dp(12), dp(8));
+        LinearLayout.LayoutParams displayCardLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        displayCardLp.bottomMargin = dp(8);
+        page.addView(displayCard, displayCardLp);
+
         history = text("", 11.5f, NovaTheme.DIM);
         history.setGravity(Gravity.END);
         history.setSingleLine(true);
         history.setEllipsize(android.text.TextUtils.TruncateAt.START);
         history.setMinHeight(dp(18));
-        page.addView(history, new LinearLayout.LayoutParams(
+        displayCard.addView(history, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         display = text("0", 34f, NovaTheme.TEXT);
@@ -42,8 +49,8 @@ final class NovaCalculatorPane extends NovaToolPane {
             display.setAutoSizeTextTypeUniformWithConfiguration(
                     17, 34, 1, TypedValue.COMPLEX_UNIT_SP);
         }
-        page.addView(display, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(64)));
+        displayCard.addView(display, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
 
         String[][] rows = {
                 {"C", "±", "%", "÷"},
@@ -71,13 +78,15 @@ final class NovaCalculatorPane extends NovaToolPane {
     private TextView key(String label) {
         boolean operator = "÷×−+=".contains(label);
         boolean clear = "C".equals(label);
-        TextView view = text(label, operator || clear ? 22f : 20f,
-                operator ? NovaTheme.ACCENT : clear ? 0xFFFFA8B3 : NovaTheme.TEXT);
+        boolean equals = "=".equals(label);
+        TextView view = text(label, operator || clear ? 21f : 19f,
+                equals ? NovaTheme.BG : operator ? NovaTheme.ACCENT
+                        : clear ? 0xFFFFA8B3 : NovaTheme.TEXT);
         view.setTypeface(NovaType.strong());
         view.setGravity(Gravity.CENTER);
         view.setMinHeight(dp(44));
-        view.setBackground(operator ? accentWash(16) : clear ? NovaTheme.pill(
-                context, 16, 0x22FF8F9E, 0) : cell(16));
+        view.setBackground(equals ? accent(10) : operator ? accentWash(10)
+                : clear ? NovaTheme.pill(context, 10, 0x22FF8F9E, 0) : cell(10));
         Motion.applyPressSoft(view);
         return view;
     }

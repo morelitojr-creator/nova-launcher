@@ -190,16 +190,16 @@ final class NovaOptimizerPane extends NovaToolPane {
         addView(scroll, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
-        LinearLayout hero = card(20);
-        TextView title = text("Optimizer", 19f, NovaTheme.TEXT);
+        LinearLayout headRow = row();
+        TextView title = text("Optimizer", 15f, NovaTheme.TEXT);
         title.setTypeface(NovaType.strong());
-        hero.addView(title);
-        TextView intro = text("Real device status and actions NOVA can actually perform. "
-                + "Android owns app memory; NOVA will not invent a \"boosted\" number.",
-                12.5f, NovaTheme.DIM);
-        intro.setPadding(0, dp(5), 0, 0);
-        hero.addView(intro);
-        page.addView(hero, cardLp());
+        headRow.addView(title, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        page.addView(headRow);
+        TextView intro = text("Live device status. Android owns app memory; "
+                + "NOVA will not invent a \"boosted\" number.", 11.5f, NovaTheme.DIM);
+        intro.setPadding(dp(2), dp(3), dp(2), dp(8));
+        page.addView(intro);
 
         LinearLayout stats = card(20);
         TextView statsTitle = text("Device", 13f, NovaTheme.ACCENT);
@@ -307,7 +307,7 @@ final class NovaOptimizerPane extends NovaToolPane {
 
     private TextView statLine(LinearLayout parent, String label) {
         TextView view = text("", 12.5f, NovaTheme.TEXT);
-        view.setPadding(0, dp(6), 0, 0);
+        view.setPadding(0, dp(3), 0, 0);
         view.setTag(label);
         parent.addView(view);
         return view;
@@ -689,7 +689,7 @@ final class NovaOptimizerPane extends NovaToolPane {
         holder.info = info;
         LinearLayout row = row();
         row.setPadding(dp(10), dp(8), dp(8), dp(8));
-        row.setBackground(cell(16));
+        row.setBackground(cell(12));
         ImageView icon = new ImageView(context);
         try {
             icon.setImageDrawable(context.getPackageManager().getApplicationIcon(info));

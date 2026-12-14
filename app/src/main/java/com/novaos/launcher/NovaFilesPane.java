@@ -57,19 +57,17 @@ final class NovaFilesPane extends NovaToolPane {
 
         LinearLayout header = row();
         ImageView back = iconButton(R.drawable.ic_nav_back, "Back");
-        header.addView(back, new LinearLayout.LayoutParams(dp(42), dp(42)));
-        TextView title = text("Files", 16f, NovaTheme.TEXT);
+        header.addView(back, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        TextView title = text("Files", 14f, NovaTheme.TEXT);
         title.setTypeface(NovaType.strong());
         title.setPadding(dp(8), 0, 0, 0);
         header.addView(title, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        pick = action("Pick", true);
-        pick.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        pick.setMinHeight(0);
-        pick.setPadding(dp(12), 0, dp(12), 0);
+        pick = deskButton("Pick", true);
         header.addView(pick, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)));
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
         root.addView(header);
+        root.addView(divider());
 
         path = text("NOVA storage", 11.5f, NovaTheme.DIM);
         path.setPadding(dp(4), dp(7), dp(4), dp(4));
@@ -137,8 +135,8 @@ final class NovaFilesPane extends NovaToolPane {
     private void addRootRow(LinearLayout page, int iconRes, String label, String detail,
                             View.OnClickListener click) {
         LinearLayout row = row();
-        row.setPadding(dp(12), dp(10), dp(12), dp(10));
-        row.setBackground(cell(18));
+        row.setPadding(dp(10), dp(8), dp(10), dp(8));
+        row.setBackground(cell(12));
         row.setClickable(true);
         row.setFocusable(true);
         ImageView icon = icon(iconRes, 32, label);
@@ -235,8 +233,8 @@ final class NovaFilesPane extends NovaToolPane {
     private void addFileRow(LinearLayout page, File file, int index) {
         boolean directory = file.isDirectory();
         LinearLayout row = row();
-        row.setPadding(dp(12), dp(9), dp(12), dp(9));
-        row.setBackground(cell(16));
+        row.setPadding(dp(10), dp(7), dp(10), dp(7));
+        row.setBackground(cell(12));
         row.setClickable(true);
         row.setFocusable(true);
         ImageView icon = icon(directory ? R.drawable.ic_app_files : R.drawable.ic_open,

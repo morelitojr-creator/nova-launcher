@@ -26,48 +26,41 @@ final class NovaTimerPane extends NovaToolPane {
 
     NovaTimerPane(Context context) {
         super(context);
-        ScrollView scroll = new ScrollView(context);
-        scroll.setFillViewport(true);
-        scroll.setVerticalScrollBarEnabled(false);
         LinearLayout page = new LinearLayout(context);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(14), dp(10), dp(14), dp(16));
-        scroll.addView(page, new ScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        addView(scroll, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+        page.setPadding(dp(12), dp(10), dp(12), dp(14));
+        addView(page, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
-        TextView heading = text("Focus timer", 13f, NovaTheme.DIM);
-        heading.setTypeface(NovaType.strong());
-        heading.setLetterSpacing(0.05f);
+        TextView heading = section("Focus timer");
+        heading.setPadding(dp(2), 0, dp(2), dp(6));
         page.addView(heading);
 
+        LinearLayout clockCard = card(16);
+        clockCard.setGravity(Gravity.CENTER);
         remaining = text("Not set", 38f, NovaTheme.TEXT);
         remaining.setTypeface(NovaType.mono());
         remaining.setGravity(Gravity.CENTER);
         remaining.setIncludeFontPadding(false);
-        remaining.setPadding(0, dp(16), 0, 0);
+        remaining.setPadding(0, dp(10), 0, 0);
         remaining.setAutoSizeTextTypeUniformWithConfiguration(
-                24, 38, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
-        page.addView(remaining);
-
+                24, 42, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        clockCard.addView(remaining);
         state = text("Choose a preset or start Pomodoro.", 12f, NovaTheme.DIM);
         state.setGravity(Gravity.CENTER);
-        state.setPadding(0, dp(5), 0, 0);
-        page.addView(state);
+        state.setPadding(0, dp(4), 0, dp(10));
+        clockCard.addView(state);
+        page.addView(clockCard);
 
         for (int[] rowMinutes : new int[][]{{1, 5, 10}, {15, 25, 45}}) {
             LinearLayout row = row();
             row.setGravity(Gravity.CENTER);
             LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(38));
             rowLp.topMargin = dp(8);
             page.addView(row, rowLp);
             for (int minutes : rowMinutes) {
-                TextView preset = action(minutes + " min", false);
-                preset.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12.5f);
-                preset.setMinHeight(0);
-                preset.setPadding(dp(4), 0, dp(4), 0);
+                TextView preset = deskButton(minutes + " min", false);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1f);
                 lp.setMargins(dp(3), 0, dp(3), 0);
                 row.addView(preset, lp);
@@ -81,7 +74,7 @@ final class NovaTimerPane extends NovaToolPane {
         startPause = action("Start 5:00", true);
         LinearLayout.LayoutParams startLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
-        startLp.topMargin = dp(14);
+        startLp.topMargin = dp(12);
         page.addView(startPause, startLp);
         startPause.setOnClickListener(v -> {
             if (DynamicIslandService.timerRunning(context)) {
@@ -94,21 +87,23 @@ final class NovaTimerPane extends NovaToolPane {
             refresh();
         });
 
+        LinearLayout bottomRow = row();
+        LinearLayout.LayoutParams bottomLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        bottomLp.topMargin = dp(8);
+        page.addView(bottomRow, bottomLp);
         TextView cancel = action("Cancel timer", false);
-        LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
-        cancelLp.topMargin = dp(8);
-        page.addView(cancel, cancelLp);
+        LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(0, -1, 1f);
+        cancelLp.rightMargin = dp(4);
+        bottomRow.addView(cancel, cancelLp);
         cancel.setOnClickListener(v -> {
             DynamicIslandService.cancelPomodoro(context);
             refresh();
         });
-
-        TextView pomodoro = quietAction("Start Pomodoro · 25 / 5");
-        LinearLayout.LayoutParams pomoLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
-        pomoLp.topMargin = dp(8);
-        page.addView(pomodoro, pomoLp);
+        TextView pomodoro = quietAction("Pomodoro · 25 / 5");
+        LinearLayout.LayoutParams pomoLp = new LinearLayout.LayoutParams(0, -1, 1f);
+        pomoLp.leftMargin = dp(4);
+        bottomRow.addView(pomodoro, pomoLp);
         pomodoro.setOnClickListener(v -> {
             DynamicIslandService.startPomodoro(context);
             refresh();

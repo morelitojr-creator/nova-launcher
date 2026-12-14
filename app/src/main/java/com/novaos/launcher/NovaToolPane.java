@@ -87,9 +87,9 @@ abstract class NovaToolPane extends FrameLayout {
         TextView view = text(label, 14f, primary ? NovaTheme.BG : NovaTheme.TEXT);
         view.setTypeface(NovaType.strong());
         view.setGravity(Gravity.CENTER);
-        view.setMinHeight(dp(46));
-        view.setPadding(dp(14), dp(10), dp(14), dp(10));
-        view.setBackground(primary ? accent(16) : cell(16));
+        view.setMinHeight(dp(42));
+        view.setPadding(dp(12), dp(9), dp(12), dp(9));
+        view.setBackground(primary ? accent(12) : cell(12));
         Motion.applyPressSoft(view);
         return view;
     }
@@ -97,7 +97,35 @@ abstract class NovaToolPane extends FrameLayout {
     protected TextView quietAction(String label) {
         TextView view = action(label, false);
         view.setTextColor(NovaTheme.ACCENT);
-        view.setBackground(accentWash(16));
+        view.setBackground(accentWash(12));
+        return view;
+    }
+
+    /** Dense desktop-style small button for toolbars and list rows. */
+    protected TextView deskButton(String label, boolean primary) {
+        TextView view = text(label, 12f, primary ? NovaTheme.BG : NovaTheme.TEXT);
+        view.setTypeface(NovaType.strong());
+        view.setGravity(Gravity.CENTER);
+        view.setMinHeight(dp(32));
+        view.setPadding(dp(10), dp(6), dp(10), dp(6));
+        view.setBackground(primary ? accent(10) : cell(10));
+        Motion.applyPressSoft(view);
+        return view;
+    }
+
+    /** 40dp desktop toolbar row (title/actions sit inside). */
+    protected LinearLayout toolbar() {
+        LinearLayout bar = row();
+        bar.setMinimumHeight(dp(40));
+        bar.setPadding(dp(8), dp(4), dp(8), dp(4));
+        return bar;
+    }
+
+    protected View divider() {
+        View view = new View(context);
+        view.setBackgroundColor(0x14FFFFFF);
+        view.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
         return view;
     }
 
@@ -136,7 +164,7 @@ abstract class NovaToolPane extends FrameLayout {
     protected LinearLayout card(int radiusDp) {
         LinearLayout card = new LinearLayout(context);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+        card.setPadding(dp(12), dp(10), dp(12), dp(10));
         card.setBackground(cell(radiusDp));
         return card;
     }
