@@ -1099,6 +1099,8 @@ public final class IslandOverlayService extends Service {
             endHeight = island.getMeasuredHeight();
         }
         final int endTop = restingTop(merged);
+        android.util.Log.d("NovaIslandMorph", "OVL start merged=" + merged + " expanded=" + expanded
+                + " from=" + startWidth + "x" + startHeight + " to=" + endWidth + "x" + endHeight);
         final float endAlpha = merged ? 0f : 1f;
 
         if (!expanded) {
@@ -1134,6 +1136,8 @@ public final class IslandOverlayService extends Service {
             islandChildLp.topMargin = startTop + Math.round((endTop - startTop) * f);
             island.setLayoutParams(islandChildLp);
             islandLabels.setAlpha(startAlpha + (endAlpha - startAlpha) * f);
+            android.util.Log.d("NovaIslandMorph", "OVL f=" + f + " lp=" + islandChildLp.width
+                    + "x" + islandChildLp.height + " actual=" + island.getWidth() + "x" + island.getHeight());
             // Rows share the same progress as the size, so content can never
             // appear before the pill has widened to make room for it.
             float rows = expanded ? f : 1f - f;
@@ -1156,6 +1160,8 @@ public final class IslandOverlayService extends Service {
     /** Lands the island on wrap-content at its destination and re-aims the touch window. */
     private void finishIslandLayout(boolean merged, boolean expanded, int endTop, float endAlpha) {
         if (island == null || islandChildLp == null) return;
+        android.util.Log.d("NovaIslandMorph", "OVL finish merged=" + merged + " expanded=" + expanded
+                + " actual=" + island.getWidth() + "x" + island.getHeight());
         // Hide/restore the rows and labels *before* the final layout pass: applying
         // wrap-content while the old rows are still visible makes the island flash
         // back to its expanded size for one frame (the close flicker).
