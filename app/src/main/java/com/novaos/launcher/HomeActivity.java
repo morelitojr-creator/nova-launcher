@@ -1919,12 +1919,6 @@ public class HomeActivity extends Activity {
         int visSeek = dynamicIslandSeekRow == null ? View.GONE : dynamicIslandSeekRow.getVisibility();
         int visCustom = dynamicIslandCustomWrap == null ? View.GONE : dynamicIslandCustomWrap.getVisibility();
         applyExpandedRows(expanded);
-        if (expanded) {
-            fadeInRow(dynamicIslandNavRow, visNav);
-            fadeInRow(dynamicIslandMusicRow, visMusic);
-            fadeInRow(dynamicIslandSeekRow, visSeek);
-            fadeInRow(dynamicIslandCustomWrap, visCustom);
-        }
 
         int width = getResources().getDisplayMetrics().widthPixels;
         int endWidth;
@@ -1974,6 +1968,14 @@ public class HomeActivity extends Activity {
             lp.topMargin = startTop + Math.round((endTop - startTop) * f);
             dynamicIsland.setLayoutParams(lp);
             dynamicIslandLabels.setAlpha(startAlpha + (endAlpha - startAlpha) * f);
+            // Rows share the same progress as the size, so content can never
+            // appear before the pill has widened to make room for it.
+            float rows = expanded ? f : 1f - f;
+            if (dynamicIslandControls != null) dynamicIslandControls.setAlpha(rows);
+            if (dynamicIslandNavRow != null) dynamicIslandNavRow.setAlpha(rows);
+            if (dynamicIslandMusicRow != null) dynamicIslandMusicRow.setAlpha(rows);
+            if (dynamicIslandSeekRow != null) dynamicIslandSeekRow.setAlpha(rows);
+            if (dynamicIslandCustomWrap != null) dynamicIslandCustomWrap.setAlpha(rows);
         });
         islandLayoutAnimator.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
@@ -1994,7 +1996,15 @@ public class HomeActivity extends Activity {
         // Hide/restore the rows and labels *before* the final layout pass: applying
         // wrap-content while the old rows are still visible makes the island flash
         // back to its expanded size for one frame (the close flicker).
-        if (!expanded) applyExpandedRows(false);
+        if (!expanded) {
+            applyExpandedRows(false);
+            // Rows faded out with the morph; restore their alpha for later reveals.
+            if (dynamicIslandControls != null) dynamicIslandControls.setAlpha(1f);
+            if (dynamicIslandNavRow != null) dynamicIslandNavRow.setAlpha(1f);
+            if (dynamicIslandMusicRow != null) dynamicIslandMusicRow.setAlpha(1f);
+            if (dynamicIslandSeekRow != null) dynamicIslandSeekRow.setAlpha(1f);
+            if (dynamicIslandCustomWrap != null) dynamicIslandCustomWrap.setAlpha(1f);
+        }
         if (dynamicIslandLabels != null) {
             dynamicIslandLabels.setAlpha(endAlpha);
             dynamicIslandLabels.setVisibility(merged ? View.GONE : View.VISIBLE);
