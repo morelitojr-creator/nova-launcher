@@ -1619,11 +1619,9 @@ public class HomeActivity extends Activity {
             return false;
         });
         dynamicIsland.setOnClickListener(v -> {
-            if (islandMerged) {
-                setIslandMerged(false);
-            } else {
-                setIslandExpanded(!islandExpanded);
-            }
+            // One tap from the bezel pill goes straight to the extended state.
+            if (islandMerged) setIslandMerged(false);
+            setIslandExpanded(!islandExpanded);
         });
         Motion.applyPress(dynamicIsland);
         // The island lives inside its own host: during a morph the host is pinned
