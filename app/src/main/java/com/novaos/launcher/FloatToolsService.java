@@ -84,11 +84,14 @@ public final class FloatToolsService extends Service {
         if (wm == null) return false;
         ws = NovaWorkspace.current;
         if (ws == null) return false;
+        android.util.Log.d("NovaFloat", "ensure parent=" + ws.getParent()
+                + " lp=" + (ws.getLayoutParams() == null ? "null" : ws.getLayoutParams().getClass().getSimpleName()));
         if (ws.getParent() instanceof ViewGroup) {
             homeParent = (ViewGroup) ws.getParent();
             homeLp = ws.getLayoutParams();
             homeParent.removeView(ws);
         }
+        android.util.Log.d("NovaFloat", "captured homeLp=" + (homeLp == null ? "null" : homeLp.getClass().getSimpleName()));
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
                 overlayType(),
@@ -208,9 +211,13 @@ public final class FloatToolsService extends Service {
         } catch (RuntimeException ignored) { }
         ws.setBareMode(false);
         ws.restoreHomeBackground();
+        android.util.Log.d("NovaFloat", "unfloat parent=" + ws.getParent()
+                + " lp=" + (ws.getLayoutParams() == null ? "null" : ws.getLayoutParams().getClass().getSimpleName())
+                + " homeLp=" + (homeLp == null ? "null" : homeLp.getClass().getSimpleName()));
         if (homeParent != null && ws.getParent() == null) {
             homeParent.addView(ws, homeLp);
         }
+        android.util.Log.d("NovaFloat", "after re-add lp=" + (ws.getLayoutParams() == null ? "null" : ws.getLayoutParams().getClass().getSimpleName()));
         ws.setVisibility(android.view.View.GONE);
         ws = null;
         stopSelf();
