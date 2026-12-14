@@ -1962,11 +1962,11 @@ public class HomeActivity extends Activity {
         }
         dynamicIsland.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         islandLayoutAnimator = ValueAnimator.ofFloat(0f, 1f);
-        islandLayoutAnimator.setDuration(merged ? 320L : expanded ? 280L : 220L);
+        islandLayoutAnimator.setDuration(merged ? 360L : expanded ? 380L : 300L);
         islandLayoutAnimator.setInterpolator(merged
-                ? new DecelerateInterpolator(1.4f)
-                : expanded ? new PathInterpolator(0.2f, 0f, 0f, 1f)
-                : new DecelerateInterpolator(1.6f));
+                ? new PathInterpolator(0.3f, 0f, 0.2f, 1f)
+                : expanded ? new PathInterpolator(0.25f, 0.1f, 0.2f, 1f)
+                : new PathInterpolator(0.3f, 0f, 0.2f, 1f));
         islandLayoutAnimator.addUpdateListener(a -> {
             float f = (Float) a.getAnimatedValue();
             lp.width = startWidth + Math.round((endWidth - startWidth) * f);

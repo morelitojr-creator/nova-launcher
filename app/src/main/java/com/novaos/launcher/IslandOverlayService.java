@@ -958,6 +958,8 @@ public final class IslandOverlayService extends Service {
                 || islandLp == null || wm == null) return;
         final int generation = ++islandAnimGeneration;
         if (islandLayoutAnimator != null) islandLayoutAnimator.cancel();
+        island.animate().cancel();
+        island.setAlpha(1f);
 
         final boolean merged = islandMerged;
         final boolean expanded = islandExpanded;
@@ -1010,29 +1012,36 @@ public final class IslandOverlayService extends Service {
         }
 
         if (startWidth <= 0 || startHeight <= 0 || endWidth <= 0 || endHeight <= 0) {
-            finishIslandLayout(merged, expanded, endY, endAlpha);
+            finishIslandLayout(merged, expanded, endY, endAlpha, 0);
             return;
         }
 
         // Pin the window once to cover both ends of the morph. From here only the
         // island view's own size changes, so WindowManager stays untouched.
         final int windowY = Math.min(startY, endY);
+        final int pinWidth = Math.max(startWidth, endWidth);
+        // A window that has to grow shows its old, smaller buffer at the new origin for a
+        // frame or two (the pill jumps sideways). Hide the pill until the window has
+        // really resized, then let the morph (and a quick fade) take over.
+        final boolean growsWindow = pinWidth > islandHost.getWidth() + dp(2) || windowY < startY;
         islandChildLp.width = startWidth;
         islandChildLp.height = startHeight;
         island.setLayoutParams(islandChildLp);
         island.setTranslationY(startY - windowY);
+        if (growsWindow) island.setAlpha(0f);
         islandLp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
         islandLp.y = windowY;
-        islandLp.width = Math.max(startWidth, endWidth);
+        islandLp.width = pinWidth;
         islandLp.height = Math.max(startY - windowY + startHeight, endY - windowY + endHeight);
         try { wm.updateViewLayout(islandHost, islandLp); } catch (RuntimeException ignored) { }
 
         islandLayoutAnimator = ValueAnimator.ofFloat(0f, 1f);
-        islandLayoutAnimator.setDuration(merged ? 320L : expanded ? 280L : 220L);
+        // Width needs time to read as motion: slower than before, gentle ease-out.
+        islandLayoutAnimator.setDuration(merged ? 360L : expanded ? 380L : 300L);
         islandLayoutAnimator.setInterpolator(merged
-                ? new DecelerateInterpolator(1.4f)
-                : expanded ? new PathInterpolator(0.2f, 0f, 0f, 1f)
-                : new DecelerateInterpolator(1.6f));
+                ? new PathInterpolator(0.3f, 0f, 0.2f, 1f)
+                : expanded ? new PathInterpolator(0.25f, 0.1f, 0.2f, 1f)
+                : new PathInterpolator(0.3f, 0f, 0.2f, 1f));
         islandLayoutAnimator.addUpdateListener(a -> {
             float f = (Float) a.getAnimatedValue();
             islandChildLp.width = startWidth + Math.round((endWidth - startWidth) * f);
@@ -1045,16 +1054,61 @@ public final class IslandOverlayService extends Service {
             @Override public void onAnimationEnd(Animator animation) {
                 if (generation != islandAnimGeneration) return;
                 islandLayoutAnimator = null;
-                finishIslandLayout(merged, expanded, endY, endAlpha);
+                finishIslandLayout(merged, expanded, endY, endAlpha, endWidth);
             }
         });
-        islandLayoutAnimator.start();
+        final ValueAnimator morph = islandLayoutAnimator;
+        if (!growsWindow) {
+            morph.start();
+            return;
+        }
+        waitForWindowWidth(generation, pinWidth, true, () -> {
+            if (generation != islandAnimGeneration || islandLayoutAnimator != morph) return;
+            morph.start();
+            island.animate().alpha(1f).setDuration(140L).start();
+        });
+    }
+
+    /**
+     * Runs {@code action} once the overlay window has actually been resized (or after a short
+     * fallback), one frame later so the new-size buffer is on screen first.
+     */
+    private void waitForWindowWidth(final int generation, final int width,
+                                    final boolean atLeast, final Runnable action) {
+        if (islandHost == null) { action.run(); return; }
+        final boolean[] done = {false};
+        final android.view.ViewTreeObserver.OnGlobalLayoutListener[] listener =
+                new android.view.ViewTreeObserver.OnGlobalLayoutListener[1];
+        final Runnable fire = () -> {
+            if (done[0]) return;
+            done[0] = true;
+            if (islandHost != null && listener[0] != null) {
+                android.view.ViewTreeObserver vto = islandHost.getViewTreeObserver();
+                if (vto.isAlive()) vto.removeOnGlobalLayoutListener(listener[0]);
+            }
+            action.run();
+        };
+        listener[0] = () -> {
+            if (done[0] || islandHost == null) return;
+            int w = islandHost.getWidth();
+            boolean ready = atLeast ? w >= width - dp(2) : w <= width + dp(3);
+            if (ready) islandHost.postOnAnimation(fire);
+        };
+        islandHost.getViewTreeObserver().addOnGlobalLayoutListener(listener[0]);
+        handler.postDelayed(fire, 110L);
     }
 
     /** Restores wrap-content sizing and lands the window on its destination. */
-    private void finishIslandLayout(boolean merged, boolean expanded, int endY, float endAlpha) {
+    private void finishIslandLayout(boolean merged, boolean expanded, int endY, float endAlpha,
+                                    int expectWidth) {
         if (island == null || islandHost == null || islandChildLp == null
                 || islandLp == null || wm == null) return;
+        // Shrinking the window re-centres it, and for a frame or two the old wide buffer is
+        // drawn at the new origin (the pill appears to slide in from the right). Hide the
+        // pill across that swap and fade it back once the small window is on screen.
+        final boolean maskSwap = expectWidth > 0 && islandHost.getWidth() > expectWidth + dp(3);
+        final int swapGeneration = islandAnimGeneration;
+        if (maskSwap) island.setAlpha(0f);
         // Hide/restore the rows and labels *before* the final layout pass: applying
         // wrap-content while the old rows are still visible makes the island flash
         // back to its expanded size for one frame (the close flicker).
@@ -1072,6 +1126,13 @@ public final class IslandOverlayService extends Service {
         islandLp.height = merged ? dp(44) : ViewGroup.LayoutParams.WRAP_CONTENT;
         islandLp.y = endY;
         try { wm.updateViewLayout(islandHost, islandLp); } catch (RuntimeException ignored) { }
+        if (maskSwap) {
+            waitForWindowWidth(swapGeneration, expectWidth, false, () -> {
+                if (island == null || swapGeneration != islandAnimGeneration) return;
+                island.animate().cancel();
+                island.animate().alpha(1f).setDuration(110L).start();
+            });
+        }
     }
 
     /** Opens Quick Controls over the current app, via NavService when available. */
