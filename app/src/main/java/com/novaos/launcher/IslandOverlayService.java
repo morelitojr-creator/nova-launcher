@@ -312,6 +312,10 @@ public final class IslandOverlayService extends Service {
         boolean shown = !hiddenMode && !movieMode
                 && island.getVisibility() == View.VISIBLE
                 && island.getWidth() > 0 && island.getHeight() > 0 && !morphing;
+        android.util.Log.d("NovaIslandTouch", "shown=" + shown + " hiddenMode=" + hiddenMode
+                + " movie=" + movieMode + " vis=" + island.getVisibility()
+                + " size=" + island.getWidth() + "x" + island.getHeight()
+                + " morphing=" + morphing + " home=" + homeVisible);
         int w = 1;
         int h = 1;
         int y = 0;
@@ -754,6 +758,9 @@ public final class IslandOverlayService extends Service {
 
         // Same keyboard rule as HomeActivity: while the IME is up the island collapses
         // so its controls do not compete with typing; it returns when the IME closes.
+        islandHost.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> {
+            if (!morphing) handler.post(syncTouch);
+        });
         islandHost.getViewTreeObserver().addOnGlobalLayoutListener(this::checkKeyboardState);
         if (Build.VERSION.SDK_INT >= 30) {
             islandHost.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -814,6 +821,7 @@ public final class IslandOverlayService extends Service {
         islandExpanded = false;
         islandMerged = false;
         mergePending = false;
+        morphing = false;
         handler.removeCallbacks(collapseIsland);
         handler.removeCallbacks(mergeIsland);
         if (islandLayoutAnimator != null) islandLayoutAnimator.cancel();
