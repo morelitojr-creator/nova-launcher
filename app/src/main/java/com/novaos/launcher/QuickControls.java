@@ -235,23 +235,22 @@ final class QuickControls {
         LinearLayout body = new LinearLayout(activity);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(sideInsetLeft(), topInset(), sideInsetRight(),
-                dp(isLandscape() ? 10 : 18));
+                dp(isLandscape() ? 8 : 12));
         panelScroll.addView(body, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         panelCard = new LinearLayout(activity);
         panelCard.setOrientation(LinearLayout.VERTICAL);
-        panelCard.setPadding(dp(isLandscape() ? 10 : 14), dp(isLandscape() ? 8 : 12),
-                dp(isLandscape() ? 10 : 14), dp(isLandscape() ? 4 : 8));
+        panelCard.setPadding(dp(10), dp(8), dp(10), dp(2));
         panelCard.setClickable(true);
-        panelCard.setBackground(NovaTheme.panel(activity, 28));
-        NovaTheme.elevate(panelCard, activity, 24);
+        panelCard.setBackground(NovaTheme.panel(activity, 24));
+        NovaTheme.elevate(panelCard, activity, 20);
         LinearLayout.LayoutParams cardLp;
         if (isLandscape()) {
             // A bounded landscape sheet, not a full-screen panel: narrower than the
             // rail-to-rail span and short enough to leave margin below the dock area.
             cardLp = new LinearLayout.LayoutParams(
-                    landscapeCardWidth(), landscapeCardHeight());
+                    landscapeCardWidth(), ViewGroup.LayoutParams.WRAP_CONTENT);
             cardLp.gravity = Gravity.CENTER_HORIZONTAL;
         } else {
             cardLp = new LinearLayout.LayoutParams(
@@ -263,7 +262,10 @@ final class QuickControls {
 
         content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
-        contentScroll = new ScrollView(activity);
+        // Landscape: the card wraps its content up to a cap, then the list scrolls inside it.
+        contentScroll = isLandscape()
+                ? new MaxHeightScrollView(activity, landscapeCardHeight() - dp(54))
+                : new ScrollView(activity);
         contentScroll.setClipToPadding(false);
         contentScroll.setFillViewport(false);
         contentScroll.addView(content, new FrameLayout.LayoutParams(
@@ -271,7 +273,7 @@ final class QuickControls {
         if (isLandscape()) {
             // The fixed-height card scrolls its contents internally.
             panelCard.addView(contentScroll, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         } else {
             panelCard.addView(contentScroll, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -288,7 +290,7 @@ final class QuickControls {
         LinearLayout header = new LinearLayout(activity);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(4), dp(2), dp(2), dp(isLandscape() ? 4 : 8));
+        header.setPadding(dp(4), 0, 0, dp(4));
 
         LinearLayout titles = new LinearLayout(activity);
         titles.setOrientation(LinearLayout.VERTICAL);
@@ -318,8 +320,8 @@ final class QuickControls {
         View pill = new View(activity);
         pill.setBackground(NovaTheme.pill(activity, 2, 0x4DFFFFFF, 0x00000000));
         FrameLayout.LayoutParams pillLp = new FrameLayout.LayoutParams(
-                dp(44), dp(4), Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
-        pillLp.bottomMargin = dp(5);
+                dp(36), dp(4), Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+        pillLp.bottomMargin = dp(4);
         handle.addView(pill, pillLp);
         final float[] downY = {0f};
         handle.setOnTouchListener((v, event) -> {
@@ -339,7 +341,7 @@ final class QuickControls {
             return true;
         });
         handle.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(isLandscape() ? 18 : 22)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(14)));
         return handle;
     }
 
@@ -355,22 +357,8 @@ final class QuickControls {
             content.addView(buildEditor());
             return;
         }
-        LinearLayout tiles = buildTileGrid();
-        LinearLayout sliders = buildSliders();
-        if (isLandscape()) {
-            LinearLayout columns = new LinearLayout(activity);
-            columns.setOrientation(LinearLayout.HORIZONTAL);
-            columns.addView(tiles, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f));
-            LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            rightLp.leftMargin = dp(10);
-            columns.addView(sliders, rightLp);
-            content.addView(columns);
-        } else {
-            content.addView(tiles);
-            content.addView(sliders);
-        }
+        content.addView(buildTileGrid());
+        content.addView(buildSliders());
     }
 
     private LinearLayout buildTileGrid() {
@@ -380,7 +368,7 @@ final class QuickControls {
 
         List<String> visible = visibleOrder();
         int limit = expanded ? visible.size() : Math.min(COMPACT_TILES, visible.size());
-        int columns = isLandscape() ? 2 : 3;
+        int columns = 4;
         LinearLayout row = null;
         for (int i = 0; i < limit; i++) {
             if (i % columns == 0) {
@@ -394,7 +382,7 @@ final class QuickControls {
             tileViews.put(id, tile);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            int tileMargin = dp(isLandscape() ? 3 : 4);
+            int tileMargin = dp(3);
             lp.setMargins(tileMargin, tileMargin, tileMargin, tileMargin);
             row.addView(tile, lp);
         }
@@ -410,12 +398,14 @@ final class QuickControls {
     private TextView makeTile(final String id) {
         TextView t = new TextView(activity);
         t.setTag(iconOf(id));
-        t.setCompoundDrawablePadding(dp(isLandscape() ? 4 : 8));
+        t.setCompoundDrawablePadding(dp(2));
         t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(4), dp(isLandscape() ? 3 : 8), dp(4), dp(isLandscape() ? 3 : 8));
-        t.setMinHeight(dp(isLandscape() ? 44 : 62));
+        t.setPadding(dp(2), dp(6), dp(2), dp(6));
+        t.setMinHeight(dp(isLandscape() ? 48 : 56));
+        t.setMaxLines(2);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         t.setTypeface(NovaType.strong());
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         Motion.applyPress(t);
         t.setOnClickListener(v -> runTile(id));
         t.setOnLongClickListener(v -> {
@@ -430,11 +420,9 @@ final class QuickControls {
         column.setOrientation(LinearLayout.VERTICAL);
 
         brightnessNote = label("Brightness");
-        column.addView(brightnessNote);
         brightness = new SeekBar(activity);
         brightness.setMax(245); // 10..255, never fully black
-        brightness.setPadding(dp(isLandscape() ? 10 : 14), dp(isLandscape() ? 4 : 6),
-                dp(isLandscape() ? 10 : 14), dp(isLandscape() ? 4 : 6));
+        brightness.setPadding(dp(8), dp(6), dp(8), dp(6));
         brightness.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 if (!fromUser || updatingSlider) return;
@@ -459,14 +447,11 @@ final class QuickControls {
                 }
             }
         });
-        column.addView(brightness, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        column.addView(sliderRow(brightnessNote, brightness));
 
         volumeNote = label("Volume");
-        column.addView(volumeNote);
         volume = new SeekBar(activity);
-        volume.setPadding(dp(isLandscape() ? 10 : 14), dp(isLandscape() ? 4 : 6),
-                dp(isLandscape() ? 10 : 14), dp(4));
+        volume.setPadding(dp(8), dp(6), dp(8), dp(6));
         volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 if (!fromUser) return;
@@ -482,13 +467,12 @@ final class QuickControls {
             @Override public void onStartTrackingTouch(SeekBar bar) { }
             @Override public void onStopTrackingTouch(SeekBar bar) { }
         });
-        column.addView(volume, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        column.addView(sliderRow(volumeNote, volume));
 
         shizukuNote = new TextView(activity);
         shizukuNote.setTextColor(NovaTheme.DIM);
         shizukuNote.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-        shizukuNote.setPadding(dp(6), dp(isLandscape() ? 6 : 10), dp(6), dp(2));
+        shizukuNote.setPadding(dp(6), dp(4), dp(6), dp(2));
         shizukuNote.setOnClickListener(v -> openShizukuSetup());
         column.addView(shizukuNote);
         return column;
@@ -498,9 +482,36 @@ final class QuickControls {
         TextView label = new TextView(activity);
         label.setText(text);
         label.setTextColor(NovaTheme.DIM);
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        label.setPadding(dp(6), dp(isLandscape() ? 6 : 10), dp(6), 0);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        label.setSingleLine(true);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        label.setPadding(dp(4), 0, dp(4), 0);
         return label;
+    }
+
+    /** One compact slider line: small label on the left, bar filling the rest. */
+    private LinearLayout sliderRow(TextView name, SeekBar bar) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(3), dp(2), dp(3), 0);
+        row.addView(name, new LinearLayout.LayoutParams(dp(96),
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.addView(bar, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return row;
+    }
+
+    /** ScrollView that wraps its content up to a maximum height, then scrolls. */
+    private static final class MaxHeightScrollView extends ScrollView {
+        private final int maxHeight;
+        MaxHeightScrollView(Context context, int maxHeight) {
+            super(context);
+            this.maxHeight = maxHeight;
+        }
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST));
+        }
     }
 
     // ------------------------------------------------------------------ editor
@@ -729,35 +740,38 @@ final class QuickControls {
         boolean active = tileActive(id);
         boolean unavailable = tileUnavailable(id);
         boolean landscape = isLandscape();
-        String text = title + "\n" + sub;
+        boolean hasSub = !sub.isEmpty();
+        String text = hasSub ? title + "\n" + sub : title;
         SpannableString span = new SpannableString(text);
         int split = title.length();
-        span.setSpan(new AbsoluteSizeSpan(Math.round((landscape ? 10f : 12f)
+        span.setSpan(new AbsoluteSizeSpan(Math.round(10.5f
                         * activity.getResources().getDisplayMetrics().scaledDensity)),
                 0, split, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         span.setSpan(new StyleSpan(Typeface.BOLD), 0, split, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         span.setSpan(new ForegroundColorSpan(active ? NovaTheme.BG : NovaTheme.TEXT),
                 0, split, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-        span.setSpan(new AbsoluteSizeSpan(Math.round((landscape ? 8f : 9.5f)
-                        * activity.getResources().getDisplayMetrics().scaledDensity)),
-                split + 1, text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-        span.setSpan(new ForegroundColorSpan(active ? 0xC0000812 : 0xFF9A9FA8),
-                split + 1, text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (hasSub) {
+            span.setSpan(new AbsoluteSizeSpan(Math.round(8.5f
+                            * activity.getResources().getDisplayMetrics().scaledDensity)),
+                    split + 1, text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            span.setSpan(new ForegroundColorSpan(active ? 0xC016130A : 0xFF9A9FA8),
+                    split + 1, text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
         t.setText(span);
         t.setContentDescription(title + ": " + sub);
         t.setFocusable(true);
         Drawable icon = activity.getResources().getDrawable(iconOf(id),
                 activity.getTheme()).mutate();
         icon.setTint(active ? NovaTheme.BG : NovaTheme.TEXT);
-        icon.setBounds(0, 0, dp(landscape ? 16 : 21), dp(landscape ? 16 : 21));
+        icon.setBounds(0, 0, dp(landscape ? 18 : 20), dp(landscape ? 18 : 20));
         t.setCompoundDrawables(null, icon, null, null);
         StateListDrawable background = new StateListDrawable();
         background.addState(new int[]{android.R.attr.state_focused},
-                NovaTheme.pill(activity, 18,
+                NovaTheme.pill(activity, 16,
                         active ? 0xE6FFB224 : 0x33FFFFFF, 0x66FFFFFF));
         background.addState(new int[]{}, active
-                ? NovaTheme.pill(activity, 18, 0xF2FFB224, 0x33FFE2A8)
-                : NovaTheme.pill(activity, 18, 0x1AFFFFFF, 0x1FFFFFFF));
+                ? NovaTheme.pill(activity, 16, 0xF2FFB224, 0x33FFE2A8)
+                : NovaTheme.pill(activity, 16, 0x1AFFFFFF, 0x1FFFFFFF));
         t.setBackground(background);
         t.setAlpha(unavailable ? 0.55f : 1f);
         t.setEnabled(!busy.contains(id));
@@ -775,8 +789,7 @@ final class QuickControls {
         updatingSlider = false;
         boolean can = Settings.System.canWrite(activity);
         if (brightnessNote != null) {
-            brightnessNote.setText(can ? "Brightness"
-                    : "Brightness · tap the slider to allow NOVA to change it");
+            brightnessNote.setText(can ? "Brightness" : "Brightness · locked");
         }
     }
 
@@ -1146,16 +1159,16 @@ final class QuickControls {
             case T_FLASHLIGHT:
                 return torchId == null ? "Unavailable" : (torchOn ? "On" : "Off");
             case T_SCREENSHOT:
-                return navReady() ? "Tap to capture" : "Needs NOVA nav";
+                return navReady() ? "" : "Needs nav";
             case T_RECORD:
                 return ScreenRecordService.isRecording()
                         ? ScreenRecordService.elapsedLabel() + " · "
                                 + ScreenRecordService.audioLabel(ScreenRecordService.audioMode())
-                        : "Tap to start";
+                        : "";
             case T_POWER:
-                return navReady() ? "Tap to open" : "Needs NOVA nav";
+                return navReady() ? "" : "Needs nav";
             case T_NOTIFICATIONS:
-                return navReady() ? "Tap to open" : "Needs NOVA nav";
+                return navReady() ? "" : "Needs nav";
             case T_ISLAND:
                 return islandHidden() ? "Hidden" : "Visible";
             case T_SETTINGS:
@@ -1277,14 +1290,14 @@ final class QuickControls {
     private int landscapeCardWidth() {
         android.util.DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
         int available = metrics.widthPixels - sideInsetLeft() - sideInsetRight() - dp(12);
-        return Math.max(dp(300), Math.min(dp(580), available));
+        return Math.max(dp(300), Math.min(dp(460), available));
     }
 
     /** Height of the bounded landscape sheet, leaving clear space under it. */
     private int landscapeCardHeight() {
         android.util.DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
         int available = metrics.heightPixels - topInset() - dp(10);
-        return Math.max(dp(220), Math.min(dp(300), available));
+        return Math.max(dp(200), Math.min(dp(300), available));
     }
 
     private int cutoutTop() {
@@ -1313,10 +1326,10 @@ final class QuickControls {
         TextView chip = new TextView(activity);
         chip.setText(text);
         chip.setTextColor(NovaTheme.TEXT);
-        chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         chip.setTypeface(NovaType.strong());
         chip.setGravity(Gravity.CENTER);
-        chip.setPadding(dp(10), dp(6), dp(10), dp(6));
+        chip.setPadding(dp(8), dp(4), dp(8), dp(4));
         chip.setBackground(NovaTheme.pill(activity, 14, 0x1FFFFFFF, 0x22FFFFFF));
         chip.setClickable(true);
         Motion.applyPressSoft(chip);
@@ -1333,13 +1346,13 @@ final class QuickControls {
         button.setImageResource(iconRes);
         button.setColorFilter(NovaTheme.TEXT);
         button.setScaleType(ImageView.ScaleType.CENTER);
-        button.setPadding(dp(8), dp(8), dp(8), dp(8));
+        button.setPadding(dp(6), dp(6), dp(6), dp(6));
         button.setContentDescription(description);
-        button.setBackground(NovaTheme.pill(activity, 17, 0x1FFFFFFF, 0x1FFFFFFF));
+        button.setBackground(NovaTheme.pill(activity, 14, 0x1FFFFFFF, 0x1FFFFFFF));
         button.setClickable(true);
         Motion.applyPress(button);
         button.setOnClickListener(v -> action.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(34), dp(34));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(28), dp(28));
         lp.leftMargin = dp(4);
         button.setLayoutParams(lp);
         return button;
