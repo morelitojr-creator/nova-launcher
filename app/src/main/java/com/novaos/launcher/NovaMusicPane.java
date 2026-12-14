@@ -704,12 +704,19 @@ final class NovaMusicPane extends NovaToolPane {
                     return;
                 }
                 final boolean isHls = lastResolveWasHls;
+                final String srcUa = "WEB".equals(lastResolveSource)
+                        ? "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                                + "AppleWebKit/537.36 (KHTML, like Gecko) "
+                                + "Chrome/120.0 Safari/537.36"
+                        : "com.google.android.apps.youtube.vr.oculus/1.65.10 "
+                                + "(Linux; U; Android 12L; "
+                                + "eureka-user Build/SQ3A.220605.009.A1) gzip";
                 startPlayer(() -> {
                     try {
                         if (isHls) {
                             player.setDataSource(url);
                         } else {
-                            player.setDataSource(new HttpMediaSource(url));
+                            player.setDataSource(new HttpMediaSource(url, srcUa));
                         }
                         player.prepareAsync();
                     } catch (Exception e) {
@@ -1605,6 +1612,8 @@ final class NovaMusicPane extends NovaToolPane {
         if (visitorData == null) fetchVisitorId();
         String hls = null;
         String[][] clients = {
+                {"WEB", "2.20241127.09.00",
+                        "\"platform\":\"DESKTOP\""},
                 {"ANDROID_VR", "1.65.10",
                         "\"deviceMake\":\"Oculus\",\"deviceModel\":\"Quest 3\","
                                 + "\"osName\":\"Android\",\"osVersion\":\"12L\","
@@ -1634,7 +1643,7 @@ final class NovaMusicPane extends NovaToolPane {
                             + JSONObject.quote(poToken) + "}}";
                 }
                 String json = post("https://www.youtube.com/youtubei/v1/player?key="
-                        + ANDROID_KEY, body, 8000);
+                        + ("WEB".equals(client[0]) ? WEB_KEY : ANDROID_KEY), body, 8000);
                 if (json == null) {
                     dbg( "resolve " + client[0] + " null resp");
                     continue;
