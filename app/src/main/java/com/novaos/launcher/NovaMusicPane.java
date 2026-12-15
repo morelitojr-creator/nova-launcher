@@ -65,11 +65,61 @@ final class NovaMusicPane extends NovaToolPane {
     private final TextView playPause;
     private android.widget.SeekBar seekBar;
     private boolean seekDragging;
-    private final java.util.List<TextView> rowTiles = new java.util.ArrayList<>();
+    private final java.util.List<View> rowViews = new java.util.ArrayList<>();
+    private boolean likedMode;
+    private LinearLayout pageRoot;
+    private android.widget.ImageView miniArt;
+    private TextView barShuffleBtn;
+    private TextView barRepeatBtn;
+    private LinearLayout.LayoutParams embedHostPageLp;
+    private FrameLayout nowSheet;
+    private LinearLayout sheetContent;
+    private android.widget.ImageView sheetArtBg;
+    private TextView npCloseBtn;
+    private TextView npQueueBtn;
+    private TextView npLyricsBtn;
+    private TextView npRadioBtn;
+    private TextView miniArtist;
+    private View miniProgressFill;
+    private FrameLayout miniProgressTrack;
+    private final java.util.List<TextView> rowTitles = new java.util.ArrayList<>();
+    private FrameLayout artistSheet;
+    private android.widget.ImageView artistHero;
+    private TextView artistNameView;
+    private LinearLayout artistList;
+    private final java.util.List<Track> artistTracks = new java.util.ArrayList<>();
+    private FrameLayout sheetEmbedSlot;
+    private FrameLayout sheetSeekSlot;
+    private FrameLayout sheetLyricsSlot;
+    private android.widget.ImageView sheetArt;
+    private TextView npTitle;
+    private TextView npArtist;
+    private TextView npCur;
+    private TextView npDur;
+    private TextView npPlayBtn;
+    private TextView npShuffleBtn;
+    private TextView npRepeatBtn;
+    private TextView npSleepBtn;
+    private TextView npLikeBtn;
+    private LinearLayout sheetQueueList;
+    private ScrollView sheetQueueScroll;
+    private boolean sheetOpen;
+    private boolean sheetLyricsShown;
+    private boolean sheetQueueShown;
+    private static final ExecutorService ART_IO = Executors.newFixedThreadPool(3);
+    private static final java.util.Map<String, android.graphics.Bitmap> ART_CACHE =
+            java.util.Collections.synchronizedMap(
+                new java.util.LinkedHashMap<String, android.graphics.Bitmap>(32, 0.75f, true) {
+                    @Override protected boolean removeEldestEntry(
+                            java.util.Map.Entry<String, android.graphics.Bitmap> eldest) {
+                        return size() > 80;
+                    }
+                });
     private boolean lastEmbedPlaying;
     private android.view.WindowManager embedWM;
     private android.view.WindowManager.LayoutParams embedLp;
     private boolean embedSyncRegistered;
+    private boolean embedWindowHeld;
     private int embedWinX = Integer.MIN_VALUE;
     private int embedWinY;
     private int embedWinW;
@@ -150,6 +200,7 @@ final class NovaMusicPane extends NovaToolPane {
         LinearLayout page = new LinearLayout(context);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(12), dp(10), dp(12), dp(10));
+        pageRoot = page;
         addView(page, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -186,47 +237,61 @@ final class NovaMusicPane extends NovaToolPane {
         setStatus("");
 
         LinearLayout tabs = row();
-        tabs.setBackground(NovaTheme.pill(context, 12, 0x14FFFFFF, 0x0FFFFFFF));
-        tabs.setPadding(dp(3), dp(3), dp(3), dp(3));
+        tabs.setPadding(0, 0, 0, 0);
         LinearLayout.LayoutParams tabsLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
         tabsLp.topMargin = dp(8);
         page.addView(tabs, tabsLp);
         TextView ytTab = deskButton("YouTube", true);
         TextView localTab = deskButton("On device", false);
+        TextView likedTab = deskButton("Liked", false);
         TextView spotTab = deskButton("Spotify", false);
         LinearLayout.LayoutParams ytLp = new LinearLayout.LayoutParams(0, -1, 1f);
         ytLp.rightMargin = 0;
         tabs.addView(ytTab, ytLp);
         LinearLayout.LayoutParams localLp = new LinearLayout.LayoutParams(0, -1, 1f);
-        localLp.leftMargin = 0;
+        localLp.leftMargin = dp(6);
         tabs.addView(localTab, localLp);
+        LinearLayout.LayoutParams likedLp = new LinearLayout.LayoutParams(0, -1, 1f);
+        likedLp.leftMargin = dp(6);
+        tabs.addView(likedTab, likedLp);
         TextView spotTabRef = spotTab;
         LinearLayout.LayoutParams spotLp = new LinearLayout.LayoutParams(0, -1, 1f);
-        spotLp.leftMargin = 0;
+        spotLp.leftMargin = dp(6);
         tabs.addView(spotTab, spotLp);
         ytTab.setOnClickListener(v -> {
             localMode = false;
             spotifyMode = false;
-            restyleTabs(ytTab, ytTab, localTab, spotTabRef);
+            likedMode = false;
+            restyleTabs(ytTab, ytTab, localTab, likedTab, spotTabRef);
             String q = queryInput.getText().toString().trim();
             if (!q.isEmpty()) search();
+            else showRecents();
         });
         localTab.setOnClickListener(v -> {
             localMode = true;
             spotifyMode = false;
-            restyleTabs(localTab, ytTab, localTab, spotTabRef);
+            likedMode = false;
+            restyleTabs(localTab, ytTab, localTab, likedTab, spotTabRef);
             loadLocal();
         });
         spotTab.setOnClickListener(v -> {
             localMode = false;
             spotifyMode = true;
-            restyleTabs(spotTabRef, ytTab, localTab, spotTabRef);
+            likedMode = false;
+            restyleTabs(spotTabRef, ytTab, localTab, likedTab, spotTabRef);
             if (spotifyCredentials() == null) {
                 showSpotifySetup();
             } else {
                 setStatus("");
             }
+        });
+        likedTab.setOnClickListener(v -> {
+            localMode = false;
+            spotifyMode = false;
+            likedMode = true;
+            restyleTabs(likedTab, ytTab, localTab, likedTab, spotTabRef);
+            loadLiked();
         });
 
         page.addView(status);
@@ -244,9 +309,9 @@ final class NovaMusicPane extends NovaToolPane {
 
         lyricsScroll = new ScrollView(context);
         lyricsScroll.setVerticalScrollBarEnabled(false);
-        lyricsView = text("", 13f, NovaTheme.TEXT);
-        lyricsView.setPadding(dp(10), dp(8), dp(10), dp(8));
-        lyricsView.setBackground(cell(12));
+        lyricsView = text("", 20f, NovaTheme.TEXT);
+        lyricsView.setPadding(dp(6), dp(10), dp(6), dp(10));
+        lyricsView.setLineSpacing(dp(6), 1.15f);
         lyricsScroll.addView(lyricsView, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         lyricsScroll.setVisibility(GONE);
@@ -257,24 +322,46 @@ final class NovaMusicPane extends NovaToolPane {
 
         playerBar = new LinearLayout(context);
         playerBar.setOrientation(LinearLayout.VERTICAL);
-        playerBar.setPadding(dp(12), dp(8), dp(12), dp(10));
-        playerBar.setBackground(cell(18));
+        playerBar.setPadding(dp(10), dp(8), dp(10), dp(8));
+        playerBar.setBackground(cell(28));
         playerBar.setVisibility(GONE);
+        playerBar.setOnClickListener(v -> expandSheet());
         LinearLayout topRow = row();
         nowPlaying = text("", 12.5f, NovaTheme.TEXT);
         nowPlaying.setTypeface(NovaType.strong());
         nowPlaying.setSingleLine(true);
         nowPlaying.setEllipsize(TextUtils.TruncateAt.END);
-        TextView artTile = text("\u266a", 17f, NovaTheme.ACCENT);
-        artTile.setGravity(Gravity.CENTER);
-        artTile.setBackground(accentWash(12));
+        miniArt = new android.widget.ImageView(context);
+        miniArt.setBackground(accentWash(10));
+        miniArt.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        miniArt.setContentDescription("Artwork");
+        miniArt.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(android.view.View v, android.graphics.Outline o) {
+                o.setOval(0, 0, v.getWidth(), v.getHeight());
+            }
+        });
+        miniArt.setClipToOutline(true);
         LinearLayout.LayoutParams artLp = new LinearLayout.LayoutParams(dp(42), dp(42));
         artLp.rightMargin = dp(10);
-        topRow.addView(artTile, artLp);
-        topRow.addView(nowPlaying, new LinearLayout.LayoutParams(0,
+        topRow.addView(miniArt, artLp);
+        LinearLayout miniLabels = new LinearLayout(context);
+        miniLabels.setOrientation(LinearLayout.VERTICAL);
+        miniLabels.setPadding(dp(2), 0, dp(6), 0);
+        miniLabels.addView(nowPlaying);
+        miniArtist = text("", 11f, NovaTheme.DIM);
+        miniArtist.setSingleLine(true);
+        miniArtist.setEllipsize(TextUtils.TruncateAt.END);
+        miniLabels.addView(miniArtist);
+        topRow.addView(miniLabels, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         playPause = deskButton("Pause", true);
         playPause.setOnClickListener(v -> togglePlay());
+        TextView miniNext = deskButton("\u00bb", false);
+        miniNext.setContentDescription("Next");
+        miniNext.setOnClickListener(v -> playNext());
+        LinearLayout.LayoutParams miniNextLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        miniNextLp.rightMargin = dp(8);
+        topRow.addView(miniNext, miniNextLp);
         topRow.addView(playPause, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)));
         playerBar.addView(topRow, new LinearLayout.LayoutParams(
@@ -300,26 +387,42 @@ final class NovaMusicPane extends NovaToolPane {
             }
         });
         playerBar.addView(seekBar);
+        seekBar.setVisibility(GONE);
 
         LinearLayout actionsRow = row();
         LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(32));
         actionsLp.topMargin = dp(6);
         playerBar.addView(actionsRow, actionsLp);
+        actionsRow.setVisibility(GONE);
+        miniProgressTrack = new FrameLayout(context);
+        miniProgressTrack.setBackgroundColor(0x2EFFFFFF);
+        LinearLayout.LayoutParams progLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(3));
+        progLp.topMargin = dp(8);
+        playerBar.addView(miniProgressTrack, progLp);
+        miniProgressFill = new View(context);
+        miniProgressFill.setBackgroundColor(NovaTheme.ACCENT);
+        miniProgressTrack.addView(miniProgressFill, new FrameLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT));
         TextView radioBtn = deskButton("Radio", false);
         radioBtn.setOnClickListener(v -> startRadio());
         downloadBtn = deskButton("Download", false);
         downloadBtn.setOnClickListener(v -> downloadCurrent());
         TextView shuffleBtn = deskButton("Shuffle off", false);
+        barShuffleBtn = shuffleBtn;
         shuffleBtn.setOnClickListener(v -> {
             shuffleMode = !shuffleMode;
             shuffleBtn.setText(shuffleMode ? "Shuffle on" : "Shuffle off");
+            refreshTransportLabels();
         });
         TextView repeatBtn = deskButton("Repeat off", false);
+        barRepeatBtn = repeatBtn;
         repeatBtn.setOnClickListener(v -> {
             repeatMode = (repeatMode + 1) % 3;
             repeatBtn.setText(repeatMode == 0 ? "Repeat off"
                     : repeatMode == 1 ? "Repeat all" : "Repeat one");
+            refreshTransportLabels();
         });
         sleepBtn = deskButton("Sleep off", false);
         sleepBtn.setOnClickListener(v -> cycleSleep());
@@ -343,7 +446,13 @@ final class NovaMusicPane extends NovaToolPane {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(170));
         embedLp.topMargin = dp(8);
         page.addView(embedHost, embedLp);
-        page.addView(playerBar);
+        embedHostPageLp = embedLp;
+        buildNowSheet();
+        LinearLayout.LayoutParams playerBarLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        playerBarLp.topMargin = dp(8);
+        playerBarLp.bottomMargin = dp(2);
+        page.addView(playerBar, playerBarLp);
 
         mediaSession = new android.media.session.MediaSession(context, "NovaMusic");
         sessionCallback = new android.media.session.MediaSession.Callback() {
@@ -407,6 +516,10 @@ final class NovaMusicPane extends NovaToolPane {
         if (sleepBtn != null) sleepBtn.setText("Sleep off");
         toast("Sleep timer \u2014 paused");
     };
+        if (!localMode && !spotifyMode && !likedMode && player == null && !embedActive
+                && queue.isEmpty()) {
+            showRecents();
+        }
     }
 
     /** Adopts playback held by MusicPlaybackService back into this pane:
@@ -441,6 +554,12 @@ final class NovaMusicPane extends NovaToolPane {
         }
         if (currentTitle != null && !currentTitle.isEmpty()) {
             nowPlaying.setText(currentTitle);
+            if (miniArt != null && currentTrack() != null) {
+                loadArtInto(miniArt, currentTrack(), false);
+            }
+            if (miniArtist != null && currentTrack() != null) {
+                miniArtist.setText(artistOf(currentTrack()));
+            }
             playerBar.setVisibility(VISIBLE);
             boolean playing = wasPlaying || embedActive
                     || (player != null && player.isPlaying());
@@ -456,16 +575,706 @@ final class NovaMusicPane extends NovaToolPane {
         dbg("adopted held playback title=" + currentTitle);
     }
 
+    // ---- now-playing sheet (Spotify/Meld style) ----
+
+    private void buildNowSheet() {
+        nowSheet = new FrameLayout(context);
+        nowSheet.setBackgroundColor(NovaTheme.BG);
+        nowSheet.setVisibility(GONE);
+        addView(nowSheet, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        sheetArtBg = new android.widget.ImageView(context);
+        sheetArtBg.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        sheetArtBg.setImageAlpha(150);
+        sheetArtBg.setContentDescription("Artwork");
+        nowSheet.addView(sheetArtBg, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        View scrim = new View(context);
+        android.graphics.drawable.GradientDrawable scrimGrad =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{0x33000000, 0xE6000000});
+        scrim.setBackground(scrimGrad);
+        nowSheet.addView(scrim, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        sheetContent = new LinearLayout(context);
+        sheetContent.setOrientation(LinearLayout.VERTICAL);
+        sheetContent.setPadding(dp(14), dp(8), dp(14), dp(12));
+        nowSheet.addView(sheetContent, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout handleRow = row();
+        npCloseBtn = text("\u25be", 18f, NovaTheme.TEXT);
+        npCloseBtn.setGravity(Gravity.CENTER);
+        npCloseBtn.setBackground(cell(20));
+        npCloseBtn.setContentDescription("Close player");
+        npCloseBtn.setOnClickListener(v -> collapseSheet());
+        handleRow.addView(npCloseBtn, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        sheetContent.addView(handleRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+
+        sheetLyricsSlot = new FrameLayout(context);
+        sheetLyricsSlot.setVisibility(GONE);
+        LinearLayout.LayoutParams lyricsSlotLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        lyricsSlotLp.topMargin = dp(8);
+        sheetContent.addView(sheetLyricsSlot, lyricsSlotLp);
+
+        sheetEmbedSlot = new FrameLayout(context);
+        sheetEmbedSlot.setBackground(cell(14));
+        sheetEmbedSlot.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(android.view.View v, android.graphics.Outline o) {
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(14));
+            }
+        });
+        sheetEmbedSlot.setClipToOutline(true);
+        sheetArt = new android.widget.ImageView(context);
+        sheetArt.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        sheetArt.setBackground(accentWash(14));
+        sheetArt.setContentDescription("Artwork");
+        sheetEmbedSlot.addView(sheetArt, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        LinearLayout.LayoutParams slotLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        slotLp.topMargin = dp(4);
+        sheetContent.addView(sheetEmbedSlot, slotLp);
+
+        LinearLayout titleRow = row();
+        LinearLayout titleLabels = new LinearLayout(context);
+        titleLabels.setOrientation(LinearLayout.VERTICAL);
+        npTitle = text("", 20f, NovaTheme.TEXT);
+        npTitle.setTypeface(NovaType.strong());
+        npTitle.setSingleLine(true);
+        npTitle.setEllipsize(TextUtils.TruncateAt.END);
+        titleLabels.addView(npTitle);
+        npArtist = text("", 13.5f, NovaTheme.TEXT);
+        npArtist.setSingleLine(true);
+        npArtist.setEllipsize(TextUtils.TruncateAt.END);
+        npArtist.setPadding(0, dp(2), 0, 0);
+        npArtist.setContentDescription("Artist");
+        npArtist.setOnClickListener(v -> {
+            Track ct = currentTrack();
+            if (ct != null) openArtistSheet(artistOf(ct));
+        });
+        titleLabels.addView(npArtist);
+        titleRow.addView(titleLabels, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        npLikeBtn = deskButton("\u2661", false);
+        npLikeBtn.setBackground(cell(20));
+        npLikeBtn.setContentDescription("Like");
+        npLikeBtn.setOnClickListener(v -> {
+            Track ct = currentTrack();
+            if (ct != null) toggleLike(ct);
+            Motion.pop(npLikeBtn, 0.8f, 0L, 200L);
+            refreshTransportLabels();
+        });
+        LinearLayout.LayoutParams likeLp = new LinearLayout.LayoutParams(dp(46), dp(40));
+        likeLp.leftMargin = dp(8);
+        titleRow.addView(npLikeBtn, likeLp);
+        TextView npDownloadBtn = deskButton("Save", false);
+        npDownloadBtn.setBackground(cell(20));
+        npDownloadBtn.setContentDescription("Download");
+        npDownloadBtn.setOnClickListener(v -> downloadCurrent());
+        LinearLayout.LayoutParams dlLp = new LinearLayout.LayoutParams(dp(62), dp(40));
+        dlLp.leftMargin = dp(8);
+        titleRow.addView(npDownloadBtn, dlLp);
+        LinearLayout.LayoutParams titleRowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleRowLp.topMargin = dp(12);
+        sheetContent.addView(titleRow, titleRowLp);
+
+        LinearLayout seekRow = row();
+        npCur = text("0:00", 10.5f, NovaTheme.DIM);
+        seekRow.addView(npCur);
+        sheetSeekSlot = new FrameLayout(context);
+        seekRow.addView(sheetSeekSlot, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        npDur = text("0:00", 10.5f, NovaTheme.DIM);
+        seekRow.addView(npDur);
+        LinearLayout.LayoutParams seekRowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        seekRowLp.topMargin = dp(6);
+        sheetContent.addView(seekRow, seekRowLp);
+
+        LinearLayout transport = row();
+        LinearLayout.LayoutParams transportLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
+        transportLp.topMargin = dp(6);
+        sheetContent.addView(transport, transportLp);
+        TextView npPrevBtn = deskButton("|\u25c0", false);
+        npPrevBtn.setBackground(cell(28));
+        npPrevBtn.setContentDescription("Previous");
+        npPrevBtn.setOnClickListener(v -> playPrev());
+        transport.addView(npPrevBtn, new LinearLayout.LayoutParams(dp(56), -1));
+        npPlayBtn = deskButton("Play", true);
+        npPlayBtn.setBackground(accent(28));
+        npPlayBtn.setOnClickListener(v -> {
+            togglePlay();
+            refreshTransportLabels();
+        });
+        LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(0, -1, 2.2f);
+        playLp.leftMargin = dp(10);
+        playLp.rightMargin = dp(10);
+        transport.addView(npPlayBtn, playLp);
+        TextView npNextBtn = deskButton("\u25b6|", false);
+        npNextBtn.setBackground(cell(28));
+        npNextBtn.setContentDescription("Next");
+        npNextBtn.setOnClickListener(v -> playNext());
+        transport.addView(npNextBtn, new LinearLayout.LayoutParams(dp(56), -1));
+
+        LinearLayout actions = row();
+        LinearLayout.LayoutParams actionsLp2 = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        actionsLp2.topMargin = dp(10);
+        sheetContent.addView(actions, actionsLp2);
+        npQueueBtn = deskButton("Queue", false);
+        npQueueBtn.setBackground(cell(22));
+        npQueueBtn.setOnClickListener(v -> toggleSheetQueue());
+        npSleepBtn = deskButton("Sleep off", false);
+        npSleepBtn.setBackground(cell(22));
+        npSleepBtn.setOnClickListener(v -> {
+            cycleSleep();
+            refreshTransportLabels();
+        });
+        npShuffleBtn = deskButton("Shuffle off", false);
+        npShuffleBtn.setBackground(cell(22));
+        npShuffleBtn.setOnClickListener(v -> {
+            shuffleMode = !shuffleMode;
+            refreshTransportLabels();
+        });
+        npLyricsBtn = deskButton("Lyrics", false);
+        npLyricsBtn.setBackground(cell(22));
+        npLyricsBtn.setOnClickListener(v -> toggleSheetLyrics());
+        npRadioBtn = deskButton("Radio", false);
+        npRadioBtn.setBackground(cell(22));
+        npRadioBtn.setOnClickListener(v -> startRadio());
+        npRepeatBtn = deskButton("Repeat off", false);
+        npRepeatBtn.setBackground(cell(22));
+        npRepeatBtn.setOnClickListener(v -> {
+            repeatMode = (repeatMode + 1) % 3;
+            refreshTransportLabels();
+        });
+        TextView[] actionBtns = {npQueueBtn, npSleepBtn, npShuffleBtn,
+                npLyricsBtn, npRadioBtn, npRepeatBtn};
+        for (int i = 0; i < actionBtns.length; i++) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1f);
+            if (i > 0) lp.leftMargin = dp(6);
+            actions.addView(actionBtns[i], lp);
+            actionBtns[i].setTextSize(10.5f);
+            actionBtns[i].setSingleLine(true);
+            actionBtns[i].setEllipsize(TextUtils.TruncateAt.END);
+        }
+
+        sheetQueueScroll = new ScrollView(context);
+        sheetQueueScroll.setVerticalScrollBarEnabled(false);
+        sheetQueueScroll.setVisibility(GONE);
+        sheetQueueList = new LinearLayout(context);
+        sheetQueueList.setOrientation(LinearLayout.VERTICAL);
+        sheetQueueList.setPadding(0, dp(2), 0, dp(10));
+        sheetQueueScroll.addView(sheetQueueList, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams queueLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        queueLp.topMargin = dp(8);
+        sheetContent.addView(sheetQueueScroll, queueLp);
+    }
+
+    private void expandSheet() {
+        if (nowSheet == null || sheetOpen) return;
+        if (playerBar == null || playerBar.getVisibility() != VISIBLE) return;
+        if (currentTrack() == null && (currentTitle == null || currentTitle.isEmpty())) return;
+        sheetOpen = true;
+        embedWindowHeld = true;
+        collapseEmbedWindow();
+        nowSheet.setVisibility(VISIBLE);
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            int h = pageRoot != null && pageRoot.getHeight() > 0
+                    ? pageRoot.getHeight() : dp(600);
+            nowSheet.setTranslationY(h);
+            nowSheet.animate().translationY(0f).setDuration(260L)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                    .start();
+        }
+        if (seekBar != null && sheetSeekSlot != null) {
+            if (seekBar.getParent() != null) {
+                ((ViewGroup) seekBar.getParent()).removeView(seekBar);
+            }
+            sheetSeekSlot.addView(seekBar, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            seekBar.setVisibility(VISIBLE);
+        }
+        updateSheetArt();
+        updateSheetLabels();
+        refreshTransportLabels();
+        rebuildQueueList();
+    }
+
+    private void collapseSheet() {
+        if (nowSheet == null || !sheetOpen) return;
+        sheetOpen = false;
+        embedWindowHeld = false;
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            int h = nowSheet.getHeight() > 0 ? nowSheet.getHeight() : dp(600);
+            nowSheet.animate().translationY(h).setDuration(220L)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.2f))
+                    .withEndAction(() -> {
+                        nowSheet.setVisibility(GONE);
+                        nowSheet.setTranslationY(0f);
+                    })
+                    .start();
+        } else {
+            nowSheet.setVisibility(GONE);
+        }
+        if (seekBar != null && playerBar != null) {
+            if (seekBar.getParent() != null) {
+                ((ViewGroup) seekBar.getParent()).removeView(seekBar);
+            }
+            playerBar.addView(seekBar, 1, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            seekBar.setVisibility(GONE);
+        }
+        moveLyricsToPage();
+        sheetLyricsShown = false;
+        sheetQueueShown = false;
+        if (sheetLyricsSlot != null) sheetLyricsSlot.setVisibility(GONE);
+        if (sheetEmbedSlot != null) sheetEmbedSlot.setVisibility(VISIBLE);
+        if (sheetQueueScroll != null) sheetQueueScroll.setVisibility(GONE);
+        moveEmbedHostToPage();
+    }
+
+    private void moveEmbedHostToPage() {
+        if (embedHost == null || pageRoot == null) return;
+        if (embedHost.getParent() != pageRoot) {
+            if (embedHost.getParent() != null) {
+                ((ViewGroup) embedHost.getParent()).removeView(embedHost);
+            }
+            pageRoot.addView(embedHost, embedHostPageLp);
+            embedSyncRegistered = false;
+            registerEmbedSync();
+        }
+        embedHost.post(() -> syncEmbedWindow());
+    }
+
+    private void updateSheetArt() {
+        if (!sheetOpen) return;
+        Track ct = currentTrack();
+        if (ct != null && sheetArtBg != null) loadArtInto(sheetArtBg, ct, true);
+        // The sheet shows artwork (Spotify/Meld style); the video keeps
+        // playing in the page embed surface behind the sheet with its
+        // overlay window held collapsed.
+        moveEmbedHostToPage();
+        sheetArt.setVisibility(VISIBLE);
+        if (ct != null) loadArtInto(sheetArt, ct, true);
+        updateSheetLabels();
+    }
+
+    private void updateSheetLabels() {
+        if (npTitle == null) return;
+        Track ct = currentTrack();
+        if (ct != null) {
+            npTitle.setText(ct.title == null ? "" : ct.title);
+            npArtist.setText(artistOf(ct));
+        } else if (currentTitle != null) {
+            npTitle.setText(currentTitle);
+            npArtist.setText("");
+        }
+        if (miniArtist != null) {
+            Track mct = currentTrack();
+            miniArtist.setText(mct == null ? "" : artistOf(mct));
+        }
+    }
+
+    private void refreshTransportLabels() {
+        if (playPause != null && npPlayBtn != null) {
+            String t = String.valueOf(playPause.getText());
+            if (t.startsWith("Pause")) npPlayBtn.setText("\u2016 Pause");
+            else if (t.startsWith("Play")) npPlayBtn.setText("\u25b6 Play");
+            else npPlayBtn.setText(t);
+        }
+        if (npShuffleBtn != null) npShuffleBtn.setText("Shuffle");
+        if (barShuffleBtn != null) {
+            barShuffleBtn.setText(shuffleMode ? "Shuffle on" : "Shuffle off");
+        }
+        String rp = repeatMode == 0 ? "Repeat off"
+                : repeatMode == 1 ? "Repeat all" : "Repeat one";
+        if (npRepeatBtn != null) npRepeatBtn.setText("Repeat");
+        if (barRepeatBtn != null) barRepeatBtn.setText(rp);
+        if (npSleepBtn != null && sleepBtn != null) {
+            npSleepBtn.setText(sleepIdx == 0 ? "Sleep" : String.valueOf(sleepBtn.getText()));
+        }
+        boolean liked = isLiked(currentTrack());
+        if (npLikeBtn != null) npLikeBtn.setText(liked ? "\u2665" : "\u2661");
+        stylePill(npShuffleBtn, shuffleMode);
+        stylePill(npRepeatBtn, repeatMode != 0);
+        stylePill(npLyricsBtn, sheetLyricsShown);
+        stylePill(npLikeBtn, liked);
+        stylePill(npSleepBtn, sleepIdx != 0);
+    }
+
+    private void stylePill(TextView b, boolean on) {
+        if (b == null) return;
+        b.setBackground(on ? accent(22) : cell(22));
+        b.setTextColor(on ? NovaTheme.BG : NovaTheme.TEXT);
+    }
+
+    private void playNext() {
+        if (queue.isEmpty()) return;
+        if (shuffleMode && queue.size() > 1) {
+            int next = (int) (Math.random() * queue.size());
+            if (next == queueIndex) next = (next + 1) % queue.size();
+            playAt(next);
+        } else if (queueIndex + 1 < queue.size()) {
+            playAt(queueIndex + 1);
+        } else if (repeatMode == 1) {
+            playAt(0);
+        }
+    }
+
+    private void playPrev() {
+        if (queueIndex > 0) playAt(queueIndex - 1);
+    }
+
+    private void rebuildQueueList() {
+        if (sheetQueueList == null) return;
+        sheetQueueList.removeAllViews();
+        for (int i = 0; i < queue.size(); i++) {
+            final int index = i;
+            Track t = queue.get(i);
+            LinearLayout r = new LinearLayout(context);
+            r.setOrientation(LinearLayout.HORIZONTAL);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPadding(dp(8), dp(8), dp(8), dp(8));
+            r.setBackground(i == queueIndex ? accentWash(12) : cell(12));
+            r.setClickable(true);
+            android.widget.ImageView th = new android.widget.ImageView(context);
+            th.setBackground(accentWash(10));
+            th.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            loadArtInto(th, t, false);
+            r.addView(th, new LinearLayout.LayoutParams(dp(36), dp(36)));
+            LinearLayout labels = new LinearLayout(context);
+            labels.setOrientation(LinearLayout.VERTICAL);
+            labels.setPadding(dp(10), 0, 0, 0);
+            TextView title = text(t.title, 13.5f, NovaTheme.TEXT);
+            title.setTypeface(NovaType.strong());
+            title.setSingleLine(true);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            labels.addView(title);
+            if (t.subtitle != null && !t.subtitle.isEmpty()) {
+                TextView sub = text(t.subtitle, 11f, NovaTheme.DIM);
+                sub.setSingleLine(true);
+                sub.setEllipsize(TextUtils.TruncateAt.END);
+                sub.setPadding(0, dp(2), 0, 0);
+                labels.addView(sub);
+            }
+            r.addView(labels, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            Motion.applyPressSoft(r);
+            r.setOnClickListener(v -> playAt(index));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(6);
+            sheetQueueList.addView(r, lp);
+        }
+    }
+
+    private void toggleSheetQueue() {
+        if (sheetQueueScroll == null) return;
+        if (sheetQueueShown) {
+            sheetQueueShown = false;
+            sheetQueueScroll.setVisibility(GONE);
+        } else {
+            sheetQueueShown = true;
+            sheetQueueScroll.setVisibility(VISIBLE);
+            rebuildQueueList();
+            if (sheetLyricsShown) toggleSheetLyrics();
+        }
+    }
+
+    private void toggleSheetLyrics() {
+        if (sheetLyricsSlot == null) return;
+        if (sheetLyricsShown) {
+            sheetLyricsShown = false;
+            sheetLyricsSlot.setVisibility(GONE);
+            if (sheetEmbedSlot != null) sheetEmbedSlot.setVisibility(VISIBLE);
+            moveLyricsToPage();
+        } else {
+            sheetLyricsShown = true;
+            moveLyricsToSheet();
+            sheetLyricsSlot.setVisibility(VISIBLE);
+            if (sheetEmbedSlot != null) sheetEmbedSlot.setVisibility(GONE);
+            if (lyricsScroll != null) {
+                lyricsScroll.setVisibility(VISIBLE);
+                if (lyricLines.isEmpty()) fetchLyricsForCurrent();
+            }
+            if (sheetQueueShown) toggleSheetQueue();
+        }
+    }
+
+    private void moveLyricsToSheet() {
+        if (lyricsScroll == null || sheetLyricsSlot == null) return;
+        if (lyricsScroll.getParent() != sheetLyricsSlot) {
+            if (lyricsScroll.getParent() != null) {
+                ((ViewGroup) lyricsScroll.getParent()).removeView(lyricsScroll);
+            }
+            sheetLyricsSlot.addView(lyricsScroll, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+    }
+
+    private void moveLyricsToPage() {
+        if (lyricsScroll == null || pageRoot == null || playerBar == null) return;
+        if (lyricsScroll.getParent() != pageRoot) {
+            if (lyricsScroll.getParent() != null) {
+                ((ViewGroup) lyricsScroll.getParent()).removeView(lyricsScroll);
+            }
+            int idx = pageRoot.indexOfChild(playerBar);
+            pageRoot.addView(lyricsScroll, Math.max(0, idx), lyricsLp);
+        }
+    }
+
+    private String artistOf(Track t) {
+        return artistOf(t == null ? null : t.subtitle);
+    }
+
+    private String artistOf(String subtitle) {
+        if (subtitle == null) return "";
+        int cut = subtitle.indexOf(" \u00b7 ");
+        int cut2 = subtitle.indexOf(" \u2022 ");
+        int use = cut < 0 ? cut2 : cut2 < 0 ? cut : Math.min(cut, cut2);
+        return use > 0 ? subtitle.substring(0, use) : subtitle;
+    }
+
+    private void setMiniProgress(double frac) {
+        if (miniProgressFill == null || miniProgressTrack == null) return;
+        int w = miniProgressTrack.getWidth();
+        if (w <= 0) return;
+        int fw = (int) Math.round(w * Math.max(0, Math.min(1, frac)));
+        ViewGroup.LayoutParams lp = miniProgressFill.getLayoutParams();
+        if (lp == null) {
+            lp = new FrameLayout.LayoutParams(fw, ViewGroup.LayoutParams.MATCH_PARENT);
+        }
+        if (lp.width != fw) {
+            lp.width = fw;
+            miniProgressFill.setLayoutParams(lp);
+        }
+    }
+
+    private void buildArtistSheet() {
+        artistSheet = new FrameLayout(context);
+        artistSheet.setBackgroundColor(NovaTheme.BG);
+        artistSheet.setVisibility(GONE);
+        addView(artistSheet, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        ScrollView sc = new ScrollView(context);
+        sc.setVerticalScrollBarEnabled(false);
+        LinearLayout col = new LinearLayout(context);
+        col.setOrientation(LinearLayout.VERTICAL);
+        FrameLayout hero = new FrameLayout(context);
+        artistHero = new android.widget.ImageView(context);
+        artistHero.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        artistHero.setBackground(accentWash(0));
+        artistHero.setContentDescription("Artist artwork");
+        hero.addView(artistHero, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        View heroScrim = new View(context);
+        android.graphics.drawable.GradientDrawable heroGrad =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{0x00000000, 0xD9000000});
+        heroScrim.setBackground(heroGrad);
+        hero.addView(heroScrim, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        TextView back = text("\u25c0", 15f, NovaTheme.TEXT);
+        back.setGravity(Gravity.CENTER);
+        back.setBackground(cell(20));
+        back.setContentDescription("Back");
+        back.setOnClickListener(v -> hideArtistSheet());
+        FrameLayout.LayoutParams backLp = new FrameLayout.LayoutParams(dp(40), dp(40));
+        backLp.leftMargin = dp(12);
+        backLp.topMargin = dp(12);
+        hero.addView(back, backLp);
+        artistNameView = text("", 24f, NovaTheme.TEXT);
+        artistNameView.setTypeface(NovaType.strong());
+        artistNameView.setSingleLine(true);
+        artistNameView.setEllipsize(TextUtils.TruncateAt.END);
+        artistNameView.setPadding(dp(16), 0, dp(16), dp(12));
+        hero.addView(artistNameView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM));
+        col.addView(hero, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(210)));
+        LinearLayout body = new LinearLayout(context);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(16), 0, dp(16), dp(16));
+        LinearLayout acts = row();
+        TextView radioPill = deskButton("Radio", false);
+        radioPill.setBackground(cell(22));
+        radioPill.setOnClickListener(v -> startArtistRadio());
+        acts.addView(radioPill, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(46)));
+        TextView playPill = deskButton("\u25b6 Play", true);
+        playPill.setBackground(accent(23));
+        playPill.setOnClickListener(v -> playArtistTop());
+        LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        playLp.leftMargin = dp(10);
+        acts.addView(playPill, playLp);
+        LinearLayout.LayoutParams actsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+        actsLp.topMargin = dp(14);
+        body.addView(acts, actsLp);
+        TextView topHeader = text("Top tracks", 18f, NovaTheme.ACCENT);
+        topHeader.setTypeface(NovaType.strong());
+        topHeader.setPadding(0, dp(18), 0, dp(6));
+        body.addView(topHeader);
+        artistList = new LinearLayout(context);
+        artistList.setOrientation(LinearLayout.VERTICAL);
+        body.addView(artistList);
+        col.addView(body);
+        sc.addView(col, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        artistSheet.addView(sc, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void hideArtistSheet() {
+        if (artistSheet == null || artistSheet.getVisibility() != VISIBLE) return;
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            int h = artistSheet.getHeight() > 0 ? artistSheet.getHeight() : dp(600);
+            artistSheet.animate().translationY(h).setDuration(200L)
+                    .withEndAction(() -> {
+                        artistSheet.setVisibility(GONE);
+                        artistSheet.setTranslationY(0f);
+                    })
+                    .start();
+        } else {
+            artistSheet.setVisibility(GONE);
+        }
+    }
+
+    private void openArtistSheet(String artist) {
+        if (artist == null || artist.isEmpty() || !isAttachedToWindow()) return;
+        if (artistSheet == null) buildArtistSheet();
+        artistNameView.setText(artist);
+        artistList.removeAllViews();
+        artistTracks.clear();
+        artistSheet.setVisibility(VISIBLE);
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            int h = artistSheet.getHeight() > 0 ? artistSheet.getHeight() : dp(600);
+            artistSheet.setTranslationY(h);
+            artistSheet.animate().translationY(0f).setDuration(240L)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                    .start();
+        }
+        IO.execute(() -> {
+            java.util.List<Track> out = new java.util.ArrayList<>();
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (Track t : queue) {
+                if (artist.equalsIgnoreCase(artistOf(t)) && seen.add(trackKey(t))) out.add(t);
+            }
+            try {
+                for (Track t : searchYouTube(artist)) {
+                    if (seen.add(trackKey(t))) out.add(t);
+                    if (out.size() >= 12) break;
+                }
+            } catch (RuntimeException ignored) { }
+            final java.util.List<Track> tracks = out;
+            main.post(() -> {
+                if (!isAttachedToWindow() || artistSheet == null
+                        || artistSheet.getVisibility() != VISIBLE) return;
+                artistTracks.clear();
+                artistTracks.addAll(tracks);
+                if (!tracks.isEmpty()) loadArtInto(artistHero, tracks.get(0), true);
+                artistList.removeAllViews();
+                for (int i = 0; i < tracks.size(); i++) {
+                    final int index = i;
+                    Track t = tracks.get(i);
+                    LinearLayout r = new LinearLayout(context);
+                    r.setOrientation(LinearLayout.HORIZONTAL);
+                    r.setGravity(Gravity.CENTER_VERTICAL);
+                    r.setPadding(dp(4), dp(8), dp(4), dp(8));
+                    r.setClickable(true);
+                    android.widget.ImageView th = new android.widget.ImageView(context);
+                    th.setBackground(accentWash(10));
+                    th.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+                    loadArtInto(th, t, false);
+                    r.addView(th, new LinearLayout.LayoutParams(dp(48), dp(48)));
+                    LinearLayout labels = new LinearLayout(context);
+                    labels.setOrientation(LinearLayout.VERTICAL);
+                    labels.setPadding(dp(12), 0, 0, 0);
+                    TextView title = text(t.title, 14.5f, NovaTheme.TEXT);
+                    title.setTypeface(NovaType.strong());
+                    title.setSingleLine(true);
+                    title.setEllipsize(TextUtils.TruncateAt.END);
+                    labels.addView(title);
+                    if (t.subtitle != null && !t.subtitle.isEmpty()) {
+                        TextView sub = text(t.subtitle, 11.5f, NovaTheme.DIM);
+                        sub.setSingleLine(true);
+                        sub.setEllipsize(TextUtils.TruncateAt.END);
+                        sub.setPadding(0, dp(2), 0, 0);
+                        labels.addView(sub);
+                    }
+                    r.addView(labels, new LinearLayout.LayoutParams(0,
+                            ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    Motion.applyPressSoft(r);
+                    r.setOnClickListener(v -> {
+                        hideArtistSheet();
+                        showTracks(new java.util.ArrayList<>(artistTracks), false);
+                        playAt(index);
+                    });
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT);
+                    lp.bottomMargin = dp(4);
+                    artistList.addView(r, lp);
+                }
+            });
+        });
+    }
+
+    private void playArtistTop() {
+        if (artistTracks.isEmpty()) return;
+        hideArtistSheet();
+        showTracks(new java.util.ArrayList<>(artistTracks), false);
+        playAt(0);
+    }
+
+    private void startArtistRadio() {
+        String seed = null;
+        for (Track t : artistTracks) {
+            if (t.videoId != null) {
+                seed = t.videoId;
+                break;
+            }
+        }
+        if (seed == null) {
+            toast("Radio unavailable for this artist");
+            return;
+        }
+        final String videoId = seed;
+        IO.execute(() -> {
+            List<Track> radio = fetchRadio(videoId);
+            main.post(() -> {
+                if (!isAttachedToWindow()) return;
+                if (radio.isEmpty()) {
+                    toast("Radio unavailable for this artist");
+                    return;
+                }
+                hideArtistSheet();
+                showTracks(radio, false);
+                playAt(0);
+            });
+        });
+    }
+
     private void publishSession(boolean playing) {
         if (mediaSession == null) return;
         try {
             String artist = "";
             if (queueIndex >= 0 && queueIndex < queue.size()) {
-                String sub = queue.get(queueIndex).subtitle;
-                if (sub != null) {
-                    int cut = sub.indexOf(" \u00b7 ");
-                    artist = cut > 0 ? sub.substring(0, cut) : sub;
-                }
+                artist = artistOf(queue.get(queueIndex));
             }
             long duration = 0;
             long position = 0;
@@ -478,6 +1287,13 @@ final class NovaMusicPane extends NovaToolPane {
             android.media.MediaMetadata.Builder meta = new android.media.MediaMetadata.Builder()
                     .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, currentTitle)
                     .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, artist);
+            Track ct = currentTrack();
+            if (ct != null) {
+                android.graphics.Bitmap art = ART_CACHE.get(trackKey(ct) + "|S");
+                if (art != null) {
+                    meta.putBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART, art);
+                }
+            }
             if (duration > 0) {
                 meta.putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, duration);
             }
@@ -500,8 +1316,9 @@ final class NovaMusicPane extends NovaToolPane {
     private void restyleTabs(TextView active, TextView... all) {
         for (TextView tab : all) {
             boolean on = tab == active;
-            tab.setBackground(on ? accent(10) : null);
+            tab.setBackground(on ? accent(18) : cell(18));
             tab.setTextColor(on ? NovaTheme.BG : NovaTheme.TEXT);
+            if (on) Motion.pop(tab, 0.92f, 0L, 180L);
         }
     }
 
@@ -529,6 +1346,7 @@ final class NovaMusicPane extends NovaToolPane {
     private void search() {
         String query = queryInput.getText().toString().trim();
         if (query.isEmpty()) return;
+        likedMode = false;
         lastQuery = query;
         if (spotifyMode) {
             searchSpotify(query);
@@ -623,24 +1441,287 @@ final class NovaMusicPane extends NovaToolPane {
     }
 
     private void highlightPlayingRow() {
-        for (int i = 0; i < rowTiles.size(); i++) {
-            TextView t = rowTiles.get(i);
+        for (int i = 0; i < rowViews.size(); i++) {
             boolean on = i == queueIndex;
-            t.setBackground(on ? accent(10) : accentWash(10));
-            t.setTextColor(on ? NovaTheme.BG : NovaTheme.ACCENT);
+            rowViews.get(i).setBackground(on ? accentWash(16) : null);
+            if (i < rowTitles.size()) {
+                rowTitles.get(i).setTextColor(on ? NovaTheme.ACCENT : NovaTheme.TEXT);
+            }
+        }
+        if (sheetOpen) rebuildQueueList();
+    }
+
+    private String trackKey(Track t) {
+        if (t == null) return "";
+        if (t.videoId != null) return "v:" + t.videoId;
+        if (t.localUri != null) return "l:" + t.localUri;
+        if (t.spotifyId != null) return "s:" + t.spotifyId;
+        return "t:" + (t.title == null ? "" : t.title) + "|" + (t.subtitle == null ? "" : t.subtitle);
+    }
+
+    private Track currentTrack() {
+        return queueIndex >= 0 && queueIndex < queue.size() ? queue.get(queueIndex) : null;
+    }
+
+    private android.content.SharedPreferences musicPrefs() {
+        return context.getSharedPreferences("nova_music", Context.MODE_PRIVATE);
+    }
+
+    private static String encField(String v) {
+        try {
+            return java.net.URLEncoder.encode(v == null ? "" : v, "UTF-8");
+        } catch (Exception e) {
+            return v == null ? "" : v;
         }
     }
 
+    private static String decField(String v) {
+        try {
+            return java.net.URLDecoder.decode(v == null ? "" : v, "UTF-8");
+        } catch (Exception e) {
+            return v == null ? "" : v;
+        }
+    }
+
+    private String trackLine(Track t) {
+        return trackKey(t) + "\t" + encField(t.title) + "\t" + encField(t.subtitle) + "\t"
+                + encField(t.videoId) + "\t" + encField(t.spotifyId) + "\t"
+                + encField(t.localUri == null ? "" : t.localUri.toString());
+    }
+
+    private Track parseTrackLine(String line) {
+        String[] p = line.split("\t", -1);
+        if (p.length < 6) return null;
+        Track t = new Track();
+        t.title = decField(p[1]);
+        t.subtitle = decField(p[2]);
+        String vid = decField(p[3]);
+        t.videoId = vid.isEmpty() ? null : vid;
+        String sid = decField(p[4]);
+        t.spotifyId = sid.isEmpty() ? null : sid;
+        String uri = decField(p[5]);
+        t.localUri = uri.isEmpty() ? null : android.net.Uri.parse(uri);
+        return t;
+    }
+
+    private boolean isLiked(Track t) {
+        if (t == null) return false;
+        return musicPrefs().getStringSet("liked_keys",
+                java.util.Collections.emptySet()).contains(trackKey(t));
+    }
+
+    private void toggleLike(Track t) {
+        if (t == null) return;
+        android.content.SharedPreferences prefs = musicPrefs();
+        String key = trackKey(t);
+        java.util.Set<String> keys = new java.util.HashSet<>(
+                prefs.getStringSet("liked_keys", java.util.Collections.emptySet()));
+        String data = prefs.getString("liked_data", "");
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        if (!data.isEmpty()) lines.addAll(java.util.Arrays.asList(data.split("\n")));
+        if (keys.contains(key)) {
+            keys.remove(key);
+            java.util.List<String> kept = new java.util.ArrayList<>();
+            for (String l : lines) {
+                if (!l.startsWith(key + "\t")) kept.add(l);
+            }
+            lines = kept;
+        } else {
+            keys.add(key);
+            lines.add(trackLine(t));
+        }
+        prefs.edit().putStringSet("liked_keys", keys)
+                .putString("liked_data", String.join("\n", lines)).apply();
+    }
+
+    private java.util.List<Track> loadLikedTracks() {
+        java.util.List<Track> out = new java.util.ArrayList<>();
+        String data = musicPrefs().getString("liked_data", "");
+        if (!data.isEmpty()) {
+            for (String l : data.split("\n")) {
+                Track t = parseTrackLine(l);
+                if (t != null) out.add(t);
+            }
+        }
+        java.util.Collections.reverse(out);
+        return out;
+    }
+
+    private void loadLiked() {
+        showTracks(loadLikedTracks(), false);
+    }
+
+    private void recordHistory(Track t) {
+        if (t == null) return;
+        android.content.SharedPreferences prefs = musicPrefs();
+        String key = trackKey(t);
+        String data = prefs.getString("history_data", "");
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        if (!data.isEmpty()) {
+            for (String l : data.split("\n")) {
+                if (!l.startsWith(key + "\t")) lines.add(l);
+            }
+        }
+        lines.add(0, trackLine(t));
+        while (lines.size() > 30) lines.remove(lines.size() - 1);
+        prefs.edit().putString("history_data", String.join("\n", lines)).apply();
+    }
+
+    private java.util.List<Track> loadHistory() {
+        java.util.List<Track> out = new java.util.ArrayList<>();
+        String data = musicPrefs().getString("history_data", "");
+        if (!data.isEmpty()) {
+            for (String l : data.split("\n")) {
+                Track t = parseTrackLine(l);
+                if (t != null) out.add(t);
+            }
+        }
+        return out;
+    }
+
+    private void showRecents() {
+        java.util.List<Track> rec = loadHistory();
+        list.animate().cancel();
+        list.setAlpha(1f);
+        list.removeAllViews();
+        queue.clear();
+        queue.addAll(rec);
+        rowViews.clear();
+        rowTitles.clear();
+        queueIndex = -1;
+        setStatus("");
+        if (rec.isEmpty()) return;
+        TextView header = text("Listen again", 19f, NovaTheme.ACCENT);
+        header.setTypeface(NovaType.strong());
+        header.setPadding(dp(4), dp(12), dp(4), dp(10));
+        list.addView(header);
+        android.widget.HorizontalScrollView horiz =
+                new android.widget.HorizontalScrollView(context);
+        horiz.setHorizontalScrollBarEnabled(false);
+        LinearLayout cards = new LinearLayout(context);
+        cards.setOrientation(LinearLayout.HORIZONTAL);
+        cards.setPadding(dp(2), 0, dp(2), dp(4));
+        horiz.addView(cards, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        for (int i = 0; i < rec.size(); i++) {
+            final int index = i;
+            Track t = rec.get(i);
+            FrameLayout card = new FrameLayout(context);
+            card.setBackground(accentWash(14));
+            card.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                @Override public void getOutline(android.view.View v,
+                                                 android.graphics.Outline o) {
+                    o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(14));
+                }
+            });
+            card.setClipToOutline(true);
+            card.setClickable(true);
+            android.widget.ImageView art = new android.widget.ImageView(context);
+            art.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            card.addView(art, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            loadArtInto(art, t, false);
+            View shade = new View(context);
+            android.graphics.drawable.GradientDrawable shadeGrad =
+                    new android.graphics.drawable.GradientDrawable(
+                            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                            new int[]{0x00000000, 0xC0000000});
+            shade.setBackground(shadeGrad);
+            card.addView(shade, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(58), Gravity.BOTTOM));
+            TextView ct = text(t.title, 12f, NovaTheme.TEXT);
+            ct.setTypeface(NovaType.strong());
+            ct.setMaxLines(2);
+            ct.setEllipsize(TextUtils.TruncateAt.END);
+            ct.setPadding(dp(8), dp(6), dp(8), dp(8));
+            card.addView(ct, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM));
+            Motion.applyPressSoft(card);
+            card.setOnClickListener(v -> playAt(index));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(124), dp(124));
+            lp.rightMargin = dp(10);
+            cards.addView(card, lp);
+        }
+        list.addView(horiz, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private android.graphics.Bitmap fetchArtBitmap(Track t, boolean large) {
+        try {
+            if (t.localUri != null) {
+                android.media.MediaMetadataRetriever mmr =
+                        new android.media.MediaMetadataRetriever();
+                try {
+                    mmr.setDataSource(context, t.localUri);
+                    byte[] pic = mmr.getEmbeddedPicture();
+                    if (pic != null) {
+                        return android.graphics.BitmapFactory.decodeByteArray(pic, 0, pic.length);
+                    }
+                } finally {
+                    mmr.release();
+                }
+                return null;
+            }
+            if (t.videoId != null) {
+                String url = "https://i.ytimg.com/vi/" + t.videoId + "/"
+                        + (large ? "hqdefault.jpg" : "mqdefault.jpg");
+                java.net.HttpURLConnection c =
+                        (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+                c.setConnectTimeout(8000);
+                c.setReadTimeout(8000);
+                c.setRequestProperty("User-Agent", "Mozilla/5.0");
+                try {
+                    return android.graphics.BitmapFactory.decodeStream(c.getInputStream());
+                } finally {
+                    c.disconnect();
+                }
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    private void loadArtInto(android.widget.ImageView iv, Track t, boolean large) {
+        if (iv == null || t == null) return;
+        final String key = trackKey(t) + (large ? "|L" : "|S");
+        iv.setTag(key);
+        android.graphics.Bitmap cached = ART_CACHE.get(key);
+        if (cached != null) {
+            iv.setImageBitmap(cached);
+            return;
+        }
+        ART_IO.execute(() -> {
+            android.graphics.Bitmap b = fetchArtBitmap(t, large);
+            if (b == null) return;
+            ART_CACHE.put(key, b);
+            main.post(() -> {
+                if (key.equals(iv.getTag())) {
+                    iv.setAlpha(0f);
+                    iv.setImageBitmap(b);
+                    iv.animate().alpha(1f).setDuration(220L).start();
+                }
+            });
+        });
+    }
+
     private void showTracks(List<Track> tracks, boolean local) {
+        list.animate().cancel();
+        list.setAlpha(0f);
         list.removeAllViews();
         queue.clear();
         queue.addAll(tracks);
-        rowTiles.clear();
+        rowViews.clear();
+        rowTitles.clear();
         queueIndex = -1;
         if (tracks.isEmpty()) {
-            setStatus(local ? "No songs found on this device."
-                    : lastFetchOk ? "No results for \u201c" + lastQuery + "\u201d"
-                            : "No connection \u2014 check your network");
+            if (likedMode) {
+                setStatus("No liked songs");
+            } else {
+                setStatus(local ? "No songs found on this device."
+                        : lastFetchOk ? "No results for \u201c" + lastQuery + "\u201d"
+                                : "No connection \u2014 check your network");
+            }
+            list.setAlpha(1f);
             return;
         }
         setStatus("");
@@ -650,15 +1731,22 @@ final class NovaMusicPane extends NovaToolPane {
             LinearLayout rowItem = new LinearLayout(context);
             rowItem.setOrientation(LinearLayout.HORIZONTAL);
             rowItem.setGravity(Gravity.CENTER_VERTICAL);
-            rowItem.setPadding(dp(12), dp(10), dp(12), dp(10));
-            rowItem.setBackground(cell(16));
+            rowItem.setPadding(dp(12), dp(8), dp(12), dp(8));
             rowItem.setClickable(true);
             rowItem.setFocusable(true);
-            TextView tile = text("\u266a", 16f, NovaTheme.ACCENT);
-            tile.setGravity(Gravity.CENTER);
+            android.widget.ImageView tile = new android.widget.ImageView(context);
             tile.setBackground(accentWash(10));
-            rowTiles.add(tile);
-            rowItem.addView(tile, new LinearLayout.LayoutParams(dp(40), dp(40)));
+            tile.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            tile.setContentDescription(track.title);
+            tile.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                @Override public void getOutline(android.view.View v,
+                                                 android.graphics.Outline o) {
+                    o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(8));
+                }
+            });
+            tile.setClipToOutline(true);
+            rowItem.addView(tile, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            loadArtInto(tile, track, false);
             LinearLayout labels = new LinearLayout(context);
             labels.setOrientation(LinearLayout.VERTICAL);
             labels.setPadding(dp(10), 0, 0, 0);
@@ -667,15 +1755,36 @@ final class NovaMusicPane extends NovaToolPane {
             title.setSingleLine(true);
             title.setEllipsize(TextUtils.TruncateAt.END);
             labels.addView(title);
+            rowTitles.add(title);
             if (track.subtitle != null && !track.subtitle.isEmpty()) {
                 TextView sub = text(track.subtitle, 11.5f, NovaTheme.DIM);
                 sub.setSingleLine(true);
                 sub.setEllipsize(TextUtils.TruncateAt.END);
                 sub.setPadding(0, dp(2), 0, 0);
                 labels.addView(sub);
+                final Track subTrack = track;
+                sub.setContentDescription("Artist");
+                sub.setOnClickListener(v -> openArtistSheet(artistOf(subTrack)));
             }
             rowItem.addView(labels, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            final Track heartTrack = track;
+            boolean likedNow = isLiked(heartTrack);
+            TextView heart = text(likedNow ? "\u2665" : "\u2661", 17f,
+                    likedNow ? NovaTheme.ACCENT : NovaTheme.DIM);
+            heart.setPadding(dp(10), dp(8), dp(6), dp(8));
+            heart.setContentDescription("Like");
+            heart.setOnClickListener(v -> {
+                toggleLike(heartTrack);
+                boolean now = isLiked(heartTrack);
+                heart.setText(now ? "\u2665" : "\u2661");
+                heart.setTextColor(now ? NovaTheme.ACCENT : NovaTheme.DIM);
+                Motion.pop(heart, 0.75f, 0L, 200L);
+                refreshTransportLabels();
+            });
+            rowItem.addView(heart, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            rowViews.add(rowItem);
             Motion.applyPressSoft(rowItem);
             rowItem.setOnClickListener(v -> playAt(index));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -683,6 +1792,7 @@ final class NovaMusicPane extends NovaToolPane {
             lp.bottomMargin = dp(8);
             list.addView(rowItem, lp);
         }
+        list.animate().alpha(1f).setDuration(180L).start();
         highlightPlayingRow();
     }
 
@@ -798,7 +1908,7 @@ final class NovaMusicPane extends NovaToolPane {
     /** Sizes the embed overlay window over embedHost while the pane is
      *  visible; collapses it to 1x1 otherwise (background playback). */
     private void syncEmbedWindow() {
-        boolean show = embedView != null && embedHost != null
+        boolean show = embedView != null && embedHost != null && !embedWindowHeld
                 && embedHost.getVisibility() == VISIBLE && embedHost.isShown()
                 && embedHost.getWidth() > 0 && embedHost.getHeight() > 0
                 && getWindowVisibility() == VISIBLE;
@@ -1034,12 +2144,14 @@ final class NovaMusicPane extends NovaToolPane {
         embedHost.post(() -> syncEmbedWindow());
         playerBar.setVisibility(VISIBLE);
         nowPlaying.setText(track.title);
+        updateSheetLabels();
         playPause.setText("Loading\u2026");
         // Play through the real YouTube Music web player in the WebView:
         // the site mints its own tokens and plays with its own player,
         // bypassing our extraction/token problems entirely.
         String embedUrl = "https://music.youtube.com/watch?v=" + track.videoId;
         embedView.loadUrl(embedUrl);
+        if (sheetOpen) updateSheetArt();
     }
 
     private void stopEmbed() {
@@ -1081,6 +2193,11 @@ final class NovaMusicPane extends NovaToolPane {
                                     if (parts.length > 2) {
                                         lastEmbedPlaying = !"1".equals(parts[2]);
                                     }
+                                    if (sheetOpen && npCur != null) {
+                                        npCur.setText(formatDuration((long) (cur * 1000)));
+                                        npDur.setText(formatDuration((long) (dur * 1000)));
+                                    }
+                                    setMiniProgress(dur > 0 ? cur / dur : 0);
                                 } catch (Exception ignored) { }
                             });
                 } else if (player != null) {
@@ -1089,6 +2206,12 @@ final class NovaMusicPane extends NovaToolPane {
                         if (dur > 0) {
                             seekBar.setMax(dur);
                             seekBar.setProgress(player.getCurrentPosition());
+                            if (sheetOpen && npCur != null) {
+                                npCur.setText(formatDuration(player.getCurrentPosition()));
+                                npDur.setText(formatDuration(dur));
+                            }
+                            setMiniProgress(dur > 0
+                                    ? (double) player.getCurrentPosition() / dur : 0);
                         }
                     } catch (RuntimeException ignored) { }
                 }
@@ -1122,12 +2245,25 @@ final class NovaMusicPane extends NovaToolPane {
         newPipeTried = false;
         Track track = queue.get(index);
         clearLyrics();
+        recordHistory(track);
+        try {
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) context
+                            .getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
+            if (imm != null && getWindowToken() != null) {
+                imm.hideSoftInputFromWindow(getWindowToken(), 0);
+            }
+        } catch (RuntimeException ignored) { }
+        if (miniArt != null) loadArtInto(miniArt, track, false);
+        setMiniProgress(0);
+        updateSheetArt();
         if (track.spotifyId != null && track.videoId == null && track.localUri == null) {
             openSpotifyTrack(track);
             return;
         }
         currentTitle = track.title;
         nowPlaying.setText(track.title);
+        updateSheetLabels();
         playerBar.setVisibility(VISIBLE);
         playPause.setText("Loading\u2026");
         if (track.localUri != null) {
@@ -1749,6 +2885,7 @@ final class NovaMusicPane extends NovaToolPane {
                         lastEmbedPlaying = play;
                         playPause.setText(play ? "Pause" : "Play");
                         publishSession(play);
+                        refreshTransportLabels();
                     });
             return;
         }
