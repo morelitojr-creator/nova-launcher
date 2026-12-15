@@ -63,6 +63,8 @@ final class NovaMusicPane extends NovaToolPane {
     private final TextView status;
     private final LinearLayout list;
     private final TextView playPause;
+    private android.widget.SeekBar seekBar;
+    private boolean seekDragging;
     private final TextView nowPlaying;
     private final LinearLayout playerBar;
     private int searchGen;
@@ -148,13 +150,12 @@ final class NovaMusicPane extends NovaToolPane {
         queryInput.setHintTextColor(NovaTheme.DIM);
         queryInput.setTextSize(14f);
         queryInput.setPadding(dp(12), dp(8), dp(12), dp(8));
-        queryInput.setBackground(cell(12));
+        queryInput.setBackground(NovaTheme.glass(context, 14));
         queryInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        toolbar.addView(queryInput, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        toolbar.addView(queryInput, new LinearLayout.LayoutParams(0, dp(42), 1f));
         TextView go = deskButton("Search", true);
         LinearLayout.LayoutParams goLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(42));
         goLp.leftMargin = dp(8);
         toolbar.addView(go, goLp);
         page.addView(toolbar);
@@ -169,26 +170,29 @@ final class NovaMusicPane extends NovaToolPane {
             return false;
         });
 
-        status = text("YouTube Music search. Tap a song to play it here.", 11f, NovaTheme.DIM);
+        status = text("", 11f, NovaTheme.DIM);
         status.setPadding(dp(4), dp(8), dp(4), dp(4));
+        setStatus("");
 
         LinearLayout tabs = row();
+        tabs.setBackground(NovaTheme.pill(context, 12, 0x14FFFFFF, 0x0FFFFFFF));
+        tabs.setPadding(dp(3), dp(3), dp(3), dp(3));
         LinearLayout.LayoutParams tabsLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(34));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
         tabsLp.topMargin = dp(8);
         page.addView(tabs, tabsLp);
         TextView ytTab = deskButton("YouTube", true);
         TextView localTab = deskButton("On device", false);
         TextView spotTab = deskButton("Spotify", false);
         LinearLayout.LayoutParams ytLp = new LinearLayout.LayoutParams(0, -1, 1f);
-        ytLp.rightMargin = dp(4);
+        ytLp.rightMargin = 0;
         tabs.addView(ytTab, ytLp);
         LinearLayout.LayoutParams localLp = new LinearLayout.LayoutParams(0, -1, 1f);
-        localLp.leftMargin = dp(4);
+        localLp.leftMargin = 0;
         tabs.addView(localTab, localLp);
         TextView spotTabRef = spotTab;
         LinearLayout.LayoutParams spotLp = new LinearLayout.LayoutParams(0, -1, 1f);
-        spotLp.leftMargin = dp(4);
+        spotLp.leftMargin = 0;
         tabs.addView(spotTab, spotLp);
         ytTab.setOnClickListener(v -> {
             localMode = false;
@@ -210,7 +214,7 @@ final class NovaMusicPane extends NovaToolPane {
             if (spotifyCredentials() == null) {
                 showSpotifySetup();
             } else {
-                status.setText("Search Spotify's catalogue above.");
+                setStatus("");
             }
         });
 
@@ -242,8 +246,8 @@ final class NovaMusicPane extends NovaToolPane {
 
         playerBar = new LinearLayout(context);
         playerBar.setOrientation(LinearLayout.VERTICAL);
-        playerBar.setPadding(dp(10), dp(6), dp(10), dp(6));
-        playerBar.setBackground(cell(14));
+        playerBar.setPadding(dp(12), dp(8), dp(12), dp(10));
+        playerBar.setBackground(cell(18));
         playerBar.setVisibility(GONE);
         LinearLayout topRow = row();
         nowPlaying = text("", 12.5f, NovaTheme.TEXT);
@@ -258,6 +262,27 @@ final class NovaMusicPane extends NovaToolPane {
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
         playerBar.addView(topRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        seekBar = new android.widget.SeekBar(context);
+        seekBar.setMax(0);
+        seekBar.setProgressTintList(android.content.res.ColorStateList.valueOf(NovaTheme.ACCENT));
+        seekBar.setThumbTintList(android.content.res.ColorStateList.valueOf(NovaTheme.ACCENT));
+        LinearLayout.LayoutParams seekLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        seekLp.topMargin = dp(2);
+        seekBar.setLayoutParams(seekLp);
+        seekBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onStartTrackingTouch(android.widget.SeekBar sb) {
+                seekDragging = true;
+            }
+            @Override public void onProgressChanged(android.widget.SeekBar sb, int progress,
+                                                      boolean fromUser) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar sb) {
+                seekDragging = false;
+                seekToPosition(sb.getProgress());
+            }
+        });
+        playerBar.addView(seekBar);
 
         LinearLayout actionsRow = row();
         LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(
@@ -289,6 +314,14 @@ final class NovaMusicPane extends NovaToolPane {
         }
         embedHost = new FrameLayout(context);
         embedHost.setVisibility(GONE);
+        embedHost.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(android.view.View view,
+                                               android.graphics.Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(14));
+            }
+        });
+        embedHost.setClipToOutline(true);
+        embedHost.setBackground(cell(14));
         LinearLayout.LayoutParams embedLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(170));
         embedLp.topMargin = dp(8);
@@ -399,7 +432,7 @@ final class NovaMusicPane extends NovaToolPane {
     private void restyleTabs(TextView active, TextView... all) {
         for (TextView tab : all) {
             boolean on = tab == active;
-            tab.setBackground(on ? accent(10) : cell(10));
+            tab.setBackground(on ? accent(10) : null);
             tab.setTextColor(on ? NovaTheme.BG : NovaTheme.TEXT);
         }
     }
@@ -431,7 +464,7 @@ final class NovaMusicPane extends NovaToolPane {
             return;
         }
         final int gen = ++searchGen;
-        status.setText("Searching\u2026");
+        setStatus("Searching\u2026");
         list.removeAllViews();
         IO.execute(() -> {
             List<Track> found = searchYouTube(query);
@@ -444,7 +477,7 @@ final class NovaMusicPane extends NovaToolPane {
     private void loadLocal() {
         if (context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)
                 != PackageManager.PERMISSION_GRANTED) {
-            status.setText("Music access needed for on-device songs.");
+            setStatus("Music access needed for on-device songs.");
             list.removeAllViews();
             TextView grant = deskButton("Grant music access", true);
             grant.setOnClickListener(v -> requestMusicPermission());
@@ -454,7 +487,7 @@ final class NovaMusicPane extends NovaToolPane {
             list.addView(grant, lp);
             return;
         }
-        status.setText("Loading songs\u2026");
+        setStatus("Loading songs\u2026");
         final int gen = ++searchGen;
         IO.execute(() -> {
             List<Track> found = queryLocal();
@@ -512,43 +545,48 @@ final class NovaMusicPane extends NovaToolPane {
         return String.format(Locale.US, "%d:%02d", sec / 60, sec % 60);
     }
 
+    private void setStatus(String text) {
+        if (status == null) return;
+        status.setText(text == null ? "" : text);
+        status.setVisibility(text == null || text.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
     private void showTracks(List<Track> tracks, boolean local) {
         list.removeAllViews();
         queue.clear();
         queue.addAll(tracks);
         queueIndex = -1;
         if (tracks.isEmpty()) {
-            status.setText(local ? "No songs found on this device."
+            setStatus(local ? "No songs found on this device."
                     : lastFetchOk ? "No results for \u201c" + lastQuery + "\u201d"
                             : "No connection \u2014 check your network");
             return;
         }
-        status.setText(local ? tracks.size() + " songs on this device"
-                : tracks.size() + " songs · YouTube Music");
+        setStatus("");
         for (int i = 0; i < tracks.size(); i++) {
             final int index = i;
             Track track = tracks.get(i);
             LinearLayout rowItem = new LinearLayout(context);
             rowItem.setOrientation(LinearLayout.HORIZONTAL);
             rowItem.setGravity(Gravity.CENTER_VERTICAL);
-            rowItem.setPadding(dp(10), dp(8), dp(10), dp(8));
-            rowItem.setBackground(cell(12));
+            rowItem.setPadding(dp(12), dp(10), dp(12), dp(10));
+            rowItem.setBackground(cell(16));
             rowItem.setClickable(true);
             rowItem.setFocusable(true);
             TextView tile = text("\u266a", 16f, NovaTheme.ACCENT);
             tile.setGravity(Gravity.CENTER);
             tile.setBackground(accentWash(10));
-            rowItem.addView(tile, new LinearLayout.LayoutParams(dp(36), dp(36)));
+            rowItem.addView(tile, new LinearLayout.LayoutParams(dp(40), dp(40)));
             LinearLayout labels = new LinearLayout(context);
             labels.setOrientation(LinearLayout.VERTICAL);
             labels.setPadding(dp(10), 0, 0, 0);
-            TextView title = text(track.title, 13.5f, NovaTheme.TEXT);
+            TextView title = text(track.title, 14.5f, NovaTheme.TEXT);
             title.setTypeface(NovaType.strong());
             title.setSingleLine(true);
             title.setEllipsize(TextUtils.TruncateAt.END);
             labels.addView(title);
             if (track.subtitle != null && !track.subtitle.isEmpty()) {
-                TextView sub = text(track.subtitle, 11f, NovaTheme.DIM);
+                TextView sub = text(track.subtitle, 11.5f, NovaTheme.DIM);
                 sub.setSingleLine(true);
                 sub.setEllipsize(TextUtils.TruncateAt.END);
                 sub.setPadding(0, dp(2), 0, 0);
@@ -560,7 +598,7 @@ final class NovaMusicPane extends NovaToolPane {
             rowItem.setOnClickListener(v -> playAt(index));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.bottomMargin = dp(6);
+            lp.bottomMargin = dp(8);
             list.addView(rowItem, lp);
         }
     }
@@ -674,6 +712,8 @@ final class NovaMusicPane extends NovaToolPane {
                 fetchLyricsForCurrent();
                 main.removeCallbacks(adSkipTick);
                 main.post(adSkipTick);
+                main.removeCallbacks(seekTick);
+                main.post(seekTick);
                 embedView.evaluateJavascript(ADBLOCK_HOOK_JS, null);
                 main.postDelayed(() -> {
                     if (!embedActive || embedView == null) return;
@@ -817,6 +857,7 @@ final class NovaMusicPane extends NovaToolPane {
 
     private void stopEmbed() {
         main.removeCallbacks(adSkipTick);
+        main.removeCallbacks(seekTick);
         embedActive = false;
         embedTrack = null;
         if (embedView != null) {
@@ -825,6 +866,50 @@ final class NovaMusicPane extends NovaToolPane {
             } catch (RuntimeException ignored) { }
         }
         if (embedHost != null) embedHost.setVisibility(GONE);
+    }
+
+    private final Runnable seekTick = new Runnable() {
+        @Override public void run() {
+            if (!embedActive && player == null) return;
+            if (!seekDragging && seekBar != null) {
+                if (embedActive && embedView != null) {
+                    embedView.evaluateJavascript(
+                            "(function(){var v=document.querySelector('video');"
+                                    + "return v?(v.currentTime+'|'+(isFinite(v.duration)?v.duration:0)):'';})()",
+                            value -> {
+                                if (value == null || seekDragging) return;
+                                try {
+                                    String[] parts = value.replace("\"", "").split("\\|");
+                                    double cur = Double.parseDouble(parts[0]);
+                                    double dur = parts.length > 1 ? Double.parseDouble(parts[1]) : 0;
+                                    if (dur > 0) {
+                                        seekBar.setMax((int) Math.round(dur * 1000));
+                                        seekBar.setProgress((int) Math.round(cur * 1000));
+                                    }
+                                } catch (Exception ignored) { }
+                            });
+                } else if (player != null) {
+                    try {
+                        int dur = player.getDuration();
+                        if (dur > 0) {
+                            seekBar.setMax(dur);
+                            seekBar.setProgress(player.getCurrentPosition());
+                        }
+                    } catch (RuntimeException ignored) { }
+                }
+            }
+            main.postDelayed(this, 500L);
+        }
+    };
+
+    private void seekToPosition(int ms) {
+        if (embedActive && embedView != null) {
+            embedView.evaluateJavascript(
+                    "(function(){var v=document.querySelector('video');"
+                            + "if(v){try{v.currentTime=" + (ms / 1000d) + ";}catch(e){}}})()", null);
+        } else if (player != null) {
+            try { player.seekTo(ms); } catch (RuntimeException ignored) { }
+        }
     }
 
     private void playAt(int index) {
@@ -1247,6 +1332,8 @@ final class NovaMusicPane extends NovaToolPane {
             playPause.setText("Pause");
             publishSession(true);
             fetchLyricsForCurrent();
+            main.removeCallbacks(seekTick);
+            main.post(seekTick);
         });
         player.setOnErrorListener((mp, what, extra) -> {
             dbg( "play error what=" + what + " extra=" + extra
@@ -2432,8 +2519,7 @@ final class NovaMusicPane extends NovaToolPane {
         list.removeAllViews();
         queue.clear();
         queueIndex = -1;
-        status.setText("Connect Spotify with free app credentials "
-                + "(developer.spotify.com \u2192 your app).");
+        setStatus("");
         android.content.SharedPreferences prefs =
                 context.getSharedPreferences("nova-mini-apps", Context.MODE_PRIVATE);
         EditText idField = spotifyField("Client ID", false,
@@ -2463,11 +2549,11 @@ final class NovaMusicPane extends NovaToolPane {
             prefs.edit().putString("spotify_client_id", id)
                     .putString("spotify_client_secret", secret)
                     .remove("spotify_token").remove("spotify_token_exp").apply();
-            status.setText("Connecting\u2026");
+            setStatus("Connecting\u2026");
             IO.execute(() -> {
                 String token = spotifyToken();
-                main.post(() -> status.setText(token != null
-                        ? "Connected. Type a search above."
+                main.post(() -> setStatus(token != null
+                        ? ""
                         : "Could not connect \u2014 check the credentials"));
             });
         });
@@ -2475,7 +2561,7 @@ final class NovaMusicPane extends NovaToolPane {
 
     private void searchSpotify(String query) {
         final int gen = ++searchGen;
-        status.setText("Searching Spotify\u2026");
+        setStatus("Searching Spotify\u2026");
         list.removeAllViews();
         IO.execute(() -> {
             String token = spotifyToken();
@@ -2525,12 +2611,12 @@ final class NovaMusicPane extends NovaToolPane {
             main.post(() -> {
                 if (gen != searchGen || !isAttachedToWindow()) return;
                 if (!connected) {
-                    status.setText("Spotify not connected");
+                    setStatus("Spotify not connected");
                     showSpotifySetup();
                     return;
                 }
                 showTracks(out, false);
-                status.setText(out.size() + " songs \u00b7 Spotify");
+                setStatus(out.size() + " songs \u00b7 Spotify");
             });
         });
     }
@@ -2708,7 +2794,7 @@ final class NovaMusicPane extends NovaToolPane {
             return;
         }
         final String videoId = queue.get(queueIndex).videoId;
-        status.setText("Loading radio\u2026");
+        setStatus("Loading radio\u2026");
         IO.execute(() -> {
             List<Track> radio = fetchRadio(videoId);
             main.post(() -> {
@@ -2718,7 +2804,7 @@ final class NovaMusicPane extends NovaToolPane {
                     return;
                 }
                 showTracks(radio, false);
-                status.setText("Radio \u00b7 " + radio.size() + " tracks");
+                setStatus("Radio");
                 playAt(0);
             });
         });
@@ -2796,7 +2882,7 @@ final class NovaMusicPane extends NovaToolPane {
         downloading = true;
         downloadCancelled = false;
         downloadBtn.setText("Cancel");
-        status.setText("Downloading\u2026");
+        setStatus("Downloading\u2026");
         IO.execute(() -> {
             String token = mintBlocking(track.videoId);
             String url = resolveStream(track.videoId, token);
@@ -2835,7 +2921,7 @@ final class NovaMusicPane extends NovaToolPane {
                     if (total > 0 && doneBytes - lastPosted > 512 * 1024) {
                         lastPosted = doneBytes;
                         final int pct = (int) (doneBytes * 100 / total);
-                        main.post(() -> status.setText("Downloading\u2026 " + pct + "%"));
+                        main.post(() -> setStatus("Downloading\u2026 " + pct + "%"));
                     }
                 }
                 ok = !downloadCancelled && doneBytes > 0;
@@ -2851,8 +2937,7 @@ final class NovaMusicPane extends NovaToolPane {
                 downloading = false;
                 downloadBtn.setText("Download");
                 if (success) {
-                    toast("Saved to NovaMusic/" + outFile.getName());
-                    status.setText("Saved \u00b7 " + outFile.getName());
+                    setStatus("");
                     try {
                         android.media.MediaScannerConnection.scanFile(context,
                                 new String[]{outFile.getAbsolutePath()}, null, null);
@@ -2871,6 +2956,7 @@ final class NovaMusicPane extends NovaToolPane {
         searchGen++;
         main.removeCallbacks(sleepTimerTask);
         main.removeCallbacks(adSkipTick);
+        main.removeCallbacks(seekTick);
         main.removeCallbacks(lyricsTick);
         destroyPoWebView();
         poStarted = false;
