@@ -56,7 +56,8 @@ import java.util.Set;
  * NOVA Keys v1: a small docked glass keyboard built with the launcher's own
  * programmatic-UI patterns. English + Taglish suggestions from a bundled word
  * list, frequency-learned words, clipboard history, emoji panel, undo/redo,
- * voice typing via the system speech recognizer, and auto-correct.
+ * voice typing via the system speech recognizer, and tap-to-correct
+ * suggestions (space/enter commit words exactly as typed).
  * Password fields get no suggestions, learning, or clipboard saving.
  */
 public final class NovaImeService extends InputMethodService {
@@ -1060,21 +1061,18 @@ public final class NovaImeService extends InputMethodService {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
         if (composing.length() > 0) {
+            // No automatic correction on space: the word goes in exactly as
+            // typed. Corrections are applied by tapping a suggestion.
             String word = composing.toString();
-            String corrected = passwordField ? null : bestCorrection(word.toLowerCase(Locale.ROOT));
-            String fixed = corrected != null ? matchCase(corrected, word) : word;
             if (composingSupported) {
-                String out = fixed + " ";
+                String out = word + " ";
                 ic.commitText(out, 1);
                 recordUndo(out);
-            } else if (corrected != null && !corrected.equalsIgnoreCase(word)) {
-                ic.deleteSurroundingText(word.length(), 0);
-                ic.commitText(fixed + " ", 1);
-                recordUndo(fixed + " ");
             } else {
                 ic.commitText(" ", 1);
+                recordUndo(" ");
             }
-            if (!passwordField) bumpLearned(fixed);
+            if (!passwordField) bumpLearned(word);
             composing.setLength(0);
             updateSuggestions();
         } else {
@@ -1124,26 +1122,22 @@ public final class NovaImeService extends InputMethodService {
         handler.removeCallbacks(backspaceRepeat);
     }
 
-    /** Ends the composing word (with auto-correct when adding a trailing space matters less). */
+    /** Ends the composing word exactly as typed (corrections are tap-only). */
     private void finalizeComposing(boolean withSpace) {
         if (composing.length() == 0) return;
         InputConnection ic = getCurrentInputConnection();
         String word = composing.toString();
-        String corrected = passwordField ? null : bestCorrection(word.toLowerCase(Locale.ROOT));
-        String fixed = corrected != null ? matchCase(corrected, word) : word;
         if (ic != null) {
             if (composingSupported) {
-                String out = withSpace ? fixed + " " : fixed;
+                String out = withSpace ? word + " " : word;
                 ic.commitText(out, 1);
                 recordUndo(out);
-            } else if (corrected != null && !corrected.equalsIgnoreCase(word)) {
-                ic.deleteSurroundingText(word.length(), 0);
-                ic.commitText(fixed, 1);
-                recordUndo(fixed);
+            } else if (withSpace) {
+                ic.commitText(" ", 1);
+                recordUndo(" ");
             }
-            if (withSpace && !composingSupported) ic.commitText(" ", 1);
         }
-        if (!passwordField) bumpLearned(fixed);
+        if (!passwordField) bumpLearned(word);
         composing.setLength(0);
         updateSuggestions();
     }
