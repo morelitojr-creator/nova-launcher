@@ -36,6 +36,7 @@ public final class FloatToolsService extends Service {
     private final Map<String, android.view.View> touchViews = new HashMap<>();
     private final Map<String, WindowManager.LayoutParams> touchLps = new HashMap<>();
     private boolean hadWindows;
+    private boolean surfaceFocusable;
     private int touchRetryAttempts;
 
     static boolean isFloating() { return floating; }
@@ -89,7 +90,9 @@ public final class FloatToolsService extends Service {
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                 overlayType(),
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT);
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.LEFT;
         lp.x = 0;
         lp.y = 0;
@@ -101,6 +104,7 @@ public final class FloatToolsService extends Service {
         }
         floating = true;
         hadWindows = false;
+        surfaceFocusable = false;
         ws.setWindowsChangedListener(this::syncTouchWindows);
         ws.setOnHiddenListener(this::unfloat);
         ws.setBareMode(true);
@@ -121,7 +125,43 @@ public final class FloatToolsService extends Service {
         return lp;
     }
 
+    /** The visual surface is NOT_FOCUSABLE so it can never steal the IME
+     *  binding from the app underneath (that left every editor keyboard-less
+     *  while a bubble existed). It is made focusable only while a touch lands
+     *  on an editor inside a floating window, so typing there still works. */
+    private void setSurfaceFocusable(boolean focusable) {
+        if (ws == null || surfaceFocusable == focusable) return;
+        surfaceFocusable = focusable;
+        android.view.ViewGroup.LayoutParams lp = ws.getLayoutParams();
+        if (!(lp instanceof WindowManager.LayoutParams)) return;
+        WindowManager.LayoutParams wlp = (WindowManager.LayoutParams) lp;
+        if (focusable) {
+            wlp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+        } else {
+            wlp.flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+        }
+        try { wm.updateViewLayout(ws, wlp); } catch (RuntimeException ignored) { }
+    }
+
+    private boolean hitIsEditor(android.view.View root, float rawX, float rawY) {
+        if (root == null || root.getVisibility() != android.view.View.VISIBLE) return false;
+        if (root instanceof android.widget.EditText) {
+            int[] loc = new int[2];
+            root.getLocationOnScreen(loc);
+            return rawX >= loc[0] && rawX < loc[0] + root.getWidth()
+                    && rawY >= loc[1] && rawY < loc[1] + root.getHeight();
+        }
+        if (root instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (hitIsEditor(group.getChildAt(i), rawX, rawY)) return true;
+            }
+        }
+        return false;
+    }
+
     private void syncTouchWindows() {
+        setSurfaceFocusable(false);
         boolean anyInvalid = false;
         if (!floating || ws == null || wm == null) return;
         Map<String, Rect> rects = ws.floatTouchRects();
@@ -155,6 +195,10 @@ public final class FloatToolsService extends Service {
                 tv.setBackgroundColor(0x00000000);
                 tv.setOnTouchListener((v, event) -> {
                     if (target == null) return true;
+                    if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                        setSurfaceFocusable(hitIsEditor(target,
+                                event.getRawX(), event.getRawY()));
+                    }
                     MotionEvent copy = MotionEvent.obtain(event);
                     int[] loc = new int[2];
                     target.getLocationOnScreen(loc);
