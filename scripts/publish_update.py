@@ -58,14 +58,20 @@ def latest_successful_run():
 
 
 def download_apk(run_id):
+    # curl (not urllib): the zip endpoint redirects to signed storage and
+    # the Authorization header must not be replayed there.
+    import subprocess
+    import tempfile
     status, body = req("GET", f"{API}/repos/{REPO}/actions/runs/{run_id}/artifacts")
     arts = json.loads(body)["artifacts"]
     art = [a for a in arts if a["name"] == "nova-launcher-debug-apk"][0]
-    status, blob = req("GET", f"{API}/repos/{REPO}/actions/artifacts/{art['id']}/zip", raw=True)
-    if status != 200:
-        raise SystemExit(f"artifact download failed {status}")
-    zf = zipfile.ZipFile(__import__("io").BytesIO(blob))
-    return zf.read("app-debug.apk")
+    with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tf:
+        tmp = tf.name
+    subprocess.run(["curl", "-sL", "-H", f"Authorization: Bearer {TOK}",
+                    f"{API}/repos/{REPO}/actions/artifacts/{art['id']}/zip",
+                    "-o", tmp], check=True)
+    with zipfile.ZipFile(tmp) as zf:
+        return zf.read("app-debug.apk")
 
 
 def ensure_release():

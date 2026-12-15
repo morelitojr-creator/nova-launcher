@@ -576,3 +576,18 @@ stay (accessibility) even when visible text is gone. If you add a toast, expect 
 - `b7b2adc` Step 5: island nav row via NavService broadcast bridge + overlay keyboard collapse.
 - `1e77877` "Island while typing" setting. (Earlier: nav overhaul steps 1–4, island merge,
   recents stagger, landscape rail — see git log.)
+
+## 14. Self-update (OTA, no USB)
+
+- CI publishes each main build; `scripts/publish_update.py` (host-side, PAT
+  contents-write) uploads `nova-launcher.apk` + `version.json` (versionCode =
+  workflow run number) to the rolling `latest` GitHub release. Moving this
+  into CI needs a workflow-scoped token to commit workflow changes.
+- `NovaUpdater` checks `releases/download/latest/version.json` on launcher
+  start (6h throttle), auto-downloads a newer APK to `cache/updates/`,
+  verifies package + versionCode, notifies, and Settings > Updates shows
+  the real state (Checking… / Downloading N% / Version N ready to install /
+  Up to date / Update failed). Tap hands the file to the system installer
+  via `UpdateApkProvider`; the unknown-apps grant is a one-time manual step.
+- Bootstrap: builds before the updater existed cannot self-update; install
+  the first updater build via adb once, after that everything is OTA.
