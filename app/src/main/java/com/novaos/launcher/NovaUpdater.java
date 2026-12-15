@@ -83,7 +83,10 @@ public final class NovaUpdater {
         IO.execute(() -> {
             int remote = -1;
             try {
-                String json = fetchText(VERSION_JSON_URL);
+                // Cache-buster: release assets are replaced in place and the
+                // CDN can serve a stale version.json for minutes otherwise.
+                String json = fetchText(VERSION_JSON_URL
+                        + "?t=" + System.currentTimeMillis());
                 if (json != null) {
                     remote = new JSONObject(json).optInt("versionCode", -1);
                 }
@@ -118,7 +121,8 @@ public final class NovaUpdater {
             HttpURLConnection conn = null;
             try {
                 if (outFile.getParentFile() != null) outFile.getParentFile().mkdirs();
-                conn = (HttpURLConnection) new URL(APK_URL).openConnection();
+                conn = (HttpURLConnection) new URL(APK_URL
+                        + "?t=" + System.currentTimeMillis()).openConnection();
                 conn.setConnectTimeout(20000);
                 conn.setReadTimeout(30000);
                 conn.setRequestProperty("User-Agent", "NovaLauncher/" + BuildConfig.VERSION_NAME);
@@ -172,9 +176,12 @@ public final class NovaUpdater {
             PackageManager pm = app.getPackageManager();
             android.content.pm.PackageInfo info = pm.getPackageArchiveInfo(
                     apk.getAbsolutePath(), 0);
+            // >= tolerates CDN skew where the json still shows the previous
+            // build while the APK asset already carries the newer one. A
+            // lagging APK (older than advertised) still fails verification.
             return info != null
                     && app.getPackageName().equals(info.packageName)
-                    && info.versionCode == expectedVersion;
+                    && info.versionCode >= expectedVersion;
         } catch (RuntimeException e) {
             return false;
         }
