@@ -87,6 +87,7 @@ public class HomeActivity extends Activity {
     private static final int REQUEST_SCREEN_RECORD = 4103;
     private static final int REQUEST_RECORD_AUDIO = 4104;
     static final String EXTRA_OPEN_SETTINGS = "nova_open_settings";
+    static final String EXTRA_OPEN_UPDATE_INSTALLER = "nova_open_update_installer";
 
     private static final int BG = NovaTheme.BG;
     private static final int SURFACE = NovaTheme.SURFACE;
@@ -268,6 +269,15 @@ public class HomeActivity extends Activity {
         super.onCreate(savedInstanceState);
         currentActivity = this;
         NovaShizuku.init(this);
+        NovaUpdater.setStateListener(() -> {
+            android.view.View decor = getWindow() == null ? null : getWindow().getDecorView();
+            if (decor != null) {
+                decor.post(() -> {
+                    if (settingsOverlay != null) rebuildSettings();
+                });
+            }
+        });
+        NovaUpdater.checkIfNeeded(this);
         IslandOverlayService.setMovieMode(false);
         applySavedOrientation();
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
@@ -762,6 +772,10 @@ public class HomeActivity extends Activity {
         setIntent(intent);
         if (intent != null && intent.getBooleanExtra(EXTRA_OPEN_SETTINGS, false)) {
             openHomeSettings();
+            return;
+        }
+        if (intent != null && intent.getBooleanExtra(EXTRA_OPEN_UPDATE_INSTALLER, false)) {
+            NovaUpdater.openInstaller(this);
             return;
         }
         applyHomeIcons();
@@ -3041,6 +3055,16 @@ public class HomeActivity extends Activity {
                     if (!next) hideScreensaver();
                     if (dialogRef[0] != null) dialogRef[0].dismiss();
                     rebuildSettings();
+                });
+
+        addSettingsOption(content, "Updates", NovaUpdater.stateSubtitle(this),
+                false, () -> {
+                    if (NovaUpdater.isReady(this)) {
+                        NovaUpdater.openInstaller(this);
+                    } else if (!NovaUpdater.isBusy()) {
+                        NovaUpdater.check(this, true);
+                        rebuildSettings();
+                    }
                 });
 
         content.addView(settingsSection("BACKGROUND"));
