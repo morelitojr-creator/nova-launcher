@@ -698,6 +698,11 @@ final class NovaMusicPane extends NovaToolPane {
             return;
         }
         embedView = new android.webkit.WebView(context);
+        // A reparented WebView crashes accessibility traversal
+        // (offsetDescendantRectToMyCoords) when its subtree is walked;
+        // the video surface needs no accessibility exposure.
+        embedView.setImportantForAccessibility(
+                View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         embedView.getSettings().setJavaScriptEnabled(true);
         embedView.getSettings().setDomStorageEnabled(true);
         embedView.getSettings().setMediaPlaybackRequiresUserGesture(false);
@@ -3177,6 +3182,24 @@ final class NovaMusicPane extends NovaToolPane {
                 && queue.get(queueIndex) != null) ? queue.get(queueIndex).subtitle : "";
         if (embedView != null && embedView.getParent() != null) {
             ((android.view.ViewGroup) embedView.getParent()).removeView(embedView);
+        }
+        // Re-home the embed synchronously so it is never parentless while the
+        // service starts (a parentless gap crashes accessibility traversal).
+        if (MusicPlaybackService.heldEmbedView != null) {
+            try {
+                android.view.WindowManager wm2 = (android.view.WindowManager)
+                        context.getSystemService(android.content.Context.WINDOW_SERVICE);
+                android.view.WindowManager.LayoutParams lp1 =
+                        new android.view.WindowManager.LayoutParams(
+                                1, 1, android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                                android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                                        | android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                        | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                                        | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                                android.graphics.PixelFormat.TRANSLUCENT);
+                lp1.gravity = Gravity.TOP | Gravity.LEFT;
+                wm2.addView(MusicPlaybackService.heldEmbedView, lp1);
+            } catch (RuntimeException ignored) { }
         }
         player = null;
         embedView = null;
