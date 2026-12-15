@@ -1,14 +1,16 @@
 package com.novaos.launcher;
 
 import android.app.Activity;
-import android.app.AlarmManager;
-import android.app.PendingIntent;
 import android.app.ActivityManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.graphics.Typeface;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Handler;
@@ -17,12 +19,9 @@ import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.content.pm.ApplicationInfo;
-import android.content.pm.PackageManager;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Switch;
 import android.widget.TextView;
 
 import java.util.ArrayList;
@@ -30,6 +29,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -38,805 +38,754 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Useful, honest optimization. Shizuku adds real shell-level actions when the user has it;
- * without Shizuku the tool only does things NOVA can genuinely do itself.
+ * Task-manager style optimizer. With Shizuku it reads every process's real RAM once a second,
+ * and can stop an app, or disable it permanently or for a set time. Without Shizuku it only
+ * shows what Android lets an ordinary app see.
  */
 final class NovaOptimizerPane extends NovaToolPane {
-    private final Runnable closeOtherWindows;
-    private final TextView ram;
-    private final TextView battery;
-    private final TextView health;
-    private final TextView timeout;
-    private final TextView shizukuState;
-    private final TextView shizukuButton;
+    private static final String PREFS = "nova-optimizer";
+    private static final String KEY_DISABLED = "dis_";
+    private static final long TICK_MS = 1000L;
+    private static final int TAB_APPS = 0;
+    private static final int TAB_SYSTEM = 1;
+    private static final int TAB_DISABLED = 2;
+
+    private static final Pattern PS_LINE = Pattern.compile("^\\s*(\\d+)\\s+(\\d+)\\s+(\\S+)");
+    private static final Pattern MEM_LINE = Pattern.compile("^(\\w+):\\s+(\\d+)\\s+kB");
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final PackageManager pm;
+    private final SharedPreferences prefs;
+    private final TextView[] tabs = new TextView[3];
+    private final TextView status;
+    private final TextView memText;
+    private final TextView deviceText;
+    private final LinearLayout memFill;
+    private final View memFillBar;
+    private final View memFillRest;
+    private final LinearLayout list;
     private final TextView timeoutButton;
-    private final TextView memoryState;
-    private final LinearLayout memoryList;
-    private Set<String> installedPackages;
-    private final Handler liveHandler = new Handler(Looper.getMainLooper());
-    private final Runnable liveTick = this::liveTick;
-    private boolean liveRunning;
-    private boolean memoryInFlight;
-    private String lastOutput;
-    private TextView memoryHint;
-    private final Map<String, Long> timedDisables = new HashMap<>();
-    private final Set<String> permDisables = new HashSet<>();
-    private final Map<String, LiveRow> liveRows = new HashMap<>();
+    private final TextView shizukuButton;
+    private final Map<String, RowHolder> rows = new LinkedHashMap<>();
+    private final Runnable ticker = this::tick;
 
-    private static final class LiveRow {
-        View root;
-        TextView detail;
-        LinearLayout actions;
+    private Set<String> installed;
+    private Set<String> protectedPackages;
+    private int tab = TAB_APPS;
+    private boolean running;
+    private boolean inFlight;
+    private long lastReorder;
+    private long maxRamKb = 1;
+    private int tickCount;
+    private String lastOrder = "";
+
+    private static final class RowHolder {
+        String key;
         String label;
-        ApplicationInfo info;
-        String stateKey = "";
-    }
-
-    private static final int TIMER_MINUTES = 15;
-    private static final String PREFS = "nova-mini-apps";
-    private static final String KEY_PERM = "tool_disabled_perm";
-    private static final String KEY_UNTIL = "disable_until_";
-
-    @Override
-    protected void onAttachedToWindow() {
-        super.onAttachedToWindow();
-        if (!liveRunning) {
-            liveRunning = true;
-            liveHandler.removeCallbacks(liveTick);
-            liveHandler.postDelayed(liveTick, 900L);
-        }
-    }
-
-    @Override
-    protected void onDetachedFromWindow() {
-        liveRunning = false;
-        liveHandler.removeCallbacks(liveTick);
-        super.onDetachedFromWindow();
-    }
-
-    /** 1 Hz live refresh while the pane is on screen. */
-    private void liveTick() {
-        if (!liveRunning) return;
-        refreshStats();
-        flushExpiredDisables();
-        if (NovaShizuku.granted()) fetchMemory();
-        liveHandler.postDelayed(liveTick, 1000L);
-    }
-
-    private android.content.SharedPreferences toolPrefs() {
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-    }
-
-    private void loadDisables() {
-        android.content.SharedPreferences prefs = toolPrefs();
-        permDisables.clear();
-        permDisables.addAll(prefs.getStringSet(KEY_PERM, new HashSet<String>()));
-        timedDisables.clear();
-        for (Map.Entry<String, ?> e : prefs.getAll().entrySet()) {
-            if (e.getKey().startsWith(KEY_UNTIL) && e.getValue() instanceof Number) {
-                timedDisables.put(e.getKey().substring(KEY_UNTIL.length()),
-                        ((Number) e.getValue()).longValue());
-            }
-        }
-    }
-
-    private void savePermDisables() {
-        toolPrefs().edit().putStringSet(KEY_PERM, new HashSet<>(permDisables)).apply();
-    }
-
-    private PendingIntent enableIntent(String pkg) {
-        Intent i = new Intent(context, ToolDisableReceiver.class);
-        i.setAction(ToolDisableReceiver.ACTION_ENABLE);
-        i.putExtra(ToolDisableReceiver.EXTRA_PKG, pkg);
-        return PendingIntent.getBroadcast(context, pkg.hashCode(), i,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-    }
-
-    private void scheduleEnable(String pkg, long expiry) {
-        try {
-            AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-            if (am != null) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, expiry, enableIntent(pkg));
-        } catch (RuntimeException ignored) { }
-    }
-
-    private void cancelEnable(String pkg) {
-        try {
-            AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-            PendingIntent pi = enableIntent(pkg);
-            if (am != null) am.cancel(pi);
-            pi.cancel();
-        } catch (RuntimeException ignored) { }
-    }
-
-    private void flushExpiredDisables() {
-        long now = System.currentTimeMillis();
-        List<String> expired = new ArrayList<>();
-        for (Map.Entry<String, Long> e : timedDisables.entrySet()) {
-            if (e.getValue() <= now) expired.add(e.getKey());
-        }
-        for (String pkg : expired) {
-            if (!validPkg(pkg)) {
-                timedDisables.remove(pkg);
-                toolPrefs().edit().remove(KEY_UNTIL + pkg).apply();
-                continue;
-            }
-            NovaShizuku.exec(context, "pm enable --user 0 " + pkg, (ok, output) -> {
-                if (ok) {
-                    timedDisables.remove(pkg);
-                    toolPrefs().edit().remove(KEY_UNTIL + pkg).apply();
-                    cancelEnable(pkg);
-                    if (lastOutput != null) showMemoryRows(lastOutput);
-                }
-            });
-        }
-    }
-
-    private static boolean validPkg(String pkg) {
-        return pkg != null && pkg.matches("[A-Za-z0-9_.]+");
+        LinearLayout root;
+        TextView detail;
+        View barFill;
+        View barRest;
+        LinearLayout actions;
+        boolean expanded;
+        boolean canAct;
+        boolean canDisable;
+        long ramKb;
+        int procs;
     }
 
     NovaOptimizerPane(Context context, Runnable closeOtherWindows) {
         super(context);
-        this.closeOtherWindows = closeOtherWindows;
+        pm = context.getPackageManager();
+        prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
 
-        ScrollView scroll = new ScrollView(context);
-        scroll.setFillViewport(true);
-        scroll.setVerticalScrollBarEnabled(false);
         LinearLayout page = new LinearLayout(context);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(14), dp(10), dp(14), dp(18));
-        scroll.addView(page, new ScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        addView(scroll, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+        addView(page, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
-        LinearLayout headRow = row();
-        TextView title = text("Optimizer", 15f, NovaTheme.TEXT);
-        title.setTypeface(NovaType.strong());
-        headRow.addView(title, new LinearLayout.LayoutParams(0,
+        // Memory summary strip.
+        LinearLayout summary = new LinearLayout(context);
+        summary.setOrientation(LinearLayout.VERTICAL);
+        summary.setPadding(dp(12), dp(8), dp(12), dp(8));
+        LinearLayout memRow = row();
+        TextView memLabel = text("Memory", 11.5f, NovaTheme.DIM);
+        memRow.addView(memLabel, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        page.addView(headRow);
-        TextView intro = text("Live device status. Android owns app memory; "
-                + "NOVA will not invent a \"boosted\" number.", 11.5f, NovaTheme.DIM);
-        intro.setPadding(dp(2), dp(3), dp(2), dp(8));
-        page.addView(intro);
+        memText = text("", 12.5f, NovaTheme.TEXT);
+        memText.setTypeface(NovaType.mono());
+        memRow.addView(memText);
+        summary.addView(memRow);
+        memFill = new LinearLayout(context);
+        memFill.setOrientation(LinearLayout.HORIZONTAL);
+        memFill.setBackground(flat(0x22FFFFFF, 2));
+        memFillBar = new View(context);
+        memFillBar.setBackground(flat(0xFFFFB224, 2));
+        memFillRest = new View(context);
+        memFill.addView(memFillBar, new LinearLayout.LayoutParams(0, dp(4), 1f));
+        memFill.addView(memFillRest, new LinearLayout.LayoutParams(0, dp(4), 1f));
+        LinearLayout.LayoutParams fillLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(4));
+        fillLp.topMargin = dp(5);
+        summary.addView(memFill, fillLp);
+        deviceText = text("", 10.5f, NovaTheme.DIM);
+        deviceText.setPadding(0, dp(5), 0, 0);
+        summary.addView(deviceText);
+        page.addView(summary);
+        page.addView(divider());
 
-        LinearLayout stats = card(20);
-        TextView statsTitle = text("Device", 13f, NovaTheme.ACCENT);
-        statsTitle.setTypeface(NovaType.strong());
-        stats.addView(statsTitle);
-        ram = statLine(stats, "Memory");
-        battery = statLine(stats, "Battery");
-        health = statLine(stats, "Health");
-        timeout = statLine(stats, "Screen timeout");
-        TextView refresh = quietAction("Refresh status");
-        LinearLayout.LayoutParams refreshLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
-        refreshLp.topMargin = dp(10);
-        stats.addView(refresh, refreshLp);
-        refresh.setOnClickListener(v -> refreshStats());
-        page.addView(stats, cardLp());
+        // Tabs + live status.
+        LinearLayout bar = toolbar();
+        String[] names = {"Apps", "System", "Disabled"};
+        for (int i = 0; i < 3; i++) {
+            final int index = i;
+            TextView tabView = deskButton(names[i], false);
+            tabs[i] = tabView;
+            tabView.setOnClickListener(v -> selectTab(index));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(30));
+            lp.rightMargin = dp(4);
+            bar.addView(tabView, lp);
+        }
+        View spacer = new View(context);
+        bar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        status = text("", 10.5f, NovaTheme.DIM);
+        bar.addView(status);
+        page.addView(bar);
+        page.addView(divider());
 
-        LinearLayout shizuku = card(20);
-        LinearLayout shizukuHead = row();
-        TextView shizukuTitle = text("Shizuku", 13f, NovaTheme.ACCENT);
-        shizukuTitle.setTypeface(NovaType.strong());
-        shizukuHead.addView(shizukuTitle, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        shizukuState = text("", 10.5f, NovaTheme.DIM);
-        shizukuState.setGravity(Gravity.END);
-        shizukuHead.addView(shizukuState);
-        shizuku.addView(shizukuHead);
-        TextView shizukuNote = text("Optional privileged helper for true freeform windows, "
-                + "cache trimming and screen-timeout changes. Shizuku is a separate app; NOVA "
-                + "cannot bundle it. Start Shizuku with ADB or root, then grant access here.",
-                11.5f, NovaTheme.DIM);
-        shizukuNote.setPadding(0, dp(6), 0, dp(8));
-        shizuku.addView(shizukuNote);
-        shizukuButton = action("Grant Shizuku access", false);
-        shizuku.addView(shizukuButton, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
-        shizukuButton.setOnClickListener(v -> handleShizuku());
-        TextView freeform = quietAction("Enable freeform window support");
-        LinearLayout.LayoutParams ffLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
-        ffLp.topMargin = dp(8);
-        shizuku.addView(freeform, ffLp);
-        freeform.setOnClickListener(v -> enableFreeform());
-        page.addView(shizuku, cardLp());
-
-        LinearLayout memory = card(20);
-        LinearLayout memoryHead = row();
-        TextView memoryTitle = text("Memory by app", 13f, NovaTheme.ACCENT);
-        memoryTitle.setTypeface(NovaType.strong());
-        memoryHead.addView(memoryTitle, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        memoryState = text("", 10.5f, NovaTheme.DIM);
-        memoryState.setGravity(Gravity.END);
-        memoryHead.addView(memoryState);
-        ImageView memoryRefresh = iconButton(R.drawable.ic_rotate, "Refresh app memory");
-        LinearLayout.LayoutParams refreshIconLp = new LinearLayout.LayoutParams(dp(38), dp(38));
-        refreshIconLp.leftMargin = dp(6);
-        memoryHead.addView(memoryRefresh, refreshIconLp);
-        memoryRefresh.setOnClickListener(v -> refreshMemory());
-        memory.addView(memoryHead);
-        memoryList = new LinearLayout(context);
-        memoryList.setOrientation(LinearLayout.VERTICAL);
-        memoryList.setPadding(0, dp(6), 0, 0);
-        memory.addView(memoryList, new LinearLayout.LayoutParams(
+        // The process list.
+        ScrollView scroll = new ScrollView(context);
+        scroll.setVerticalScrollBarEnabled(false);
+        list = new LinearLayout(context);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(8), dp(6), dp(8), dp(6));
+        scroll.addView(list, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        page.addView(memory, cardLp());
+        page.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        LinearLayout actions = card(20);
-        TextView actionsTitle = text("Actions", 13f, NovaTheme.ACCENT);
-        actionsTitle.setTypeface(NovaType.strong());
-        actions.addView(actionsTitle);
-        TextView boost = action("Boost now", true);
-        LinearLayout.LayoutParams boostLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
-        boostLp.topMargin = dp(10);
-        actions.addView(boost, boostLp);
-        boost.setOnClickListener(v -> boost());
-        timeoutButton = action("Use 30-second screen timeout", false);
-        LinearLayout.LayoutParams timeoutLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
-        timeoutLp.topMargin = dp(8);
-        actions.addView(timeoutButton, timeoutLp);
+        // Footer actions.
+        page.addView(divider());
+        LinearLayout footer = toolbar();
+        shizukuButton = deskButton("Shizuku", false);
+        shizukuButton.setOnClickListener(v -> handleShizuku());
+        footer.addView(shizukuButton, footerLp());
+        TextView free = deskButton("Free memory", true);
+        free.setOnClickListener(v -> freeMemory());
+        footer.addView(free, footerLp());
+        timeoutButton = deskButton("Screen timeout", false);
         timeoutButton.setOnClickListener(v -> toggleTimeout());
-        TextView saver = quietAction("Open battery saver settings");
-        LinearLayout.LayoutParams saverLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
-        saverLp.topMargin = dp(8);
-        actions.addView(saver, saverLp);
-        saver.setOnClickListener(v -> openBatterySaver());
-        page.addView(actions, cardLp());
+        footer.addView(timeoutButton, footerLp());
+        page.addView(footer);
 
-        TextView note = text("Boost with Shizuku asks Android to stop background processes and "
-                + "trim caches. Without Shizuku it closes your other NOVA windows and leaves "
-                + "Android's memory manager alone. NOVA never kills foreground apps or reports "
-                + "fake freed RAM.", 11f, NovaTheme.DIM);
-        note.setPadding(dp(4), dp(4), dp(4), 0);
-        page.addView(note);
-
-        loadDisables();
-        refreshStats();
-        refreshShizuku();
-        refreshMemory();
-        stagger(page);
+        styleTabs();
+        refreshDevice();
+        reconcileTimers();
     }
 
-    private TextView statLine(LinearLayout parent, String label) {
-        TextView view = text("", 12.5f, NovaTheme.TEXT);
-        view.setPadding(0, dp(3), 0, 0);
-        view.setTag(label);
-        parent.addView(view);
-        return view;
+    private LinearLayout.LayoutParams footerLp() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(30));
+        lp.rightMargin = dp(4);
+        return lp;
     }
 
-    private void refreshStats() {
+    private Drawable flat(int color, int radiusDp) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(radiusDp));
+        return d;
+    }
+
+    // ------------------------------------------------------------------ lifecycle
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        running = true;
+        main.removeCallbacks(ticker);
+        main.post(ticker);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        running = false;
+        main.removeCallbacks(ticker);
+        super.onDetachedFromWindow();
+    }
+
+    /** One pass per second: device numbers every time, process list when Shizuku is ready. */
+    private void tick() {
+        if (!running) return;
+        main.postDelayed(ticker, TICK_MS);
+        if (!isShown()) return;
+        refreshDevice();
+        tickCount++;
+        if (!NovaShizuku.canUse()) {
+            if (NovaShizuku.granted()) NovaShizuku.bind();
+            showShizukuState();
+            return;
+        }
+        status.setText(tab == TAB_DISABLED ? "" : "Live · 1 s");
+        refreshShizukuButton();
+        if (inFlight) return;
+        if (tab == TAB_DISABLED) {
+            if (tickCount % 3 == 0) loadDisabled();
+            return;
+        }
+        inFlight = true;
+        final int forTab = tab;
+        NovaShizuku.exec(context,
+                "grep -E '^(MemTotal|MemAvailable|MemFree|SwapTotal|SwapFree):' /proc/meminfo; "
+                        + "echo ===; ps -A -o RSS,PID,NAME | sort -rn | head -120",
+                (ok, output) -> {
+                    inFlight = false;
+                    if (!running || forTab != tab) return;
+                    if (output == null || !output.contains("===")) {
+                        status.setText("Unavailable");
+                        return;
+                    }
+                    applySample(output);
+                });
+    }
+
+    // ------------------------------------------------------------------ device strip
+
+    private void refreshDevice() {
         ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
         if (am != null) {
             ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
             am.getMemoryInfo(info);
-            ram.setText(String.format(Locale.US, "Memory · %,d MB free of %,d MB",
-                    info.availMem / (1024 * 1024), info.totalMem / (1024 * 1024)));
-        } else {
-            ram.setText("Memory · unavailable");
+            showMemory(info.totalMem / 1024L, info.availMem / 1024L);
         }
+        String battery = "";
         Intent sticky = context.registerReceiver(null,
                 new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         if (sticky != null) {
             int level = sticky.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
             int scale = sticky.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
-            int status = sticky.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
-            boolean charging = status == BatteryManager.BATTERY_STATUS_CHARGING
-                    || status == BatteryManager.BATTERY_STATUS_FULL;
-            battery.setText(level >= 0
-                    ? "Battery · " + Math.round(level * 100f / Math.max(1, scale)) + "%"
-                    + (charging ? " · charging" : " · unplugged")
-                    : "Battery · unavailable");
-            int state = sticky.getIntExtra(BatteryManager.EXTRA_HEALTH,
-                    BatteryManager.BATTERY_HEALTH_UNKNOWN);
-            String healthText;
-            switch (state) {
-                case BatteryManager.BATTERY_HEALTH_GOOD: healthText = "Good"; break;
-                case BatteryManager.BATTERY_HEALTH_OVERHEAT: healthText = "Overheating"; break;
-                case BatteryManager.BATTERY_HEALTH_DEAD: healthText = "Dead"; break;
-                case BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE: healthText = "Over voltage"; break;
-                case BatteryManager.BATTERY_HEALTH_COLD: healthText = "Too cold"; break;
-                case BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE: healthText = "Fault"; break;
-                default: healthText = "Unknown"; break;
-            }
             float tempC = sticky.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f;
-            float volts = sticky.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) / 1000f;
-            health.setText(String.format(Locale.US, "Health · %s · %.1f°C · %.2f V",
-                    healthText, tempC, volts));
-        } else {
-            battery.setText("Battery · unavailable");
-            health.setText("Health · unavailable");
+            int st = sticky.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+            boolean charging = st == BatteryManager.BATTERY_STATUS_CHARGING
+                    || st == BatteryManager.BATTERY_STATUS_FULL;
+            if (level >= 0) {
+                battery = String.format(Locale.US, "Battery %d%%%s · %.1f°C",
+                        Math.round(level * 100f / Math.max(1, scale)),
+                        charging ? " charging" : "", tempC);
+            }
         }
+        int timeout = 0;
         try {
-            int value = Settings.System.getInt(context.getContentResolver(),
-                    Settings.System.SCREEN_OFF_TIMEOUT, 60000);
-            timeout.setText("Screen timeout · " + Math.max(1, value / 1000) + " seconds");
-            timeoutButton.setText(value <= 30000
-                    ? "Restore previous screen timeout" : "Use 30-second screen timeout");
-        } catch (RuntimeException ex) {
-            timeout.setText("Screen timeout · unavailable");
+            timeout = Settings.System.getInt(context.getContentResolver(),
+                    Settings.System.SCREEN_OFF_TIMEOUT, 60000) / 1000;
+        } catch (RuntimeException ignored) { }
+        deviceText.setText(battery + (timeout > 0 ? " · Screen off " + timeout + " s" : ""));
+        timeoutButton.setText(timeout > 0 && timeout <= 30 ? "Restore timeout" : "30 s timeout");
+    }
+
+    private void showMemory(long totalKb, long availKb) {
+        long used = Math.max(0, totalKb - availKb);
+        memText.setText(String.format(Locale.US, "%s / %s", mb(used), mb(totalKb)));
+        float frac = totalKb <= 0 ? 0f : Math.min(1f, used / (float) totalKb);
+        ((LinearLayout.LayoutParams) memFillBar.getLayoutParams()).weight = Math.max(0.001f, frac);
+        ((LinearLayout.LayoutParams) memFillRest.getLayoutParams()).weight =
+                Math.max(0.001f, 1f - frac);
+        memFill.requestLayout();
+    }
+
+    private static String mb(long kb) {
+        if (kb >= 1024L * 1024L) return String.format(Locale.US, "%.1f GB", kb / 1048576f);
+        return String.format(Locale.US, "%d MB", kb / 1024L);
+    }
+
+    // ------------------------------------------------------------------ tabs
+
+    private void selectTab(int index) {
+        if (tab == index) return;
+        tab = index;
+        styleTabs();
+        rows.clear();
+        lastOrder = "";
+        list.removeAllViews();
+        if (index == TAB_DISABLED) loadDisabled();
+        else {
+            tickCount = 0;
+            main.removeCallbacks(ticker);
+            main.post(ticker);
         }
     }
 
-    private void refreshShizuku() {
-        String state = NovaShizuku.status(context);
-        shizukuState.setText(state);
-        if (!NovaShizuku.installed(context)) {
-            shizukuButton.setText("Install or open Shizuku");
-        } else if (!NovaShizuku.binderAlive()) {
-            shizukuButton.setText("Open Shizuku to start it");
-        } else if (!NovaShizuku.granted()) {
-            shizukuButton.setText("Grant Shizuku access");
-        } else {
-            shizukuButton.setText(NovaShizuku.canUse()
-                    ? "Shizuku connected · check again" : "Connecting to Shizuku…");
+    private void styleTabs() {
+        for (int i = 0; i < tabs.length; i++) {
+            boolean on = i == tab;
+            tabs[i].setBackground(on ? accentWash(6) : flat(0x00000000, 6));
+            tabs[i].setTextColor(on ? NovaTheme.ACCENT : NovaTheme.DIM);
         }
     }
 
-    private void handleShizuku() {
-        if (!(context instanceof Activity)) return;
-        Activity activity = (Activity) context;
-        if (!NovaShizuku.installed(context)) {
-            NovaShizuku.openManager(activity);
-            return;
-        }
-        if (!NovaShizuku.binderAlive()) {
-            NovaShizuku.openManager(activity);
-            return;
-        }
-        if (!NovaShizuku.granted()) {
-            NovaShizuku.request(activity, () -> {
-                refreshShizuku();
-                refreshMemory();
-                toast("Shizuku access granted");
-            });
-            return;
-        }
-        NovaShizuku.bind();
-        shizukuState.setText(NovaShizuku.status(context));
-        shizukuButton.setText("Shizuku connected · check again");
-        refreshMemory();
-        toast("Shizuku connection refreshed");
-    }
+    // ------------------------------------------------------------------ sampling
 
-    private void enableFreeform() {
-        if (!NovaShizuku.granted()) {
-            if (context instanceof Activity) {
-                NovaShizuku.request((Activity) context, this::enableFreeform);
-            }
-            return;
+    private void applySample(String output) {
+        int split = output.indexOf("===");
+        String memPart = output.substring(0, split);
+        String psPart = output.substring(split + 3);
+
+        long total = 0;
+        long avail = 0;
+        for (String line : memPart.split("\n")) {
+            Matcher m = MEM_LINE.matcher(line.trim());
+            if (!m.find()) continue;
+            long v = Long.parseLong(m.group(2));
+            if ("MemTotal".equals(m.group(1))) total = v;
+            else if ("MemAvailable".equals(m.group(1))) avail = v;
         }
-        NovaShizuku.enableFreeform(context, (ok, output) -> {
-            refreshShizuku();
-            toast(ok ? "Freeform window support enabled"
-                    : "Shizuku could not enable freeform windows");
-        });
-    }
+        if (total > 0) showMemory(total, avail);
 
-    private void boost() {
-        closeOtherWindows.run();
-        Runtime.getRuntime().gc();
-        if (NovaShizuku.granted()) {
-            toast("Trimming caches with Shizuku…");
-            NovaShizuku.boost(context, (ok, output) -> {
-                refreshStats();
-                toast(ok ? "Background processes stopped and caches trimmed"
-                        : "Shizuku boost failed: " + firstLine(output));
-            });
-        } else {
-            refreshStats();
-            toast("Closed other NOVA windows. Enable Shizuku for system cache trimming.");
-        }
-    }
-
-    private void toggleTimeout() {
-        SharedPreferences prefs = context.getSharedPreferences(
-                "nova-mini-apps", Context.MODE_PRIVATE);
-        try {
-            int current = Settings.System.getInt(context.getContentResolver(),
-                    Settings.System.SCREEN_OFF_TIMEOUT, 60000);
-            if (NovaShizuku.granted()) {
-                if (current <= 30000) {
-                    int previous = prefs.getInt("optimizer_timeout", 60000);
-                    NovaShizuku.setScreenTimeout(context, previous, (ok, output) ->
-                            timeoutResult(ok, "Screen timeout restored"));
-                } else {
-                    prefs.edit().putInt("optimizer_timeout", current).apply();
-                    NovaShizuku.setScreenTimeout(context, 30000, (ok, output) ->
-                            timeoutResult(ok, "Screen timeout set to 30 seconds"));
-                }
-                return;
-            }
-            if (!Settings.System.canWrite(context)) {
-                toast("Allow NOVA to modify system settings, or enable Shizuku");
-                try {
-                    context.startActivity(new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,
-                            Uri.fromParts("package", context.getPackageName(), null)));
-                } catch (RuntimeException ignored) { }
-                return;
-            }
-            if (current <= 30000) {
-                int previous = prefs.getInt("optimizer_timeout", 60000);
-                Settings.System.putInt(context.getContentResolver(),
-                        Settings.System.SCREEN_OFF_TIMEOUT, previous);
-                toast("Screen timeout restored");
-            } else {
-                prefs.edit().putInt("optimizer_timeout", current).apply();
-                Settings.System.putInt(context.getContentResolver(),
-                        Settings.System.SCREEN_OFF_TIMEOUT, 30000);
-                toast("Screen timeout set to 30 seconds");
-            }
-            refreshStats();
-        } catch (RuntimeException ex) {
-            toast("Couldn't change the screen timeout");
-        }
-    }
-
-    private void timeoutResult(boolean ok, String success) {
-        refreshStats();
-        toast(ok ? success : "Shizuku could not change the screen timeout");
-    }
-
-    private void openBatterySaver() {
-        try {
-            context.startActivity(new Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS));
-        } catch (RuntimeException ex) {
+        ensurePackages();
+        final Map<String, long[]> usage = new HashMap<>();
+        for (String line : psPart.split("\n")) {
+            Matcher m = PS_LINE.matcher(line);
+            if (!m.find()) continue;
+            long rss;
             try {
-                context.startActivity(new Intent(Settings.ACTION_SETTINGS));
-            } catch (RuntimeException ignored) { }
-        }
-    }
-
-    private static String firstLine(String output) {
-        if (output == null) return "no output";
-        String[] lines = output.split("\\n");
-        return lines.length == 0 ? "no output" : lines[0];
-    }
-
-    /** Lists every app holding memory and lets the user stop it with a switch. */
-    private void refreshMemory() {
-        if (memoryList == null) return;
-        memoryList.removeAllViews();
-        if (!NovaShizuku.installed(context)) {
-            memoryState.setText("Shizuku needed");
-            memoryList.addView(hint("Install and start Shizuku to see and stop apps using memory.",
-                    false));
-            return;
-        }
-        if (!NovaShizuku.binderAlive()) {
-            memoryState.setText("Shizuku off");
-            memoryList.addView(hint("Open Shizuku, start it, then refresh.", false));
-            return;
-        }
-        if (!NovaShizuku.granted()) {
-            memoryState.setText("No access");
-            memoryList.addView(hint("Grant Shizuku access above to manage app memory.", false));
-            return;
-        }
-        memoryState.setText("Reading…");
-        fetchMemory();
-    }
-
-    private void fetchMemory() {
-        if (memoryInFlight || !NovaShizuku.granted()) return;
-        memoryInFlight = true;
-        NovaShizuku.exec(context,
-                "dumpsys meminfo | sed -n '/Total PSS by process/,/Total PSS by OOM/p;"
-                        + "/^Total RAM:/p;/^Free RAM:/p;/^Used RAM:/p;/^Lost RAM:/p;/^ZRAM:/p'",
-                (ok, output) -> {
-                    memoryInFlight = false;
-                    if (memoryState == null || !liveRunning && output == null) return;
-                    if (output == null || !output.contains("K:")) {
-                        if (liveRows.isEmpty()) {
-                            memoryState.setText("Unavailable");
-                            if (memoryHint == null) {
-                                memoryHint = hint("Could not read memory: " + firstLine(output), false);
-                                memoryList.addView(memoryHint);
-                            }
-                        }
-                        return;
-                    }
-                    lastOutput = output;
-                    showMemoryRows(output);
-                });
-    }
-
-    private void showMemoryRows(String output) {
-        if (memoryList == null) return;
-        PackageManager pm = context.getPackageManager();
-        if (installedPackages == null) {
-            Set<String> names = new HashSet<>();
-            for (ApplicationInfo info : pm.getInstalledApplications(0)) names.add(info.packageName);
-            installedPackages = names;
-        }
-
-        final Map<String, long[]> usage = new HashMap<>();   // package -> {pssKb, processes}
-        Pattern pattern = Pattern.compile("^\\s*([\\d,]+)K:\\s+(\\S+)\\s+\\(pid (\\d+)");
-        for (String line : output.split("\n")) {
-            Matcher matcher = pattern.matcher(line);
-            if (!matcher.find()) continue;
-            long pss;
-            try {
-                pss = Long.parseLong(matcher.group(1).replace(",", ""));
-            } catch (NumberFormatException ignored) {
+                rss = Long.parseLong(m.group(1));
+            } catch (NumberFormatException ex) {
                 continue;
             }
-            String packageName = resolvePackage(matcher.group(2));
-            if (packageName == null) continue;
-            long[] value = usage.get(packageName);
-            if (value == null) {
-                value = new long[]{0L, 0L};
-                usage.put(packageName, value);
+            if (rss <= 0) continue;
+            String pkg = resolvePackage(m.group(3));
+            boolean app = pkg != null;
+            String key = app ? pkg : m.group(3);
+            if ((tab == TAB_APPS) != app) continue;
+            long[] v = usage.get(key);
+            if (v == null) {
+                v = new long[]{0L, 0L};
+                usage.put(key, v);
             }
-            value[0] += pss;
-            value[1]++;
+            v[0] += rss;
+            v[1]++;
         }
-        Long usedKb = parseMemTotal(output, "Used RAM:");
-        Long totalKb = parseMemTotal(output, "Total RAM:");
-        Long freeKb = parseMemTotal(output, "Free RAM:");
 
-        List<String> packages = new ArrayList<>(usage.keySet());
-        Collections.sort(packages, new Comparator<String>() {
+        List<String> keys = new ArrayList<>(usage.keySet());
+        Collections.sort(keys, new Comparator<String>() {
             @Override public int compare(String a, String b) {
                 return Long.compare(usage.get(b)[0], usage.get(a)[0]);
             }
         });
-        java.util.LinkedHashSet<String> wanted = new java.util.LinkedHashSet<>(packages);
-        long now = System.currentTimeMillis();
-        for (String pkg : permDisables) wanted.add(pkg);
-        for (Map.Entry<String, Long> e : timedDisables.entrySet()) {
-            if (e.getValue() > now) wanted.add(e.getKey());
-        }
+        int limit = tab == TAB_APPS ? 40 : 30;
+        if (keys.size() > limit) keys = new ArrayList<>(keys.subList(0, limit));
+        maxRamKb = keys.isEmpty() ? 1 : Math.max(1, usage.get(keys.get(0))[0]);
 
-        for (String pkg : wanted) {
-            ApplicationInfo info;
-            String label;
-            LiveRow holder = liveRows.get(pkg);
-            try {
-                info = pm.getApplicationInfo(pkg, 0);
-                label = holder != null ? holder.label
-                        : String.valueOf(pm.getApplicationLabel(info));
-            } catch (PackageManager.NameNotFoundException ignored) {
-                continue;
-            }
+        boolean anyExpanded = false;
+        for (RowHolder r : rows.values()) anyExpanded |= r.expanded;
+
+        for (String key : keys) {
+            RowHolder holder = rows.get(key);
             if (holder == null) {
-                holder = createLiveRow(pkg, info, label);
-                liveRows.put(pkg, holder);
+                holder = buildRow(key);
+                if (holder == null) continue;
+                rows.put(key, holder);
             }
-            boolean perm = permDisables.contains(pkg);
-            Long expiry = timedDisables.get(pkg);
-            boolean timed = expiry != null && expiry > now;
-            long[] value = usage.get(pkg);
-            String detail;
-            if (value != null) {
-                detail = String.format(Locale.US, "%.1f MB · %d %s",
-                        value[0] / 1024f, value[1], value[1] == 1 ? "process" : "processes");
-                if (perm || timed) detail += " · off";
-            } else if (perm) {
-                detail = "Disabled";
-            } else if (timed) {
-                detail = "Off · " + remainingText(expiry - now);
-            } else {
-                detail = "Not running";
-            }
-            holder.detail.setText(detail);
-            syncRowActions(holder, pkg);
+            holder.ramKb = usage.get(key)[0];
+            holder.procs = (int) usage.get(key)[1];
+            updateRow(holder);
         }
-        for (String pkg : new ArrayList<>(liveRows.keySet())) {
-            if (!wanted.contains(pkg)) {
-                LiveRow holder = liveRows.remove(pkg);
-                if (holder != null && holder.root != null) memoryList.removeView(holder.root);
+
+        // Re-sort at most every 3 s, and never while a row is open under the user's finger.
+        StringBuilder order = new StringBuilder();
+        for (String key : keys) order.append(key).append('|');
+        long now = System.currentTimeMillis();
+        boolean first = list.getChildCount() == 0;
+        if (first || (!anyExpanded && !order.toString().equals(lastOrder)
+                && now - lastReorder >= 3000L)) {
+            lastOrder = order.toString();
+            lastReorder = now;
+            list.removeAllViews();
+            Set<String> keep = new HashSet<>(keys);
+            rows.keySet().retainAll(keep);
+            for (String key : keys) {
+                RowHolder h = rows.get(key);
+                if (h != null) list.addView(h.root);
             }
-        }
-        if (wanted.isEmpty()) {
-            if (memoryHint == null) {
-                memoryHint = hint("No app memory was reported.", false);
-                memoryList.addView(memoryHint);
-            }
-            memoryState.setText("No apps");
-        } else {
-            if (memoryHint != null) {
-                memoryList.removeView(memoryHint);
-                memoryHint = null;
-            }
-            String state = "Live · " + usage.size() + (usage.size() == 1 ? " app" : " apps")
-                    + " · 1s refresh";
-            if (usedKb != null && totalKb != null) {
-                state += String.format(Locale.US, " · %,d MB used of %,d MB",
-                        usedKb / 1024, totalKb / 1024);
-                if (freeKb != null) {
-                    state += String.format(Locale.US, " · %,d MB free", freeKb / 1024);
-                }
-            }
-            memoryState.setText(state);
+            if (first) stagger(list);
         }
     }
 
-    private static Long parseMemTotal(String output, String label) {
-        for (String line : output.split("\n")) {
-            String trimmed = line.trim();
-            if (trimmed.startsWith(label)) {
-                String num = trimmed.substring(label.length()).trim().replace(",", "");
-                int cut = num.indexOf('K');
-                if (cut >= 0) num = num.substring(0, cut);
-                try {
-                    return Long.parseLong(num.trim());
-                } catch (NumberFormatException ignored) {
-                    return null;
-                }
+    private void updateRow(RowHolder h) {
+        h.detail.setText(String.format(Locale.US, "%s · %d %s", mb(h.ramKb), h.procs,
+                h.procs == 1 ? "process" : "processes"));
+        float frac = Math.min(1f, h.ramKb / (float) maxRamKb);
+        ((LinearLayout.LayoutParams) h.barFill.getLayoutParams()).weight = Math.max(0.001f, frac);
+        ((LinearLayout.LayoutParams) h.barRest.getLayoutParams()).weight =
+                Math.max(0.001f, 1f - frac);
+        h.barFill.requestLayout();
+    }
+
+    private RowHolder buildRow(final String key) {
+        final RowHolder h = new RowHolder();
+        h.key = key;
+        Drawable iconDrawable = null;
+        String label = key;
+        boolean isApp = tab == TAB_APPS;
+        if (isApp) {
+            try {
+                ApplicationInfo info = pm.getApplicationInfo(key, 0);
+                label = String.valueOf(pm.getApplicationLabel(info));
+                iconDrawable = pm.getApplicationIcon(info);
+                h.canAct = canAct(key, info);
+                h.canDisable = h.canAct && canDisable(key);
+            } catch (PackageManager.NameNotFoundException ex) {
+                return null;
             }
         }
-        return null;
-    }
+        h.label = label;
 
-    private static String remainingText(long ms) {
-        long mins = (ms + 59999L) / 60000L;
-        if (mins < 60) return mins + "m left";
-        return (mins / 60) + "h " + (mins % 60) + "m left";
-    }
-
-    private LiveRow createLiveRow(String pkg, ApplicationInfo info, String label) {
-        LiveRow holder = new LiveRow();
-        holder.label = label;
-        holder.info = info;
-        LinearLayout row = row();
-        row.setPadding(dp(10), dp(8), dp(8), dp(8));
-        row.setBackground(cell(12));
-        ImageView icon = new ImageView(context);
-        try {
-            icon.setImageDrawable(context.getPackageManager().getApplicationIcon(info));
-        } catch (RuntimeException ignored) { }
-        icon.setContentDescription(label);
-        icon.setLayoutParams(new LinearLayout.LayoutParams(dp(34), dp(34)));
-        row.addView(icon);
+        h.root = new LinearLayout(context);
+        h.root.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout head = row();
+        head.setPadding(dp(8), dp(6), dp(8), dp(6));
+        head.setBackground(cell(6));
+        if (iconDrawable != null) {
+            ImageView iv = new ImageView(context);
+            iv.setImageDrawable(iconDrawable);
+            iv.setContentDescription(label);
+            head.addView(iv, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        }
         LinearLayout labels = new LinearLayout(context);
         labels.setOrientation(LinearLayout.VERTICAL);
-        labels.setPadding(dp(10), 0, 0, 0);
-        TextView name = text(label, 13f, NovaTheme.TEXT);
-        name.setTypeface(NovaType.strong());
+        labels.setPadding(iconDrawable != null ? dp(10) : dp(2), 0, dp(8), 0);
+        TextView name = text(label, 12.5f, NovaTheme.TEXT);
+        name.setTypeface(NovaType.medium());
         name.setSingleLine(true);
-        name.setMaxLines(1);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         labels.addView(name);
-        holder.detail = text("", 10.5f, NovaTheme.DIM);
-        labels.addView(holder.detail);
-        row.addView(labels, new LinearLayout.LayoutParams(0,
+        h.detail = text("", 10.5f, NovaTheme.DIM);
+        h.detail.setTypeface(NovaType.mono());
+        labels.addView(h.detail);
+        LinearLayout bar = new LinearLayout(context);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setBackground(flat(0x18FFFFFF, 2));
+        h.barFill = new View(context);
+        h.barFill.setBackground(flat(0xFFFFB224, 2));
+        h.barRest = new View(context);
+        bar.addView(h.barFill, new LinearLayout.LayoutParams(0, dp(3), 1f));
+        bar.addView(h.barRest, new LinearLayout.LayoutParams(0, dp(3), 1f));
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(3));
+        barLp.topMargin = dp(4);
+        labels.addView(bar, barLp);
+        head.addView(labels, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        holder.actions = new LinearLayout(context);
-        holder.actions.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(holder.actions);
-        holder.root = row;
-        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams headLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rowLp.bottomMargin = dp(6);
-        memoryList.addView(row, rowLp);
-        return holder;
-    }
+        h.root.addView(head, headLp);
 
-    private TextView smallButton(String label, View.OnClickListener listener) {
-        TextView button = quietAction(label);
-        button.setTextSize(11f);
-        button.setMinHeight(dp(30));
-        button.setPadding(dp(9), dp(5), dp(9), dp(5));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.leftMargin = dp(6);
-        button.setLayoutParams(lp);
-        button.setOnClickListener(listener);
-        return button;
-    }
-
-    private void syncRowActions(LiveRow holder, String pkg) {
-        Long expiry = timedDisables.get(pkg);
-        boolean perm = permDisables.contains(pkg);
-        boolean timed = expiry != null && expiry > System.currentTimeMillis();
-        boolean can = canStop(pkg, holder.info);
-        String key = perm ? "perm" : timed ? "timed:" + (expiry / 60000L) : can ? "on" : "locked";
-        if (key.equals(holder.stateKey)) return;
-        holder.stateKey = key;
-        holder.actions.removeAllViews();
-        if ("on".equals(key)) {
-            holder.actions.addView(smallButton(TIMER_MINUTES + "m",
-                    v -> disableApp(pkg, holder.label, TIMER_MINUTES)));
-            holder.actions.addView(smallButton("Disable",
-                    v -> disableApp(pkg, holder.label, 0)));
-        } else if (!"locked".equals(key)) {
-            holder.actions.addView(smallButton("Enable",
-                    v -> enableApp(pkg, holder.label)));
+        if (h.canAct) {
+            h.actions = new LinearLayout(context);
+            h.actions.setOrientation(LinearLayout.HORIZONTAL);
+            h.actions.setPadding(dp(4), dp(4), dp(4), dp(2));
+            h.actions.setVisibility(View.GONE);
+            addAction(h, "Stop", false, () -> stopApp(h));
+            if (h.canDisable) {
+                addAction(h, "15 min", false, () -> disableApp(h, 15 * 60L));
+                addAction(h, "1 hour", false, () -> disableApp(h, 60 * 60L));
+                addAction(h, "4 hours", false, () -> disableApp(h, 4 * 60 * 60L));
+                addAction(h, "Disable", true, () -> disableApp(h, 0L));
+            }
+            h.root.addView(h.actions);
+            head.setOnClickListener(v -> {
+                h.expanded = !h.expanded;
+                h.actions.setVisibility(h.expanded ? View.VISIBLE : View.GONE);
+            });
         }
+        LinearLayout.LayoutParams rootLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rootLp.bottomMargin = dp(3);
+        h.root.setLayoutParams(rootLp);
+        return h;
+    }
+
+    private void addAction(RowHolder h, String label, boolean strong, Runnable run) {
+        TextView button = deskButton(label, false);
+        if (strong) {
+            button.setTextColor(0xFFFF8F9E);
+            button.setBackground(flat(0x22FF8F9E, 6));
+        }
+        button.setOnClickListener(v -> run.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(30));
+        lp.rightMargin = dp(4);
+        h.actions.addView(button, lp);
+    }
+
+    // ------------------------------------------------------------------ app mapping
+
+    private void ensurePackages() {
+        if (installed != null) return;
+        Set<String> names = new HashSet<>();
+        for (ApplicationInfo info : pm.getInstalledApplications(0)) names.add(info.packageName);
+        installed = names;
+
+        Set<String> block = new HashSet<>();
+        block.add(context.getPackageName());
+        block.add("android");
+        block.add("com.android.systemui");
+        block.add("moe.shizuku.privileged.api");
+        block.add("com.android.settings");
+        block.add("com.android.phone");
+        block.add("com.android.server.telecom");
+        block.add("com.google.android.gms");
+        block.add("com.google.android.gsf");
+        Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+        for (ResolveInfo r : pm.queryIntentActivities(home, 0)) block.add(r.activityInfo.packageName);
+        try {
+            String ime = Settings.Secure.getString(context.getContentResolver(),
+                    Settings.Secure.DEFAULT_INPUT_METHOD);
+            if (ime != null && ime.contains("/")) block.add(ime.substring(0, ime.indexOf('/')));
+        } catch (RuntimeException ignored) { }
+        protectedPackages = block;
     }
 
     /** Maps a process name to the longest installed package that owns it. */
     private String resolvePackage(String process) {
-        if (process == null || process.isEmpty()) return null;
-        if (process.startsWith("android.process.")) return null;
-        if ("system".equals(process)) return "android";
-        if (installedPackages == null) return null;
+        if (process == null || process.isEmpty() || installed == null) return null;
+        if (process.startsWith("android.process.") || "system".equals(process)) return null;
         String candidate = process;
         while (true) {
-            if (installedPackages.contains(candidate)) return candidate;
+            if (installed.contains(candidate)) return candidate;
             int cut = Math.max(candidate.lastIndexOf('.'), candidate.lastIndexOf(':'));
             if (cut <= 0) return null;
             candidate = candidate.substring(0, cut);
         }
     }
 
-    private boolean canStop(String packageName, ApplicationInfo info) {
-        if (packageName.equals(context.getPackageName())) return false;
-        if ("android".equals(packageName)) return false;
-        if ("com.android.systemui".equals(packageName)) return false;
-        if ("moe.shizuku.privileged.api".equals(packageName)) return false;
+    private boolean canAct(String pkg, ApplicationInfo info) {
+        if (protectedPackages != null && protectedPackages.contains(pkg)) return false;
         boolean userApp = (info.flags & ApplicationInfo.FLAG_SYSTEM) == 0;
-        boolean hasLauncher = context.getPackageManager()
-                .getLaunchIntentForPackage(packageName) != null;
-        return userApp || hasLauncher;
+        return userApp || pm.getLaunchIntentForPackage(pkg) != null;
     }
 
-    /** Shizuku disable: minutes <= 0 = permanent, otherwise auto re-enable. */
-    private void disableApp(String pkg, String label, int minutes) {
-        if (!validPkg(pkg)) return;
-        memoryState.setText("Disabling…");
-        NovaShizuku.exec(context, "pm disable --user 0 " + pkg
-                + " && pm list packages -d " + pkg, (ok, output) -> {
-            if (memoryState == null) return;
-            if (output != null && output.contains(pkg)) {
-                if (minutes > 0) {
-                    long expiry = System.currentTimeMillis() + minutes * 60000L;
-                    timedDisables.put(pkg, expiry);
-                    toolPrefs().edit().putLong(KEY_UNTIL + pkg, expiry).apply();
-                    scheduleEnable(pkg, expiry);
-                    toast(label + " disabled for " + minutes + " minutes");
-                } else {
-                    permDisables.add(pkg);
-                    savePermDisables();
-                    toast(label + " disabled");
+    private boolean canDisable(String pkg) {
+        return !pkg.startsWith("com.android.providers.");
+    }
+
+    // ------------------------------------------------------------------ actions
+
+    private void stopApp(RowHolder h) {
+        NovaShizuku.exec(context, "am force-stop " + h.key, (ok, out) -> {
+            if (!ok) toast("Could not stop " + h.label);
+        });
+    }
+
+    /** seconds == 0 disables until the user enables it again. */
+    private void disableApp(RowHolder h, long seconds) {
+        String cmd = "pm disable-user --user 0 " + h.key + "; am force-stop " + h.key;
+        if (seconds > 0) {
+            // A detached shell re-enables it even if NOVA is closed; NOVA also re-checks on open.
+            cmd += "; (sleep " + seconds + "; pm enable --user 0 " + h.key
+                    + ") >/dev/null 2>&1 </dev/null &";
+        }
+        final long until = seconds > 0 ? System.currentTimeMillis() + seconds * 1000L : 0L;
+        NovaShizuku.exec(context, cmd, (ok, out) -> {
+            if (!ok) {
+                toast("Could not disable " + h.label);
+                return;
+            }
+            prefs.edit().putLong(KEY_DISABLED + h.key, until).apply();
+            rows.remove(h.key);
+            h.root.animate().alpha(0f).setDuration(160L).withEndAction(() -> {
+                list.removeView(h.root);
+                lastOrder = "";
+            }).start();
+        });
+    }
+
+    private void reconcileTimers() {
+        long now = System.currentTimeMillis();
+        for (Map.Entry<String, ?> e : prefs.getAll().entrySet()) {
+            if (!e.getKey().startsWith(KEY_DISABLED) || !(e.getValue() instanceof Long)) continue;
+            long until = (Long) e.getValue();
+            if (until > 0 && until <= now) enablePackage(e.getKey().substring(KEY_DISABLED.length()),
+                    null);
+        }
+    }
+
+    private void enablePackage(final String pkg, final Runnable after) {
+        if (!NovaShizuku.canUse()) return;
+        NovaShizuku.exec(context, "pm enable --user 0 " + pkg, (ok, out) -> {
+            if (ok) prefs.edit().remove(KEY_DISABLED + pkg).apply();
+            else toast("Could not enable " + pkg);
+            if (after != null) after.run();
+        });
+    }
+
+    // ------------------------------------------------------------------ disabled tab
+
+    private void loadDisabled() {
+        if (inFlight) return;
+        inFlight = true;
+        NovaShizuku.exec(context, "pm list packages -d", (ok, output) -> {
+            inFlight = false;
+            if (!running || tab != TAB_DISABLED) return;
+            List<String> packages = new ArrayList<>();
+            if (output != null) {
+                for (String line : output.split("\n")) {
+                    line = line.trim();
+                    if (line.startsWith("package:")) packages.add(line.substring(8));
                 }
-                if (lastOutput != null) showMemoryRows(lastOutput);
-            } else {
-                toast("Could not disable " + label);
             }
-            memoryState.setText("Live · 1s refresh");
+            Collections.sort(packages);
+            showDisabled(packages);
         });
     }
 
-    private void enableApp(String pkg, String label) {
-        if (!validPkg(pkg)) return;
-        memoryState.setText("Enabling…");
-        NovaShizuku.exec(context, "pm enable --user 0 " + pkg, (ok, output) -> {
-            if (memoryState == null) return;
-            if (ok) {
-                permDisables.remove(pkg);
-                savePermDisables();
-                timedDisables.remove(pkg);
-                toolPrefs().edit().remove(KEY_UNTIL + pkg).apply();
-                cancelEnable(pkg);
-                toast(label + " enabled");
-                if (lastOutput != null) showMemoryRows(lastOutput);
-            } else {
-                toast("Could not enable " + label);
-            }
-            memoryState.setText("Live · 1s refresh");
+    private void showDisabled(List<String> packages) {
+        StringBuilder sig = new StringBuilder();
+        long now = System.currentTimeMillis();
+        for (String p : packages) {
+            sig.append(p).append(':').append(remaining(p, now)).append('|');
+        }
+        if (sig.toString().equals(lastOrder)) return;
+        lastOrder = sig.toString();
+        list.removeAllViews();
+        status.setText("");
+        for (final String pkg : packages) {
+            LinearLayout line = row();
+            line.setPadding(dp(8), dp(6), dp(8), dp(6));
+            line.setBackground(cell(6));
+            String label = pkg;
+            try {
+                ApplicationInfo info = pm.getApplicationInfo(pkg, 0);
+                label = String.valueOf(pm.getApplicationLabel(info));
+                ImageView iv = new ImageView(context);
+                iv.setImageDrawable(pm.getApplicationIcon(info));
+                line.addView(iv, new LinearLayout.LayoutParams(dp(26), dp(26)));
+            } catch (PackageManager.NameNotFoundException ignored) { }
+            LinearLayout labels = new LinearLayout(context);
+            labels.setOrientation(LinearLayout.VERTICAL);
+            labels.setPadding(dp(10), 0, dp(8), 0);
+            TextView name = text(label, 12.5f, NovaTheme.TEXT);
+            name.setTypeface(NovaType.medium());
+            name.setSingleLine(true);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            labels.addView(name);
+            String left = remaining(pkg, now);
+            if (!left.isEmpty()) labels.addView(text(left, 10.5f, NovaTheme.DIM));
+            line.addView(labels, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView enable = deskButton("Enable", true);
+            enable.setOnClickListener(v -> {
+                enable.setEnabled(false);
+                enablePackage(pkg, () -> {
+                    lastOrder = "";
+                    inFlight = false;
+                    loadDisabled();
+                });
+            });
+            line.addView(enable, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(3);
+            list.addView(line, lp);
+        }
+        if (packages.isEmpty()) {
+            TextView none = text("Nothing disabled", 12f, NovaTheme.DIM);
+            none.setPadding(dp(4), dp(8), dp(4), dp(8));
+            list.addView(none);
+        }
+    }
+
+    private String remaining(String pkg, long now) {
+        long until = prefs.getLong(KEY_DISABLED + pkg, -1L);
+        if (until < 0) return "";
+        if (until == 0) return "Until enabled";
+        long sec = Math.max(0L, (until - now) / 1000L);
+        if (sec >= 3600) return String.format(Locale.US, "%d h %d min left", sec / 3600,
+                (sec % 3600) / 60);
+        if (sec >= 60) return String.format(Locale.US, "%d min left", (sec + 59) / 60);
+        return sec + " s left";
+    }
+
+    // ------------------------------------------------------------------ shizuku + footer
+
+    private void showShizukuState() {
+        status.setText(NovaShizuku.status(context));
+        refreshShizukuButton();
+        if (list.getChildCount() == 0 || !rows.isEmpty()) {
+            rows.clear();
+            lastOrder = "";
+            list.removeAllViews();
+            String message;
+            if (!NovaShizuku.installed(context)) message = "Shizuku is not installed";
+            else if (!NovaShizuku.binderAlive()) message = "Shizuku is not running";
+            else if (!NovaShizuku.granted()) message = "Shizuku access not granted";
+            else message = "Connecting…";
+            TextView note = text(message, 12f, NovaTheme.DIM);
+            note.setPadding(dp(6), dp(10), dp(6), dp(10));
+            list.addView(note);
+        }
+    }
+
+    private void refreshShizukuButton() {
+        if (!NovaShizuku.installed(context)) shizukuButton.setText("Get Shizuku");
+        else if (!NovaShizuku.binderAlive()) shizukuButton.setText("Open Shizuku");
+        else if (!NovaShizuku.granted()) shizukuButton.setText("Grant access");
+        else shizukuButton.setText("Shizuku on");
+    }
+
+    private void handleShizuku() {
+        if (!(context instanceof Activity)) return;
+        Activity activity = (Activity) context;
+        if (!NovaShizuku.installed(context) || !NovaShizuku.binderAlive()) {
+            NovaShizuku.openManager(activity);
+            return;
+        }
+        if (!NovaShizuku.granted()) {
+            NovaShizuku.request(activity, () -> {
+                main.removeCallbacks(ticker);
+                main.post(ticker);
+            });
+            return;
+        }
+        NovaShizuku.bind();
+    }
+
+    private void freeMemory() {
+        Runtime.getRuntime().gc();
+        if (!NovaShizuku.granted()) {
+            toast("Shizuku is needed to free memory");
+            return;
+        }
+        NovaShizuku.boost(context, (ok, output) -> {
+            if (!ok) toast("Could not free memory");
         });
     }
 
-    private TextView hint(String message, boolean bold) {
-        TextView view = text(message, 11.5f, NovaTheme.DIM);
-        view.setPadding(dp(2), dp(4), dp(2), dp(4));
-        if (bold) view.setTypeface(NovaType.strong());
-        return view;
-    }
-
-    private LinearLayout.LayoutParams cardLp() {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(9);
-        return lp;
+    private void toggleTimeout() {
+        try {
+            int current = Settings.System.getInt(context.getContentResolver(),
+                    Settings.System.SCREEN_OFF_TIMEOUT, 60000);
+            boolean restore = current <= 30000;
+            int target = restore ? prefs.getInt("previous_timeout", 60000) : 30000;
+            if (!restore) prefs.edit().putInt("previous_timeout", current).apply();
+            if (NovaShizuku.granted()) {
+                NovaShizuku.setScreenTimeout(context, target, (ok, output) -> {
+                    if (!ok) toast("Could not change the screen timeout");
+                    refreshDevice();
+                });
+            } else if (Settings.System.canWrite(context)) {
+                Settings.System.putInt(context.getContentResolver(),
+                        Settings.System.SCREEN_OFF_TIMEOUT, target);
+                refreshDevice();
+            } else {
+                context.startActivity(new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                        Uri.fromParts("package", context.getPackageName(), null))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            }
+        } catch (RuntimeException ex) {
+            toast("Could not change the screen timeout");
+        }
     }
 }

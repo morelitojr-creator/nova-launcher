@@ -461,7 +461,7 @@ global swipe-up (activity dispatch), Back.
 ### NOVA tools workspace (`NovaWorkspace`)
 Floating mini-app windows *inside* home launched from the Tools dock button: Notes (autosave),
 Calculator, Files (via `NovaFileProvider`, read-only), Timer/Pomodoro controls, Optimizer
-(Shizuku tidy/power actions when granted, screen-timeout saver, battery readouts), Help.
+(task-manager: with Shizuku it samples `ps`/`/proc/meminfo` every 1 s for per-app and system RAM; per-app Stop, Disable permanently or for 15 min/1 h/4 h via `pm disable-user` + a detached `sleep; pm enable`, Disabled tab to re-enable, timers re-checked on open; screen-timeout toggle), Help. Windows use a desktop frame: flat 8dp window, 34dp titlebar with square caption buttons (red close), drag/double-tap to maximize, drag to top edge maximizes, to side edges half-snaps, resize from all edges/corners, taskbar with running markers.
 These are NOVA's own panes — the "no floating windows" rule applies to *Android apps*, not this.
 
 ### NOVA Keys (`NovaImeService`)
