@@ -1,5 +1,6 @@
 package com.novaos.launcher;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Rect;
 import android.graphics.Typeface;
@@ -63,7 +64,41 @@ final class NovaWorkspace extends FrameLayout {
     void setWindowsChangedListener(Runnable listener) { this.windowsChangedListener = listener; }
 
     private void notifyWindowsChanged() {
+        updateTaskbar();
+        if (suppressNotify) return;
         if (windowsChangedListener != null) windowsChangedListener.run();
+    }
+
+    private boolean suppressNotify;
+    private Window activeWindow;
+    private final Map<String, View> taskbarMarks = new LinkedHashMap<>();
+    private final Map<String, View> taskbarButtons = new LinkedHashMap<>();
+
+    /** Running marker under each taskbar icon; the focused app's marker is wide and amber. */
+    private void updateTaskbar() {
+        for (Map.Entry<String, View> e : taskbarMarks.entrySet()) {
+            Window w = windows.get(e.getKey());
+            View mark = e.getValue();
+            View button = taskbarButtons.get(e.getKey());
+            boolean running = w != null;
+            boolean focused = running && w == activeWindow && w.bubble == null;
+            mark.setVisibility(running ? VISIBLE : INVISIBLE);
+            ViewGroup.LayoutParams lp = mark.getLayoutParams();
+            int target = px(focused ? 16 : 6);
+            if (lp != null && lp.width != target) {
+                lp.width = target;
+                mark.setLayoutParams(lp);
+            }
+            mark.setBackground(flatFill(focused ? 0xFFFFB224 : 0x99FFFFFF, 2));
+            if (button != null) button.setBackground(flatFill(running ? 0x1FFFFFFF : 0x00000000, 8));
+        }
+    }
+
+    private Drawable flatFill(int color, int radiusDp) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(px(radiusDp));
+        return d;
     }
 
     /** Bare floating mode: no top bar / dock / welcome chrome, just the windows. */
@@ -170,9 +205,17 @@ final class NovaWorkspace extends FrameLayout {
         final Drawable icon;
         final int iconRes;
         int x, y, w, h, oldX, oldY, oldW, oldH;
-        int gx, gy, gw, gh;
+        int gx, gy, gw, gh, sx, sy;
         boolean maximized;
+        boolean moved;
+        long lastTap;
         View bubble;
+        View titlebar;
+        TextView titleView;
+        ImageView maxButton;
+        GradientDrawable frameBg;
+        GradientDrawable titleBg;
+        ValueAnimator boundsAnim;
 
         Window(String id, FrameLayout frame, View content, Drawable icon, int iconRes,
                int x, int y, int w, int h) {
@@ -209,7 +252,7 @@ final class NovaWorkspace extends FrameLayout {
         LinearLayout top = new LinearLayout(context);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(pxc(12, 8), px(2), pxc(6, 4), px(2));
-        top.setBackground(NovaTheme.pill(context, 24, 0xCC101722, 0));
+        top.setBackground(flatFill(0xE60E0F12, 0));
         top.setElevation(px(6));
 
         ImageView mark = new ImageView(context);
@@ -268,7 +311,7 @@ final class NovaWorkspace extends FrameLayout {
         HorizontalScrollView scroller = new HorizontalScrollView(context);
         scroller.setHorizontalScrollBarEnabled(false);
         scroller.setFillViewport(true);
-        scroller.setBackground(NovaTheme.pill(context, 24, 0xCC101114, 0));
+        scroller.setBackground(flatFill(0xE60E0F12, 10));
         LinearLayout dock = new LinearLayout(context);
         dock.setGravity(Gravity.CENTER);
         dock.setPadding(px(5), px(4), px(5), px(4));
@@ -362,18 +405,8 @@ final class NovaWorkspace extends FrameLayout {
                 {"Help", "help", String.valueOf(R.drawable.ic_app_help)}
         });
 
-        TextView tip = text("Tip: long-press any app in the drawer and choose “Try floating” to "
-                + "open it outside NOVA tools. Shizuku makes true freeform windows possible.",
-                11.5f, DIM);
-        tip.setPadding(0, px(14), 0, 0);
-        hero.addView(tip);
         page.addView(hero);
 
-        TextView foot = text("Drag a title to move · grip to resize · buttons to minimize, "
-                + "maximize or close", 11f, DIM);
-        foot.setGravity(Gravity.CENTER);
-        foot.setPadding(0, px(12), 0, 0);
-        page.addView(foot);
         return scroll;
     }
 
@@ -408,26 +441,41 @@ final class NovaWorkspace extends FrameLayout {
         LinearLayout button = new LinearLayout(context);
         button.setOrientation(LinearLayout.VERTICAL);
         button.setGravity(Gravity.CENTER);
-        button.setBackground(NovaTheme.pill(context, 16, CELL, 0));
+        button.setBackground(flatFill(0x00000000, 8));
         ImageView icon = new ImageView(context);
         icon.setImageResource(iconRes);
         icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        button.addView(icon, new LinearLayout.LayoutParams(pxc(18, 15), pxc(18, 15)));
+        button.addView(icon, new LinearLayout.LayoutParams(pxc(20, 16), pxc(20, 16)));
         TextView name = text(label, landscape ? 7.5f : 9f, DIM);
         name.setGravity(Gravity.CENTER);
         name.setSingleLine(true);
-        name.setPadding(0, px(2), 0, 0);
+        name.setPadding(0, px(1), 0, 0);
         button.addView(name, new LinearLayout.LayoutParams(-2, -2));
+        View mark = new View(context);
+        mark.setVisibility(INVISIBLE);
+        LinearLayout.LayoutParams markLp = new LinearLayout.LayoutParams(px(6), px(2));
+        markLp.topMargin = px(1);
+        button.addView(mark, markLp);
         button.setContentDescription(label);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                pxc(44, 34), pxc(40, 32));
-        lp.leftMargin = px(3);
-        lp.rightMargin = px(3);
+                pxc(46, 36), pxc(42, 34));
+        lp.leftMargin = px(2);
+        lp.rightMargin = px(2);
         dock.addView(button, lp);
+        taskbarMarks.put(id, mark);
+        taskbarButtons.put(id, button);
         Motion.applyPressSoft(button);
         button.setOnClickListener(v -> {
-            if (!"apps".equals(id)) restore(id);
-            action.run();
+            if ("apps".equals(id) || "clear".equals(id)) { action.run(); return; }
+            Window w = windows.get(id);
+            // Taskbar behaviour: click the focused app to minimize it, otherwise bring it up.
+            if (w != null && w == activeWindow && w.bubble == null
+                    && w.frame.getVisibility() == VISIBLE) {
+                minimizeToBubble(w);
+            } else {
+                restore(id);
+                action.run();
+            }
         });
     }
 
@@ -565,6 +613,26 @@ final class NovaWorkspace extends FrameLayout {
     private void focus(Window window) {
         window.frame.bringToFront();
         window.frame.setElevation(px(++z));
+        activeWindow = window;
+        for (Window w : windows.values()) styleWindow(w);
+        updateTaskbar();
+    }
+
+    /** Active windows get a brighter titlebar and full-strength title; maximized ones square off. */
+    private void styleWindow(Window w) {
+        boolean active = w == activeWindow;
+        float r = w.maximized ? 0 : px(8);
+        if (w.frameBg != null) w.frameBg.setCornerRadius(r);
+        if (w.titleBg != null) {
+            w.titleBg.setColor(active ? 0xFF252931 : 0xFF1C1E23);
+            w.titleBg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        }
+        if (w.titleView != null) w.titleView.setTextColor(active ? TEXT : DIM);
+        if (w.maxButton != null) {
+            w.maxButton.setImageResource(w.maximized ? R.drawable.ic_win_restore
+                    : R.drawable.ic_win_max);
+            w.maxButton.setContentDescription((w.maximized ? "Restore " : "Maximize ") + w.id);
+        }
     }
 
     private void openTool(String id) {
@@ -667,44 +735,47 @@ final class NovaWorkspace extends FrameLayout {
         int y = px(10) + offset;
 
         FrameLayout frame = new FrameLayout(context);
-        frame.setBackground(NovaTheme.sheet(context, 26));
+        GradientDrawable frameBg = new GradientDrawable();
+        frameBg.setColor(0xFF15171B);
+        frameBg.setCornerRadius(px(8));
+        frame.setBackground(frameBg);
         frame.setElevation(px(++z));
-        frame.setClipToOutline(false);
+        frame.setClipToOutline(true);
 
         LinearLayout column = new LinearLayout(context);
         column.setOrientation(LinearLayout.VERTICAL);
         frame.addView(column, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        int barH = pxc(34, 28);
         LinearLayout titlebar = new LinearLayout(context);
         titlebar.setGravity(Gravity.CENTER_VERTICAL);
-        titlebar.setPadding(pxc(10, 6), 0, px(2), 0);
+        titlebar.setPadding(pxc(10, 8), 0, 0, 0);
         GradientDrawable titleBg = new GradientDrawable();
-        titleBg.setColor(0x1AFFFFFF);
-        titleBg.setCornerRadii(new float[]{px(26), px(26), px(26), px(26), 0, 0, 0, 0});
         titlebar.setBackground(titleBg);
 
         ImageView titleIcon = new ImageView(context);
         if (iconDrawable != null) titleIcon.setImageDrawable(iconDrawable);
         else if (iconRes != 0) titleIcon.setImageResource(iconRes);
         else titleIcon.setImageResource(R.drawable.ic_tools);
-        titlebar.addView(titleIcon, new LinearLayout.LayoutParams(
-                pxc(18, 13), pxc(18, 13)));
-        TextView titleView = text(title, landscape ? 11.5f : 12.5f, TEXT);
-        titleView.setTypeface(NovaType.strong());
+        titlebar.addView(titleIcon, new LinearLayout.LayoutParams(pxc(16, 13), pxc(16, 13)));
+        TextView titleView = text(title, landscape ? 11f : 12f, TEXT);
+        titleView.setTypeface(NovaType.medium());
         titleView.setSingleLine(true);
         titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         titleView.setGravity(Gravity.CENTER_VERTICAL);
-        titleView.setPadding(px(9), 0, px(4), 0);
-        titlebar.addView(titleView, new LinearLayout.LayoutParams(0, pxc(34, 28), 1f));
+        titleView.setPadding(px(8), 0, px(4), 0);
+        titlebar.addView(titleView, new LinearLayout.LayoutParams(0, barH, 1f));
 
-        ImageView minimize = chromeButton(R.drawable.ic_win_min, "Minimize " + title);
-        ImageView maximize = chromeButton(R.drawable.ic_win_max, "Maximize " + title);
-        ImageView close = chromeButton(R.drawable.ic_win_close, "Close " + title);
-        titlebar.addView(minimize, new LinearLayout.LayoutParams(pxc(28, 26), pxc(34, 28)));
-        titlebar.addView(maximize, new LinearLayout.LayoutParams(pxc(28, 26), pxc(34, 28)));
-        titlebar.addView(close, new LinearLayout.LayoutParams(pxc(28, 26), pxc(34, 28)));
-        column.addView(titlebar);
+        int capW = pxc(44, 38);
+        ImageView minimize = captionButton(R.drawable.ic_win_min, "Minimize " + title, false);
+        ImageView maximize = captionButton(R.drawable.ic_win_max, "Maximize " + title, false);
+        ImageView close = captionButton(R.drawable.ic_win_close, "Close " + title, true);
+        titlebar.addView(minimize, new LinearLayout.LayoutParams(capW, barH));
+        titlebar.addView(maximize, new LinearLayout.LayoutParams(capW, barH));
+        titlebar.addView(close, new LinearLayout.LayoutParams(capW, barH));
+        column.addView(titlebar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, barH));
 
         FrameLayout body = new FrameLayout(context);
         column.addView(body, new LinearLayout.LayoutParams(
@@ -712,15 +783,29 @@ final class NovaWorkspace extends FrameLayout {
         body.addView(content, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        ImageView grip = chromeButton(R.drawable.ic_win_grip, "Resize " + title);
-        grip.setAlpha(0.8f);
-        FrameLayout.LayoutParams gripLp = new FrameLayout.LayoutParams(
-                pxc(28, 24), pxc(28, 24), Gravity.RIGHT | Gravity.BOTTOM);
-        frame.addView(grip, gripLp);
-
         width = Math.min(width, Math.max(pxc(260, 200), dm.widthPixels - px(20)));
-        Window record = new Window(id, frame, content, iconDrawable, iconRes,
+        final Window record = new Window(id, frame, content, iconDrawable, iconRes,
                 x, y, width, height);
+        record.titlebar = titlebar;
+        record.titleView = titleView;
+        record.maxButton = maximize;
+        record.frameBg = frameBg;
+        record.titleBg = titleBg;
+
+        // Edge and corner resize handles (invisible), like a desktop window.
+        int edge = pxc(12, 10);
+        int corner = pxc(26, 22);
+        addHandle(frame, record, RESIZE_RIGHT, edge, ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.RIGHT, 0, barH, 0, corner);
+        addHandle(frame, record, RESIZE_LEFT, edge, ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.LEFT, 0, barH, 0, corner);
+        addHandle(frame, record, RESIZE_BOTTOM, ViewGroup.LayoutParams.MATCH_PARENT, edge,
+                Gravity.BOTTOM, corner, 0, corner, 0);
+        addHandle(frame, record, RESIZE_BOTTOM | RESIZE_RIGHT, corner, corner,
+                Gravity.BOTTOM | Gravity.RIGHT, 0, 0, 0, 0);
+        addHandle(frame, record, RESIZE_BOTTOM | RESIZE_LEFT, corner, corner,
+                Gravity.BOTTOM | Gravity.LEFT, 0, 0, 0, 0);
+
         windows.put(id, record);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 width, height, Gravity.TOP | Gravity.LEFT);
@@ -729,17 +814,43 @@ final class NovaWorkspace extends FrameLayout {
         FrostedGlass.capture(this);
         desktop.addView(frame, lp);
         titlebar.setOnTouchListener((v, event) -> drag(record, event));
-        titleView.setOnTouchListener((v, event) -> drag(record, event));
-        titleIcon.setOnTouchListener((v, event) -> drag(record, event));
         minimize.setOnClickListener(v -> minimizeToBubble(record));
         maximize.setOnClickListener(v -> maximize(record));
         close.setOnClickListener(v -> closeWindow(record));
-        grip.setOnTouchListener((v, event) -> resize(record, event));
         frame.setOnClickListener(v -> focus(record));
         hideWelcome();
         focus(record);
         Motion.enter(frame, px(10), 0.94f, 0L, 240L);
         notifyWindowsChanged();
+    }
+
+    private static final int RESIZE_LEFT = 1;
+    private static final int RESIZE_RIGHT = 2;
+    private static final int RESIZE_BOTTOM = 4;
+
+    private void addHandle(FrameLayout frame, Window record, int mask, int w, int h, int gravity,
+                           int marginLeft, int marginTop, int marginRight, int marginBottom) {
+        View handle = new View(context);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, h, gravity);
+        lp.setMargins(marginLeft, marginTop, marginRight, marginBottom);
+        handle.setOnTouchListener((v, event) -> resize(record, event, mask));
+        frame.addView(handle, lp);
+    }
+
+    /** Flat rectangular caption button: tinted on press, red for close. */
+    private ImageView captionButton(int res, String description, boolean danger) {
+        ImageView view = new ImageView(context);
+        view.setImageResource(res);
+        view.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        view.setContentDescription(description);
+        view.setPadding(px(12), px(10), px(12), px(10));
+        android.graphics.drawable.StateListDrawable states =
+                new android.graphics.drawable.StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_pressed},
+                new android.graphics.drawable.ColorDrawable(danger ? 0xFFE5484D : 0x33FFFFFF));
+        states.addState(new int[0], new android.graphics.drawable.ColorDrawable(0x00000000));
+        view.setBackground(states);
+        return view;
     }
 
     private void closeWindow(Window record) {
@@ -850,17 +961,52 @@ final class NovaWorkspace extends FrameLayout {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 focus(record);
+                record.moved = false;
                 record.gx = (int) event.getRawX() - record.x;
                 record.gy = (int) event.getRawY() - record.y;
+                record.sx = (int) event.getRawX();
+                record.sy = (int) event.getRawY();
                 return true;
             case MotionEvent.ACTION_MOVE:
-                if (record.maximized) return true;
+                if (!record.moved && Math.hypot(event.getRawX() - record.sx,
+                        event.getRawY() - record.sy) < px(6)) {
+                    return true;
+                }
+                record.moved = true;
+                if (record.maximized) {
+                    // Dragging a maximized or snapped window pulls it back to its old size.
+                    record.maximized = false;
+                    record.w = record.oldW;
+                    record.h = record.oldH;
+                    record.gx = record.w / 2;
+                    record.gy = px(12);
+                    styleWindow(record);
+                }
                 record.x = (int) event.getRawX() - record.gx;
                 record.y = (int) event.getRawY() - record.gy;
                 clamp(record);
                 applyBounds(record);
                 return true;
-            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_UP: {
+                if (!record.moved) {
+                    long now = event.getEventTime();
+                    if (now - record.lastTap < 320L) {
+                        record.lastTap = 0L;
+                        maximize(record);
+                    } else {
+                        record.lastTap = now;
+                    }
+                    return true;
+                }
+                int[] loc = new int[2];
+                desktop.getLocationOnScreen(loc);
+                float rx = event.getRawX() - loc[0];
+                float ry = event.getRawY() - loc[1];
+                if (ry < px(14)) maximize(record);
+                else if (rx < px(10)) snapHalf(record, true);
+                else if (rx > desktop.getWidth() - px(10)) snapHalf(record, false);
+                return true;
+            }
             case MotionEvent.ACTION_CANCEL:
                 return true;
             default:
@@ -868,25 +1014,39 @@ final class NovaWorkspace extends FrameLayout {
         }
     }
 
-    private boolean resize(Window record, MotionEvent event) {
+    private boolean resize(Window record, MotionEvent event, int mask) {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 focus(record);
-                record.gx = (int) event.getRawX();
-                record.gy = (int) event.getRawY();
+                record.sx = (int) event.getRawX();
+                record.sy = (int) event.getRawY();
+                record.gx = record.x;
+                record.gy = record.y;
                 record.gw = record.w;
                 record.gh = record.h;
                 return true;
-            case MotionEvent.ACTION_MOVE:
+            case MotionEvent.ACTION_MOVE: {
                 if (record.maximized) return true;
-                record.w = Math.max(pxc(260, 180), record.gw + (int) event.getRawX() - record.gx);
-                record.h = Math.max(pxc(220, 140), record.gh + (int) event.getRawY() - record.gy);
+                int dx = (int) event.getRawX() - record.sx;
+                int dy = (int) event.getRawY() - record.sy;
+                int minW = pxc(260, 180);
+                int minH = pxc(220, 140);
+                int w = record.gw;
+                int h = record.gh;
+                int x = record.gx;
+                if ((mask & RESIZE_RIGHT) != 0) w = Math.max(minW, record.gw + dx);
+                if ((mask & RESIZE_LEFT) != 0) {
+                    w = Math.max(minW, record.gw - dx);
+                    x = record.gx + (record.gw - w);
+                }
+                if ((mask & RESIZE_BOTTOM) != 0) h = Math.max(minH, record.gh + dy);
+                record.w = w;
+                record.h = h;
+                record.x = x;
                 clamp(record);
                 applyBounds(record);
                 return true;
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                return true;
+            }
             default:
                 return true;
         }
@@ -923,38 +1083,68 @@ final class NovaWorkspace extends FrameLayout {
         notifyWindowsChanged();
     }
 
+    /** Fills the desktop (or restores the previous size) with a short animated resize. */
     private void maximize(Window window) {
         if (window.maximized) {
             window.maximized = false;
-            window.x = window.oldX;
-            window.y = window.oldY;
-            window.w = window.oldW;
-            window.h = window.oldH;
+            styleWindow(window);
+            animateBounds(window, window.oldX, window.oldY, window.oldW, window.oldH);
         } else {
             window.oldX = window.x;
             window.oldY = window.y;
             window.oldW = window.w;
             window.oldH = window.h;
             window.maximized = true;
-            window.x = 0;
-            window.y = 0;
-            window.w = Math.max(pxc(260, 180), desktop.getWidth());
-            window.h = Math.max(pxc(220, 140), desktop.getHeight());
+            styleWindow(window);
+            animateBounds(window, 0, 0, Math.max(pxc(260, 180), desktop.getWidth()),
+                    Math.max(pxc(220, 140), desktop.getHeight()));
         }
-        clamp(window);
-        applyBounds(window);
-        settleWindow(window.frame);
+        focus(window);
     }
 
-    private void settleWindow(View view) {
-        view.animate().cancel();
-        view.setAlpha(0.72f);
-        view.setScaleX(0.985f);
-        view.setScaleY(0.985f);
-        view.animate().alpha(1f).scaleX(1f).scaleY(1f)
-                .setDuration(180L)
-                .setInterpolator(new DecelerateInterpolator(1.7f))
-                .start();
+    /** Snaps to the left or right half of the desktop. */
+    private void snapHalf(Window window, boolean left) {
+        if (!window.maximized) {
+            window.oldX = window.x;
+            window.oldY = window.y;
+            window.oldW = window.w;
+            window.oldH = window.h;
+        }
+        window.maximized = true;
+        styleWindow(window);
+        int half = Math.max(pxc(260, 180), desktop.getWidth() / 2);
+        animateBounds(window, left ? 0 : desktop.getWidth() - half, 0, half,
+                Math.max(pxc(220, 140), desktop.getHeight()));
+    }
+
+    private void animateBounds(Window window, int tx, int ty, int tw, int th) {
+        if (window.boundsAnim != null) window.boundsAnim.cancel();
+        final int fx = window.x, fy = window.y, fw = window.w, fh = window.h;
+        ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+        animator.setDuration(240L);
+        animator.setInterpolator(new DecelerateInterpolator(1.8f));
+        suppressNotify = true;
+        animator.addUpdateListener(a -> {
+            float f = (Float) a.getAnimatedValue();
+            window.x = fx + Math.round((tx - fx) * f);
+            window.y = fy + Math.round((ty - fy) * f);
+            window.w = fw + Math.round((tw - fw) * f);
+            window.h = fh + Math.round((th - fh) * f);
+            applyBounds(window);
+        });
+        animator.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator animation) {
+                suppressNotify = false;
+                window.boundsAnim = null;
+                window.x = tx;
+                window.y = ty;
+                window.w = tw;
+                window.h = th;
+                applyBounds(window);
+            }
+        });
+        window.boundsAnim = animator;
+        animator.start();
     }
 
     private void hideWelcome() {

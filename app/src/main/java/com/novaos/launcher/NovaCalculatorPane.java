@@ -76,10 +76,16 @@ final class NovaCalculatorPane extends NovaToolPane {
         view.setTypeface(NovaType.strong());
         view.setGravity(Gravity.CENTER);
         view.setMinHeight(dp(44));
-        view.setBackground(operator ? accentWash(16) : clear ? NovaTheme.pill(
-                context, 16, 0x22FF8F9E, 0) : cell(16));
+        view.setBackground(operator ? accentWash(6) : clear ? clearFill() : cell(6));
         Motion.applyPressSoft(view);
         return view;
+    }
+
+    private android.graphics.drawable.Drawable clearFill() {
+        android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
+        d.setColor(0x22FF8F9E);
+        d.setCornerRadius(dp(6));
+        return d;
     }
 
     private void press(String key) {
