@@ -568,6 +568,26 @@ final class NovaMusicPane extends NovaToolPane {
     private android.webkit.WebView embedView;
     private FrameLayout embedHost;
     private boolean embedActive;
+    private final Runnable adSkipTick = new Runnable() {
+        @Override public void run() {
+            if (!embedActive || embedView == null) return;
+            embedView.evaluateJavascript(
+                    "(function(){var p=document.getElementById('movie_player');"
+                            + "var v=document.querySelector('video'); if(!p||!v) return;"
+                            + "var ad=p.classList.contains('ad-showing')"
+                            + "||!!document.querySelector('.ytp-ad-player-overlay')"
+                            + "||!!document.querySelector('.video-ads');"
+                            + "if(ad){var b=document.querySelector('.ytp-skip-ad-button')"
+                            + "||document.querySelector('.ytp-ad-skip-button');"
+                            + "if(b){b.click(); return;}"
+                            + "try{v.playbackRate=16;"
+                            + "if(isFinite(v.duration)&&v.duration>0&&v.currentTime<v.duration-0.2)"
+                            + "{v.currentTime=v.duration-0.1;}}catch(e){}}else{"
+                            + "try{if(v.playbackRate!==1)v.playbackRate=1;}catch(e){}}})()",
+                    null);
+            main.postDelayed(this, 700L);
+        }
+    };
     private String embedReadyFor;
     private boolean embedTried;
     private Track embedTrack;
@@ -599,6 +619,38 @@ final class NovaMusicPane extends NovaToolPane {
                     + "else{var b=document.querySelector('.ytp-play-button'); if(b)b.click();}})()";
 
     private final class EmbedWebClient extends android.webkit.WebViewClient {
+        private static final String ADBLOCK_HOOK_JS =
+                "(function(){if(window.__novaAdBlock)return;window.__novaAdBlock=1;"
+                        + "function strip(o){try{delete o.adPlacements;delete o.adSlots;}catch(e){}return o;}"
+                        + "if(window.fetch){var origFetch=window.fetch;"
+                        + "window.fetch=function(){var a=arguments;var u='';"
+                        + "try{u=(a[0]&&a[0].url)||String(a[0]||'');}catch(e){}"
+                        + "return origFetch.apply(this,a).then(function(r){"
+                        + "try{if(u.indexOf('/youtubei/v1/player')>=0){"
+                        + "return r.clone().text().then(function(t){"
+                        + "if(t.indexOf('adPlacements')<0&&t.indexOf('adSlots')<0)return r;"
+                        + "try{return new Response(JSON.stringify(strip(JSON.parse(t))),"
+                        + "{status:200,headers:{'Content-Type':'application/json'}});}"
+                        + "catch(e){return r;}});}}catch(e){}return r;});};}"
+                        + "try{var oo=XMLHttpRequest.prototype.open;var os=XMLHttpRequest.prototype.send;"
+                        + "XMLHttpRequest.prototype.open=function(){this.__novaUrl=arguments[1]||'';"
+                        + "return oo.apply(this,arguments);};"
+                        + "XMLHttpRequest.prototype.send=function(b){var self=this;"
+                        + "this.addEventListener('load',function(){try{"
+                        + "if(self.__novaUrl&&String(self.__novaUrl).indexOf('/youtubei/v1/player')>=0"
+                        + "&&self.responseText&&self.responseText.indexOf('adPlacements')>=0){"
+                        + "Object.defineProperty(self,'responseText',"
+                        + "{value:JSON.stringify(strip(JSON.parse(self.responseText)))});}}catch(e){}});"
+                        + "return os.apply(this,arguments);};}catch(e){}})()";
+
+        @Override
+        public void onPageStarted(android.webkit.WebView view, String url,
+                                  android.graphics.Bitmap favicon) {
+            super.onPageStarted(view, url, favicon);
+            if (url == null || !url.contains("music.youtube.com")) return;
+            view.evaluateJavascript(ADBLOCK_HOOK_JS, null);
+        }
+
         @Override
         public void onPageFinished(android.webkit.WebView view, String url) {
             dbg("embed page finished: " + url);
@@ -611,6 +663,8 @@ final class NovaMusicPane extends NovaToolPane {
                 playPause.setText("Pause");
                 publishSession(true);
                 fetchLyricsForCurrent();
+                main.removeCallbacks(adSkipTick);
+                main.post(adSkipTick);
                 main.postDelayed(() -> {
                     if (!embedActive || embedView == null) return;
                     embedView.evaluateJavascript(
@@ -649,6 +703,15 @@ final class NovaMusicPane extends NovaToolPane {
         public android.webkit.WebResourceResponse shouldInterceptRequest(
                 android.webkit.WebView view, android.webkit.WebResourceRequest request) {
             String url = request.getUrl() == null ? "" : request.getUrl().toString();
+            String host = "";
+            try { host = request.getUrl().getHost(); } catch (RuntimeException ignored) { }
+            if (host != null && (host.equals("doubleclick.net") || host.endsWith(".doubleclick.net")
+                    || host.equals("googlesyndication.com") || host.endsWith(".googlesyndication.com")
+                    || host.equals("googleadservices.com") || host.endsWith(".googleadservices.com")
+                    || host.equals("adservice.google.com"))) {
+                return new android.webkit.WebResourceResponse(
+                        "text/plain", "UTF-8", new java.io.ByteArrayInputStream(new byte[0]));
+            }
             if (request.isForMainFrame()) return null;
             if (!url.contains("youtube.com/embed/")) return null;
             HttpURLConnection conn = null;
@@ -743,6 +806,7 @@ final class NovaMusicPane extends NovaToolPane {
     }
 
     private void stopEmbed() {
+        main.removeCallbacks(adSkipTick);
         embedActive = false;
         embedTrack = null;
         if (embedView != null) {
@@ -2796,6 +2860,7 @@ final class NovaMusicPane extends NovaToolPane {
         if (activePane == this) activePane = null;
         searchGen++;
         main.removeCallbacks(sleepTimerTask);
+        main.removeCallbacks(adSkipTick);
         main.removeCallbacks(lyricsTick);
         destroyPoWebView();
         poStarted = false;
