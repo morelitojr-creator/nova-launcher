@@ -66,6 +66,15 @@ final class NovaMusicPane extends NovaToolPane {
     private android.widget.SeekBar seekBar;
     private boolean seekDragging;
     private final java.util.List<TextView> rowTiles = new java.util.ArrayList<>();
+    private boolean lastEmbedPlaying;
+    private android.view.WindowManager embedWM;
+    private android.view.WindowManager.LayoutParams embedLp;
+    private boolean embedSyncRegistered;
+    private int embedWinX = Integer.MIN_VALUE;
+    private int embedWinY;
+    private int embedWinW;
+    private int embedWinH;
+    private boolean embedWinTouchable;
     private final TextView nowPlaying;
     private final LinearLayout playerBar;
     private int searchGen;
@@ -341,6 +350,7 @@ final class NovaMusicPane extends NovaToolPane {
             @Override public void onPlay() {
                 if (embedActive && embedView != null) {
                     embedView.evaluateJavascript(EMBED_PLAY_JS, null);
+                    lastEmbedPlaying = true;
                     playPause.setText("Pause");
                     publishSession(true);
                     return;
@@ -356,6 +366,7 @@ final class NovaMusicPane extends NovaToolPane {
             @Override public void onPause() {
                 if (embedActive && embedView != null) {
                     embedView.evaluateJavascript(EMBED_PAUSE_JS, null);
+                    lastEmbedPlaying = false;
                     playPause.setText("Play");
                     publishSession(false);
                     return;
@@ -381,39 +392,7 @@ final class NovaMusicPane extends NovaToolPane {
         mediaSession.setCallback(sessionCallback);
         mediaSession.setFlags(android.media.session.MediaSession.FLAG_HANDLES_MEDIA_BUTTONS
                 | android.media.session.MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
-        if (MusicPlaybackService.hasActive()) {
-            try { mediaSession.release(); } catch (RuntimeException ignored) { }
-            mediaSession = MusicPlaybackService.heldSession;
-            if (mediaSession != null) mediaSession.setCallback(sessionCallback);
-            player = MusicPlaybackService.heldPlayer;
-            embedView = MusicPlaybackService.heldEmbedView;
-            embedActive = MusicPlaybackService.heldEmbedActive;
-            currentTitle = MusicPlaybackService.heldTitle;
-            queueIndex = MusicPlaybackService.heldIndex;
-            if (MusicPlaybackService.heldQueue != null) {
-                queue.clear();
-                queue.addAll(MusicPlaybackService.heldQueue);
-            }
-            MusicPlaybackService.releaseToPane();
-            if (embedView != null && embedHost != null) {
-                embedHost.addView(embedView, new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-                embedHost.setVisibility(VISIBLE);
-            }
-            if (currentTitle != null && !currentTitle.isEmpty()) {
-                nowPlaying.setText(currentTitle);
-                playerBar.setVisibility(VISIBLE);
-                boolean playing = embedActive || (player != null && player.isPlaying());
-                playPause.setText(playing ? "Pause" : "Play");
-                publishSession(playing);
-                main.removeCallbacks(seekTick);
-                main.post(seekTick);
-                if (embedActive) {
-                    main.removeCallbacks(adSkipTick);
-                    main.post(adSkipTick);
-                }
-            }
-        }
+        adoptHeldPlayback();
     sleepTimerTask = () -> {
         if (embedActive && embedView != null) {
             embedView.evaluateJavascript(EMBED_PAUSE_JS, null);
@@ -428,6 +407,53 @@ final class NovaMusicPane extends NovaToolPane {
         if (sleepBtn != null) sleepBtn.setText("Sleep off");
         toast("Sleep timer \u2014 paused");
     };
+    }
+
+    /** Adopts playback held by MusicPlaybackService back into this pane:
+     *  called from the constructor and when the pane's window becomes
+     *  visible again after a background transfer. */
+    private void adoptHeldPlayback() {
+        if (!MusicPlaybackService.hasActive()) return;
+        if (embedView != null || player != null) return;
+        if (mediaSession != null) {
+            try { mediaSession.release(); } catch (RuntimeException ignored) { }
+            mediaSession = null;
+        }
+        mediaSession = MusicPlaybackService.heldSession;
+        if (mediaSession != null) mediaSession.setCallback(sessionCallback);
+        player = MusicPlaybackService.heldPlayer;
+        embedView = MusicPlaybackService.heldEmbedView;
+        embedWM = MusicPlaybackService.heldEmbedWM;
+        embedLp = MusicPlaybackService.heldEmbedLp;
+        embedActive = MusicPlaybackService.heldEmbedActive;
+        currentTitle = MusicPlaybackService.heldTitle;
+        queueIndex = MusicPlaybackService.heldIndex;
+        if (MusicPlaybackService.heldQueue != null) {
+            queue.clear();
+            queue.addAll(MusicPlaybackService.heldQueue);
+        }
+        boolean wasPlaying = MusicPlaybackService.heldPlaying;
+        MusicPlaybackService.releaseToPane();
+        if (embedView != null && embedHost != null) {
+            embedHost.setVisibility(VISIBLE);
+            registerEmbedSync();
+            embedHost.post(() -> syncEmbedWindow());
+        }
+        if (currentTitle != null && !currentTitle.isEmpty()) {
+            nowPlaying.setText(currentTitle);
+            playerBar.setVisibility(VISIBLE);
+            boolean playing = wasPlaying || embedActive
+                    || (player != null && player.isPlaying());
+            playPause.setText(playing ? "Pause" : "Play");
+            publishSession(playing);
+            main.removeCallbacks(seekTick);
+            main.post(seekTick);
+            if (embedActive) {
+                main.removeCallbacks(adSkipTick);
+                main.post(adSkipTick);
+            }
+        }
+        dbg("adopted held playback title=" + currentTitle);
     }
 
     private void publishSession(boolean playing) {
@@ -480,11 +506,14 @@ final class NovaMusicPane extends NovaToolPane {
     }
 
     private static java.io.File musicLogFile;
+    private static android.content.Context dbgCtx;
 
-    private static synchronized void dbg(String msg) {
+    static synchronized void dbg(String msg) {
         android.util.Log.d("NovaMusic", msg);
         try {
             android.content.Context ctx = activePane == null ? null : activePane.context;
+            if (ctx != null) dbgCtx = ctx.getApplicationContext();
+            ctx = dbgCtx;
             if (ctx == null) return;
             if (musicLogFile == null) {
                 java.io.File dir = ctx.getExternalFilesDir(null);
@@ -698,9 +727,6 @@ final class NovaMusicPane extends NovaToolPane {
             return;
         }
         embedView = new android.webkit.WebView(context);
-        // A reparented WebView crashes accessibility traversal
-        // (offsetDescendantRectToMyCoords) when its subtree is walked;
-        // the video surface needs no accessibility exposure.
         embedView.setImportantForAccessibility(
                 View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         embedView.getSettings().setJavaScriptEnabled(true);
@@ -708,13 +734,112 @@ final class NovaMusicPane extends NovaToolPane {
         embedView.getSettings().setMediaPlaybackRequiresUserGesture(false);
         embedView.addJavascriptInterface(new EmbedBridge(), "NovaBg");
         embedView.setWebViewClient(new EmbedWebClient());
-        embedHost.addView(embedView, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // The embed lives permanently in its own overlay window, sized
+        // over embedHost while the pane is visible and collapsed while
+        // backgrounded. It is never reparented: moving a WebView between
+        // windows corrupts its accessibility subtree (traversal crashes)
+        // and makes Chromium pause playback on detach.
+        try {
+            embedWM = (android.view.WindowManager) context.getApplicationContext()
+                    .getSystemService(android.content.Context.WINDOW_SERVICE);
+            embedLp = new android.view.WindowManager.LayoutParams(
+                    1, 1, android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                            | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    android.graphics.PixelFormat.TRANSLUCENT);
+            embedLp.gravity = Gravity.TOP | Gravity.LEFT;
+            embedWM.addView(embedView, embedLp);
+            embedWinX = 0;
+            embedWinY = 0;
+            embedWinW = 1;
+            embedWinH = 1;
+            embedWinTouchable = false;
+        } catch (RuntimeException e) {
+            dbg("embed overlay unavailable: " + e.getClass().getSimpleName());
+            embedView = null;
+            embedWM = null;
+            embedLp = null;
+            return;
+        }
+        registerEmbedSync();
+    }
+
+    private void registerEmbedSync() {
+        if (embedSyncRegistered || embedHost == null) return;
+        embedHost.getViewTreeObserver().addOnGlobalLayoutListener(
+                () -> syncEmbedWindow());
+        embedSyncRegistered = true;
+    }
+
+    private void applyEmbedWindow(int x, int y, int w, int h, boolean touchable) {
+        if (embedView == null || embedWM == null || embedLp == null) return;
+        if (x == embedWinX && y == embedWinY && w == embedWinW && h == embedWinH
+                && touchable == embedWinTouchable) return;
+        embedWinX = x;
+        embedWinY = y;
+        embedWinW = w;
+        embedWinH = h;
+        embedWinTouchable = touchable;
+        embedLp.x = x;
+        embedLp.y = y;
+        embedLp.width = w;
+        embedLp.height = h;
+        if (touchable) {
+            embedLp.flags &= ~android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        } else {
+            embedLp.flags |= android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        }
+        try {
+            embedWM.updateViewLayout(embedView, embedLp);
+        } catch (RuntimeException ignored) { }
+    }
+
+    /** Sizes the embed overlay window over embedHost while the pane is
+     *  visible; collapses it to 1x1 otherwise (background playback). */
+    private void syncEmbedWindow() {
+        boolean show = embedView != null && embedHost != null
+                && embedHost.getVisibility() == VISIBLE && embedHost.isShown()
+                && embedHost.getWidth() > 0 && embedHost.getHeight() > 0
+                && getWindowVisibility() == VISIBLE;
+        if (!show) {
+            applyEmbedWindow(0, 0, 1, 1, false);
+            return;
+        }
+        int[] loc = new int[2];
+        embedHost.getLocationOnScreen(loc);
+        applyEmbedWindow(loc[0], loc[1], embedHost.getWidth(), embedHost.getHeight(), true);
+    }
+
+    private void collapseEmbedWindow() {
+        applyEmbedWindow(0, 0, 1, 1, false);
+    }
+
+    private void destroyEmbedView() {
+        if (embedView == null) return;
+        try {
+            if (embedWM != null) embedWM.removeView(embedView);
+        } catch (RuntimeException ignored) { }
+        try { embedView.destroy(); } catch (RuntimeException ignored) { }
+        embedView = null;
+        embedWM = null;
+        embedLp = null;
+        embedSyncRegistered = false;
+        embedWinX = Integer.MIN_VALUE;
     }
 
     /** YouTube rejects embed iframe documents without a verifiable
      *  Referer (error 152); data-URL pages send none, so re-fetch
      *  embed requests with explicit Referer/Origin headers. */
+    /** YouTube Music pauses when the page reports hidden; a backgrounded
+     *  embed must keep reporting visible so audio continues after leaving
+     *  the pane/app or locking the screen. */
+    private static final String VISIBILITY_SPOOF_JS =
+            "(function(){try{Object.defineProperty(document,'hidden',"
+                    + "{get:function(){return false;},configurable:true});}catch(e){}"
+                    + "try{Object.defineProperty(document,'visibilityState',"
+                    + "{get:function(){return 'visible';},configurable:true});}catch(e){}"
+                    + "try{document.hasFocus=function(){return true;};}catch(e){}})()";
     private static final String EMBED_PLAY_JS =
             "(function(){var v=document.querySelector('video'); if(v){v.play();}"
                     + "else{var b=document.querySelector('.ytp-play-button'); if(b)b.click();}})()";
@@ -755,6 +880,7 @@ final class NovaMusicPane extends NovaToolPane {
             if (url == null || !url.contains("music.youtube.com")) return;
             view.evaluateJavascript(ADBLOCK_HOOK_JS, null);
             view.post(() -> view.evaluateJavascript(ADBLOCK_HOOK_JS, null));
+            view.evaluateJavascript(VISIBILITY_SPOOF_JS, null);
         }
 
         @Override
@@ -904,6 +1030,8 @@ final class NovaMusicPane extends NovaToolPane {
         embedActive = true;
         embedTrack = track;
         embedHost.setVisibility(VISIBLE);
+        lastEmbedPlaying = false;
+        embedHost.post(() -> syncEmbedWindow());
         playerBar.setVisibility(VISIBLE);
         nowPlaying.setText(track.title);
         playPause.setText("Loading\u2026");
@@ -924,7 +1052,11 @@ final class NovaMusicPane extends NovaToolPane {
                 embedView.loadUrl("about:blank");
             } catch (RuntimeException ignored) { }
         }
-        if (embedHost != null) embedHost.setVisibility(GONE);
+        if (embedHost != null) {
+            embedHost.setVisibility(GONE);
+            embedHost.post(() -> syncEmbedWindow());
+        }
+        lastEmbedPlaying = false;
     }
 
     private final Runnable seekTick = new Runnable() {
@@ -934,7 +1066,8 @@ final class NovaMusicPane extends NovaToolPane {
                 if (embedActive && embedView != null) {
                     embedView.evaluateJavascript(
                             "(function(){var v=document.querySelector('video');"
-                                    + "return v?(v.currentTime+'|'+(isFinite(v.duration)?v.duration:0)):'';})()",
+                                    + "return v?(v.currentTime+'|'+(isFinite(v.duration)?v.duration:0)"
+                                    + "+'|'+(v.paused?'1':'0')):'';})()",
                             value -> {
                                 if (value == null || seekDragging) return;
                                 try {
@@ -944,6 +1077,9 @@ final class NovaMusicPane extends NovaToolPane {
                                     if (dur > 0) {
                                         seekBar.setMax((int) Math.round(dur * 1000));
                                         seekBar.setProgress((int) Math.round(cur * 1000));
+                                    }
+                                    if (parts.length > 2) {
+                                        lastEmbedPlaying = !"1".equals(parts[2]);
                                     }
                                 } catch (Exception ignored) { }
                             });
@@ -1610,6 +1746,7 @@ final class NovaMusicPane extends NovaToolPane {
                             + " if(v.paused){v.play(); return 'play';} v.pause(); return 'pause';})()",
                     value -> {
                         boolean play = value != null && value.contains("play");
+                        lastEmbedPlaying = play;
                         playPause.setText(play ? "Pause" : "Play");
                         publishSession(play);
                     });
@@ -3166,6 +3303,21 @@ final class NovaMusicPane extends NovaToolPane {
         });
     }
 
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility != VISIBLE) {
+            // Leaving the app (Home / switching apps / screen off) hides
+            // this window without detaching the pane; hand playback to the
+            // service so the embed keeps a visible surface and continues.
+            if (player != null || embedActive) {
+                transferToBackground();
+            }
+        } else {
+            adoptHeldPlayback();
+        }
+    }
+
     /** Hands live playback to MusicPlaybackService so closing this pane (or
      *  leaving the app) does not stop the music. Same-process refs move over
      *  intact; the pane keeps no ownership afterwards. */
@@ -3175,31 +3327,17 @@ final class NovaMusicPane extends NovaToolPane {
         MusicPlaybackService.heldEmbedView = embedView;
         MusicPlaybackService.heldSession = mediaSession;
         MusicPlaybackService.heldEmbedActive = embedActive;
-        MusicPlaybackService.heldPlaying = embedActive
-                || (player != null && player.isPlaying());
+        MusicPlaybackService.heldPlaying = embedActive ? lastEmbedPlaying
+                : (player != null && player.isPlaying());
         MusicPlaybackService.heldTitle = currentTitle;
         MusicPlaybackService.heldSubtitle = (queueIndex >= 0 && queueIndex < queue.size()
                 && queue.get(queueIndex) != null) ? queue.get(queueIndex).subtitle : "";
-        if (embedView != null && embedView.getParent() != null) {
-            ((android.view.ViewGroup) embedView.getParent()).removeView(embedView);
-        }
-        // Re-home the embed synchronously so it is never parentless while the
-        // service starts (a parentless gap crashes accessibility traversal).
-        if (MusicPlaybackService.heldEmbedView != null) {
-            try {
-                android.view.WindowManager wm2 = (android.view.WindowManager)
-                        context.getSystemService(android.content.Context.WINDOW_SERVICE);
-                android.view.WindowManager.LayoutParams lp1 =
-                        new android.view.WindowManager.LayoutParams(
-                                1, 1, android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                                android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                                        | android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                                        | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                                        | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-                                android.graphics.PixelFormat.TRANSLUCENT);
-                lp1.gravity = Gravity.TOP | Gravity.LEFT;
-                wm2.addView(MusicPlaybackService.heldEmbedView, lp1);
-            } catch (RuntimeException ignored) { }
+        // The embed stays in its own overlay window for its whole life;
+        // backgrounding only collapses that window to 1x1.
+        if (embedActive && embedView != null) {
+            MusicPlaybackService.heldEmbedWM = embedWM;
+            MusicPlaybackService.heldEmbedLp = embedLp;
+            collapseEmbedWindow();
         }
         player = null;
         embedView = null;
@@ -3238,12 +3376,7 @@ final class NovaMusicPane extends NovaToolPane {
                 mediaSession = null;
             }
             stopPlayer();
-            if (embedView != null) {
-                try {
-                    embedView.destroy();
-                } catch (RuntimeException ignored) { }
-                embedView = null;
-            }
+            destroyEmbedView();
         }
         super.onDetachedFromWindow();
     }

@@ -11,7 +11,9 @@ import android.media.MediaPlayer;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
@@ -37,14 +39,23 @@ public final class MusicPlaybackService extends Service {
             "(function(){var v=document.querySelector('video'); if(!v) return 'none';"
                     + " if(v.paused){v.play(); return 'play';} v.pause(); return 'pause';})()";
     private static final String EMBED_PLAY_JS =
-            "(function(){var v=document.querySelector('video'); if(v){v.play();}"
-                    + "else{var b=document.querySelector('.ytp-play-button'); if(b)b.click();}})()";
+            "(function(){var v=document.querySelector('video');"
+                    + "if(v){try{var p=v.play(); if(p&&p.catch)p.catch(function(){"
+                    + "var b=document.querySelector('.ytp-play-button'); if(b)b.click();});}"
+                    + "catch(e){var b2=document.querySelector('.ytp-play-button'); if(b2)b2.click();}}"
+                    + "else{var b3=document.querySelector('.ytp-play-button'); if(b3)b3.click();}})()";
+    private static final String EMBED_QUERY_JS =
+            "(function(){var v=document.querySelector('video');"
+                    + "return v?(v.paused?'1':'0')+'|'+v.currentTime"
+                    + "+'|'+(isFinite(v.duration)?v.duration:0):'none';})()";
     private static final String EMBED_PAUSE_JS =
             "(function(){var v=document.querySelector('video'); if(v){v.pause();}"
                     + "else{var b=document.querySelector('.ytp-play-button'); if(b)b.click();}})()";
 
     static MediaPlayer heldPlayer;
     static WebView heldEmbedView;
+    static android.view.WindowManager heldEmbedWM;
+    static android.view.WindowManager.LayoutParams heldEmbedLp;
     static MediaSession heldSession;
     static boolean heldEmbedActive;
     static boolean heldPlaying;
@@ -55,6 +66,13 @@ public final class MusicPlaybackService extends Service {
 
     private static MusicPlaybackService instance;
     private WindowManager wm;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private boolean intentSynced;
+    private long embedPosMs;
+    private long embedDurMs;
+    private long lastResumePosMs = -1;
+    private boolean lastNotifiedPlaying;
+    private boolean notifiedInit;
 
     static boolean hasActive() {
         return heldPlayer != null || heldEmbedView != null;
@@ -69,6 +87,8 @@ public final class MusicPlaybackService extends Service {
         heldPlayer = null;
         heldEmbedView = null;
         heldSession = null;
+        heldEmbedWM = null;
+        heldEmbedLp = null;
         heldEmbedActive = false;
         heldPlaying = false;
         heldTitle = "";
@@ -86,6 +106,7 @@ public final class MusicPlaybackService extends Service {
             try { w.destroy(); } catch (RuntimeException ignored) { }
         }
         if (instance != null) {
+            instance.stopEmbedTick();
             instance.stopForeground(true);
             instance.stopSelf();
         }
@@ -95,16 +116,17 @@ public final class MusicPlaybackService extends Service {
      *  the static refs into its own fields first; this only detaches the
      *  embed from the service window and stops the service. */
     static void releaseToPane() {
-        WebView w = heldEmbedView;
-        if (w != null && instance != null && instance.wm != null) {
-            try { instance.wm.removeView(w); } catch (RuntimeException ignored) { }
-        }
+        // The embed keeps its own overlay window for its whole life; the
+        // adopting pane re-sizes it over its placeholder. Never remove it.
         heldPlayer = null;
         heldEmbedView = null;
         heldSession = null;
+        heldEmbedWM = null;
+        heldEmbedLp = null;
         heldEmbedActive = false;
         heldPlaying = false;
         if (instance != null) {
+            instance.stopEmbedTick();
             instance.stopForeground(true);
             instance.stopSelf();
         }
@@ -132,6 +154,9 @@ public final class MusicPlaybackService extends Service {
         attachEmbedIfNeeded();
         ensureSession();
         updateSession(heldPlaying);
+        intentSynced = false;
+        lastResumePosMs = -1;
+        if (heldEmbedActive) startEmbedTick();
         Notification note = buildNotification(heldPlaying);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, note,
@@ -213,13 +238,68 @@ public final class MusicPlaybackService extends Service {
         setPlaying(!isPlayingNow());
     }
 
+    /** Polls the embed's real state each second: Chromium pauses the
+     *  <video> when the pane's window detaches/hides during takeover, so
+     *  a playing-intent stream must be resumed, and the true paused
+     *  state/position published to the session and notification. */
+    private final Runnable embedTick = new Runnable() {
+        @Override public void run() {
+            if (!heldEmbedActive || heldEmbedView == null) return;
+            heldEmbedView.evaluateJavascript(EMBED_QUERY_JS, value -> {
+                if (value == null || heldEmbedView == null) return;
+                String result = value.replace("\"", "").trim();
+                if (result.isEmpty() || "none".equals(result)) return;
+                String[] parts = result.split("\\|");
+                boolean paused = parts.length > 0 && "1".equals(parts[0]);
+                try {
+                    embedPosMs = parts.length > 1
+                            ? (long) (Double.parseDouble(parts[1]) * 1000) : 0;
+                    embedDurMs = parts.length > 2
+                            ? (long) (Double.parseDouble(parts[2]) * 1000) : 0;
+                } catch (RuntimeException ignored) { }
+                if (!intentSynced) {
+                    intentSynced = true;
+                    NovaMusicPane.dbg("bg embed sync paused=" + paused
+                            + " t=" + embedPosMs / 1000);
+                } else if (paused && heldPlaying) {
+                    if (embedPosMs != lastResumePosMs) {
+                        lastResumePosMs = embedPosMs;
+                        NovaMusicPane.dbg("bg embed paused t=" + embedPosMs / 1000
+                                + ", resuming");
+                    }
+                    heldEmbedView.evaluateJavascript(EMBED_PLAY_JS, null);
+                }
+                boolean actual = !paused;
+                updateSession(actual);
+                if (!notifiedInit || actual != lastNotifiedPlaying) {
+                    notifiedInit = true;
+                    lastNotifiedPlaying = actual;
+                    refreshNotification(actual);
+                }
+            });
+            handler.postDelayed(this, 1000L);
+        }
+    };
+
+    private void startEmbedTick() {
+        handler.removeCallbacks(embedTick);
+        handler.post(embedTick);
+    }
+
+    private void stopEmbedTick() {
+        handler.removeCallbacks(embedTick);
+    }
+
     private void updateSession(boolean playing) {
         MediaSession session = heldSession;
         if (session == null) return;
         try {
             long duration = 0;
             long position = 0;
-            if (heldPlayer != null && !heldEmbedActive) {
+            if (heldEmbedActive) {
+                duration = embedDurMs;
+                position = embedPosMs;
+            } else if (heldPlayer != null) {
                 try {
                     duration = Math.max(0, heldPlayer.getDuration());
                     position = Math.max(0, heldPlayer.getCurrentPosition());
@@ -289,6 +369,7 @@ public final class MusicPlaybackService extends Service {
 
     @Override
     public void onDestroy() {
+        stopEmbedTick();
         if (instance == this) instance = null;
         super.onDestroy();
     }
