@@ -43,43 +43,40 @@ abstract class NovaToolPane extends FrameLayout {
         return view;
     }
 
-    // Desktop look: flat panels, small radii, no gloss. Every pane inherits these.
-    private static final int DESKTOP_RADIUS = 6;
-
-    private Drawable flat(int color, int radiusDp) {
-        GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(color);
-        drawable.setCornerRadius(dp(Math.min(radiusDp, DESKTOP_RADIUS)));
-        return drawable;
-    }
-
     protected TextView title(String value) {
-        TextView view = text(value, 16f, NovaTheme.TEXT);
+        TextView view = text(value, 18f, NovaTheme.TEXT);
         view.setTypeface(NovaType.strong());
+        view.setLetterSpacing(-0.01f);
         return view;
     }
 
     protected TextView section(String value) {
-        TextView view = text(value, 11.5f, NovaTheme.DIM);
-        view.setTypeface(NovaType.medium());
-        view.setPadding(dp(2), dp(12), dp(2), dp(5));
+        TextView view = text(value, 11f, NovaTheme.DIM);
+        view.setTypeface(NovaType.strong());
+        view.setLetterSpacing(0.08f);
+        view.setAllCaps(true);
+        view.setPadding(dp(4), dp(14), dp(4), dp(6));
         return view;
     }
 
     protected Drawable cell(int radiusDp) {
-        return flat(0x1AFFFFFF, radiusDp);
+        return NovaTheme.pill(context, radiusDp, 0x20FFFFFF, 0);
     }
 
     protected Drawable cellStrong(int radiusDp) {
-        return flat(0x2AFFFFFF, radiusDp);
+        return NovaTheme.pill(context, radiusDp, 0x30FFFFFF, 0);
     }
 
     protected Drawable accent(int radiusDp) {
-        return flat(0xFFFFB224, radiusDp);
+        GradientDrawable drawable = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFFFFC24D, 0xFFE39A0F});
+        drawable.setCornerRadius(dp(radiusDp));
+        return drawable;
     }
 
     protected Drawable accentWash(int radiusDp) {
-        return flat(0x26FFB224, radiusDp);
+        return NovaTheme.pill(context, radiusDp, 0x2EFFB224, 0);
     }
 
     protected Drawable glass(int radiusDp) {
@@ -87,12 +84,12 @@ abstract class NovaToolPane extends FrameLayout {
     }
 
     protected TextView action(String label, boolean primary) {
-        TextView view = text(label, 13f, primary ? NovaTheme.BG : NovaTheme.TEXT);
+        TextView view = text(label, 14f, primary ? NovaTheme.BG : NovaTheme.TEXT);
         view.setTypeface(NovaType.strong());
         view.setGravity(Gravity.CENTER);
-        view.setMinHeight(dp(36));
-        view.setPadding(dp(12), dp(7), dp(12), dp(7));
-        view.setBackground(primary ? accent(6) : cellStrong(6));
+        view.setMinHeight(dp(42));
+        view.setPadding(dp(12), dp(9), dp(12), dp(9));
+        view.setBackground(primary ? accent(12) : cell(12));
         Motion.applyPressSoft(view);
         return view;
     }
@@ -100,7 +97,35 @@ abstract class NovaToolPane extends FrameLayout {
     protected TextView quietAction(String label) {
         TextView view = action(label, false);
         view.setTextColor(NovaTheme.ACCENT);
-        view.setBackground(accentWash(6));
+        view.setBackground(accentWash(12));
+        return view;
+    }
+
+    /** Dense desktop-style small button for toolbars and list rows. */
+    protected TextView deskButton(String label, boolean primary) {
+        TextView view = text(label, 12f, primary ? NovaTheme.BG : NovaTheme.TEXT);
+        view.setTypeface(NovaType.strong());
+        view.setGravity(Gravity.CENTER);
+        view.setMinHeight(dp(32));
+        view.setPadding(dp(10), dp(6), dp(10), dp(6));
+        view.setBackground(primary ? accent(10) : cell(10));
+        Motion.applyPressSoft(view);
+        return view;
+    }
+
+    /** 40dp desktop toolbar row (title/actions sit inside). */
+    protected LinearLayout toolbar() {
+        LinearLayout bar = row();
+        bar.setMinimumHeight(dp(40));
+        bar.setPadding(dp(8), dp(4), dp(8), dp(4));
+        return bar;
+    }
+
+    protected View divider() {
+        View view = new View(context);
+        view.setBackgroundColor(0x14FFFFFF);
+        view.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
         return view;
     }
 
@@ -114,9 +139,9 @@ abstract class NovaToolPane extends FrameLayout {
     }
 
     protected ImageView iconButton(int res, String description) {
-        ImageView view = icon(res, 32, description);
-        view.setPadding(dp(8), dp(8), dp(8), dp(8));
-        view.setBackground(cell(6));
+        ImageView view = icon(res, 24, description);
+        view.setPadding(dp(10), dp(10), dp(10), dp(10));
+        view.setBackground(cell(14));
         Motion.applyPressSoft(view);
         view.setOnTouchListener((v, event) -> {
             int action = event.getActionMasked();

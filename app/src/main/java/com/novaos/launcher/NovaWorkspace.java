@@ -137,8 +137,6 @@ final class NovaWorkspace extends FrameLayout {
         return out;
     }
 
-    static volatile NovaWorkspace current;
-
     void setOnHiddenListener(Runnable listener) { this.onHiddenListener = listener; }
 
     private Drawable homeBackground;
@@ -159,6 +157,28 @@ final class NovaWorkspace extends FrameLayout {
     }
 
     void launchTool(String id) { openTool(id); }
+
+    /** Opens (or focuses) a tool window maximized to the desktop surface. */
+    void openFullscreenTool(String id) {
+        if (!validTool(id)) return;
+        openTool(id);
+        final Window r = windows.get(id);
+        if (r == null) return;
+        desktop.post(() -> {
+            if (windows.get(id) != r || r.maximized) return;
+            r.oldX = r.x;
+            r.oldY = r.y;
+            r.oldW = r.w;
+            r.oldH = r.h;
+            r.maximized = true;
+            r.x = 0;
+            r.y = 0;
+            r.w = Math.max(pxc(260, 180), desktop.getWidth());
+            r.h = Math.max(pxc(220, 140), desktop.getHeight());
+            clamp(r);
+            applyBounds(r);
+        });
+    }
 
     void restoreHomeBackground() {
         if (homeBackground != null) setBackground(homeBackground);
@@ -233,7 +253,6 @@ final class NovaWorkspace extends FrameLayout {
 
     NovaWorkspace(Context context, Dp dp) {
         super(context);
-        current = this;
         this.context = context;
         this.dp = dp;
         this.landscape = context.getResources().getConfiguration().orientation
@@ -325,6 +344,9 @@ final class NovaWorkspace extends FrameLayout {
                 () -> openTool("optimizer"));
         addDock(dock, "Timer", R.drawable.ic_timer, "timer", () -> openTool("timer"));
         addDock(dock, "Help", R.drawable.ic_app_help, "help", () -> openTool("help"));
+        addDock(dock, "Search", R.drawable.ic_search, "search", () -> openTool("search"));
+        addDock(dock, "Diff", R.drawable.ic_tools, "diff", () -> openTool("diff"));
+        addDock(dock, "Music", R.drawable.ic_note, "music", () -> openTool("music"));
         addDock(dock, "Clear", R.drawable.ic_win_close, "clear", this::closeAllWindows);
         dockWrap.addView(scroller, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -403,6 +425,13 @@ final class NovaWorkspace extends FrameLayout {
         addQuickRow(quick, new String[][]{
                 {"Timer", "timer", String.valueOf(R.drawable.ic_timer)},
                 {"Help", "help", String.valueOf(R.drawable.ic_app_help)}
+        });
+        addQuickRow(quick, new String[][]{
+                {"Search", "search", String.valueOf(R.drawable.ic_search)},
+                {"Diff", "diff", String.valueOf(R.drawable.ic_tools)}
+        });
+        addQuickRow(quick, new String[][]{
+                {"Music", "music", String.valueOf(R.drawable.ic_note)}
         });
 
         page.addView(hero);
@@ -648,6 +677,9 @@ final class NovaWorkspace extends FrameLayout {
         else if ("files".equals(id)) { title = "Files"; iconRes = R.drawable.ic_app_files; }
         else if ("optimizer".equals(id)) { title = "Optimizer"; iconRes = R.drawable.ic_app_optimizer; }
         else if ("timer".equals(id)) { title = "Timer"; iconRes = R.drawable.ic_timer; }
+        else if ("search".equals(id)) { title = "Search"; iconRes = R.drawable.ic_search; }
+        else if ("diff".equals(id)) { title = "Diff"; iconRes = R.drawable.ic_tools; }
+        else if ("music".equals(id)) { title = "Music"; iconRes = R.drawable.ic_note; }
         else { title = "NOVA Help"; iconRes = R.drawable.ic_app_help; }
 
         View content;
@@ -657,13 +689,17 @@ final class NovaWorkspace extends FrameLayout {
         else if ("optimizer".equals(id)) {
             content = new NovaOptimizerPane(context, () -> closeOtherWindows("optimizer"));
         } else if ("timer".equals(id)) content = new NovaTimerPane(context);
+        else if ("search".equals(id)) content = new NovaSearchPane(context);
+        else if ("diff".equals(id)) content = new NovaDiffPane(context);
+        else if ("music".equals(id)) content = new NovaMusicPane(context);
         else content = new NovaHelpPane(context);
         addWindow(id, title, null, iconRes, content, false);
     }
 
     private boolean validTool(String id) {
         return "notes".equals(id) || "calculator".equals(id) || "files".equals(id)
-                || "optimizer".equals(id) || "timer".equals(id) || "help".equals(id);
+                || "optimizer".equals(id) || "timer".equals(id) || "help".equals(id)
+                || "search".equals(id) || "diff".equals(id) || "music".equals(id);
     }
 
     void openAppWindow(String pkg, String label, Drawable icon,
@@ -1085,6 +1121,8 @@ final class NovaWorkspace extends FrameLayout {
 
     /** Fills the desktop (or restores the previous size) with a short animated resize. */
     private void maximize(Window window) {
+        final int fromX = window.x, fromY = window.y, fromW = window.w, fromH = window.h;
+        int toX, toY, toW, toH;
         if (window.maximized) {
             window.maximized = false;
             styleWindow(window);
@@ -1187,7 +1225,25 @@ final class NovaWorkspace extends FrameLayout {
         focused.clearFocus();
     }
 
+    void onMusicPermission(boolean granted) {
+        Window music = windows.get("music");
+        if (music != null && music.content instanceof NovaMusicPane) {
+            ((NovaMusicPane) music.content).onMusicPermission(granted);
+        }
+    }
+
     boolean onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+        if (requestCode == NovaFilesPane.REQUEST_TREE) {
+            if (resultCode == android.app.Activity.RESULT_OK && data != null && data.getData() != null) {
+                Window files = windows.get("files");
+                if (files != null && files.content instanceof NovaFilesPane) {
+                    ((NovaFilesPane) files.content).onTreePicked(data.getData());
+                } else {
+                    NovaFilesPane.rememberTree(context, data.getData());
+                }
+            }
+            return true;
+        }
         if (requestCode != REQUEST_PICK_FILE || resultCode != android.app.Activity.RESULT_OK) {
             return false;
         }

@@ -79,6 +79,8 @@ public class NavService extends AccessibilityService {
     private int barGeneration;
     private View recentsOverlay;
     private LinearLayout recentList;
+    private int recentsCloseGeneration;
+    private boolean recentsClosing;
     private View gestureBottomZone;
     private View gestureLeftEdge;
     private View gestureRightEdge;
@@ -959,6 +961,8 @@ public class NavService extends AccessibilityService {
         try {
             wm.addView(overlay, lp);
             recentsOverlay = overlay;
+            recentsCloseGeneration++;
+            recentsClosing = false;
             overlay.setAlpha(0f);
             overlay.animate().alpha(1f).setDuration(160L).start();
             requestImmersive(overlay);
@@ -1169,14 +1173,43 @@ public class NavService extends AccessibilityService {
         }
     }
 
+    /** User-initiated close (swipe down / back / toggle): fade and sink out in
+     *  one 180ms shot, then detach. A second close request while the animation
+     *  runs finishes it synchronously instead of stacking another one. */
     private void removeRecents() {
-        removeRecentsNow();
+        final View overlay = recentsOverlay;
+        if (overlay == null) return;
+        if (recentsClosing) {
+            recentsCloseGeneration++;
+            recentsClosing = false;
+            detachRecents(overlay);
+            return;
+        }
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            detachRecents(overlay);
+            return;
+        }
+        recentsClosing = true;
+        final int generation = ++recentsCloseGeneration;
+        overlay.animate().cancel();
+        overlay.animate().alpha(0f).translationY(dp(28)).scaleX(0.98f).scaleY(0.98f)
+                .setDuration(180L)
+                .withEndAction(() -> {
+                    if (generation != recentsCloseGeneration || recentsOverlay != overlay) return;
+                    recentsClosing = false;
+                    detachRecents(overlay);
+                }).start();
     }
 
     /** Removes Recents immediately (used when another window is about to open). */
     private void removeRecentsNow() {
-        final View oldOverlay = recentsOverlay;
-        recentsOverlay = null;
+        recentsCloseGeneration++;
+        recentsClosing = false;
+        detachRecents(recentsOverlay);
+    }
+
+    private void detachRecents(View oldOverlay) {
+        if (recentsOverlay == oldOverlay) recentsOverlay = null;
         recentList = null;
         if (wm != null && oldOverlay != null) {
             oldOverlay.animate().cancel();

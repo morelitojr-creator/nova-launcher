@@ -81,11 +81,13 @@ import java.util.concurrent.Executors;
  * Receivers are registered only while the screen is visible, so nothing runs in the background.
  */
 public class HomeActivity extends Activity {
+    static volatile HomeActivity currentActivity;
 
     private static final int REQUEST_MOVIE = 4102;
     private static final int REQUEST_SCREEN_RECORD = 4103;
     private static final int REQUEST_RECORD_AUDIO = 4104;
     static final String EXTRA_OPEN_SETTINGS = "nova_open_settings";
+    static final String EXTRA_OPEN_UPDATE_INSTALLER = "nova_open_update_installer";
 
     private static final int BG = NovaTheme.BG;
     private static final int SURFACE = NovaTheme.SURFACE;
@@ -199,6 +201,29 @@ public class HomeActivity extends Activity {
     private Dialog movieDialog;
     private View dynamicIslandRestore;
     private boolean movieMode;
+    private android.view.View screensaverView;
+    private LinearLayout ssCol;
+    private TextView ssClock;
+    private TextView ssDate;
+    private boolean screensaverShowing;
+    private long lastUserTouchMs = System.currentTimeMillis();
+    private boolean resumed;
+    private final Runnable idleCheck = new Runnable() {
+        @Override public void run() {
+            if (!screensaverShowing && shouldShowScreensaver()) {
+                showScreensaver();
+                return;
+            }
+            if (!screensaverShowing) main.postDelayed(idleCheck, 5000L);
+        }
+    };
+    private final Runnable ssTick = new Runnable() {
+        @Override public void run() {
+            if (!screensaverShowing) return;
+            updateScreensaverClock();
+            main.postDelayed(this, 1000L);
+        }
+    };
     private boolean keyboardShown;
     private int pendingRecordAudio = ScreenRecordService.AUDIO_NONE;
     private float islandMorphElevation;
@@ -242,7 +267,17 @@ public class HomeActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        currentActivity = this;
         NovaShizuku.init(this);
+        NovaUpdater.setStateListener(() -> {
+            android.view.View decor = getWindow() == null ? null : getWindow().getDecorView();
+            if (decor != null) {
+                decor.post(() -> {
+                    if (settingsOverlay != null) rebuildSettings();
+                });
+            }
+        });
+        NovaUpdater.checkIfNeeded(this);
         IslandOverlayService.setMovieMode(false);
         applySavedOrientation();
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
@@ -566,9 +601,107 @@ public class HomeActivity extends Activity {
         loadApps();
     }
 
+    private long screensaverDelayMs() {
+        long v = getSharedPreferences("nova_launcher", MODE_PRIVATE)
+                .getLong("screensaver_delay_ms", 10 * 60 * 1000L);
+        return Math.max(5000L, v);
+    }
+
+    private boolean shouldShowScreensaver() {
+        if (!getSharedPreferences("nova_launcher", MODE_PRIVATE)
+                .getBoolean("screensaver_on", true)) return false;
+        if (!resumed || movieMode) return false;
+        if (movieDialog != null && movieDialog.isShowing()) return false;
+        if (appDrawer != null && appDrawer.getVisibility() == View.VISIBLE) return false;
+        if (quickControls != null && quickControls.isOpen()) return false;
+        if (novaWorkspace != null && novaWorkspace.getVisibility() == View.VISIBLE) return false;
+        if (settingsOverlay != null && settingsOverlay.getParent() != null) return false;
+        return System.currentTimeMillis() - lastUserTouchMs >= screensaverDelayMs();
+    }
+
+    private void buildScreensaver() {
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0xB305070C);
+        root.setClickable(true);
+        ssCol = new LinearLayout(this);
+        ssCol.setOrientation(LinearLayout.VERTICAL);
+        ssCol.setGravity(Gravity.CENTER);
+        ssClock = new TextView(this);
+        ssClock.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 64f);
+        ssClock.setTypeface(NovaType.mono());
+        ssClock.setTextColor(NovaTheme.TEXT);
+        ssClock.setGravity(Gravity.CENTER);
+        ssCol.addView(ssClock);
+        ssDate = new TextView(this);
+        ssDate.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f);
+        ssDate.setTextColor(NovaTheme.DIM);
+        ssDate.setGravity(Gravity.CENTER);
+        ssDate.setPadding(0, dp(6), 0, 0);
+        ssCol.addView(ssDate);
+        root.addView(ssCol, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER));
+        contentFrame.addView(root, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        screensaverView = root;
+    }
+
+    private void updateScreensaverClock() {
+        if (ssClock == null) return;
+        long now = System.currentTimeMillis();
+        ssClock.setText(new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+                .format(new java.util.Date(now)));
+        ssDate.setText(new java.text.SimpleDateFormat("EEEE, MMMM d", java.util.Locale.US)
+                .format(new java.util.Date(now)));
+        double t = now / 1000.0;
+        if (ssCol != null) {
+            ssCol.setTranslationX((float) (Math.sin(t / 40.0) * dp(10)));
+            ssCol.setTranslationY((float) (Math.cos(t / 31.0) * dp(6)));
+        }
+    }
+
+    private void showScreensaver() {
+        if (screensaverView == null) buildScreensaver();
+        screensaverShowing = true;
+        screensaverView.setVisibility(View.VISIBLE);
+        screensaverView.setAlpha(0f);
+        screensaverView.bringToFront();
+        screensaverView.animate().alpha(1f).setDuration(400L).start();
+        updateScreensaverClock();
+        main.removeCallbacks(ssTick);
+        main.post(ssTick);
+    }
+
+    private void hideScreensaver() {
+        if (!screensaverShowing || screensaverView == null) return;
+        screensaverShowing = false;
+        main.removeCallbacks(ssTick);
+        screensaverView.animate().alpha(0f).setDuration(220L)
+                .withEndAction(() -> screensaverView.setVisibility(View.GONE))
+                .start();
+    }
+
+    @Override
+    public void onUserInteraction() {
+        super.onUserInteraction();
+        lastUserTouchMs = System.currentTimeMillis();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        resumed = false;
+        hideScreensaver();
+        main.removeCallbacks(idleCheck);
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
+        lastUserTouchMs = System.currentTimeMillis();
+        main.removeCallbacks(idleCheck);
+        main.postDelayed(idleCheck, 5000L);
         hideSystemBars();
         applyKeepAwake();
         applyHomeIcons();
@@ -616,6 +749,9 @@ public class HomeActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        main.removeCallbacks(idleCheck);
+        main.removeCallbacks(ssTick);
+        if (currentActivity == this) currentActivity = null;
         if (dynamicIslandEqAnimator != null) dynamicIslandEqAnimator.cancel();
         if (movieChromeHider != null) main.removeCallbacks(movieChromeHider);
         movieMode = false;
@@ -636,6 +772,10 @@ public class HomeActivity extends Activity {
         setIntent(intent);
         if (intent != null && intent.getBooleanExtra(EXTRA_OPEN_SETTINGS, false)) {
             openHomeSettings();
+            return;
+        }
+        if (intent != null && intent.getBooleanExtra(EXTRA_OPEN_UPDATE_INSTALLER, false)) {
+            NovaUpdater.openInstaller(this);
             return;
         }
         applyHomeIcons();
@@ -753,6 +893,12 @@ public class HomeActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == NovaMusicPane.REQUEST_MUSIC) {
+            boolean granted = grantResults.length > 0
+                    && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if (novaWorkspace != null) novaWorkspace.onMusicPermission(granted);
+            return;
+        }
         if (requestCode != REQUEST_RECORD_AUDIO) return;
         if (grantResults.length > 0
                 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -1006,10 +1152,26 @@ public class HomeActivity extends Activity {
         applyFilter();
     }
 
-    /** Mini app tapped in the drawer: close the drawer, then float it over any app. */
-    private void launchNovaTool(String toolId) {
+    /** Mini app tapped in the drawer. Tap = fullscreen surface tool;
+     *  long-press = bare floating window over any app. */
+    private void launchNovaTool(String toolId, boolean fullscreen) {
         closeAppDrawer();
-        main.postDelayed(() -> FloatToolsService.openTool(this, toolId), 230L);
+        main.postDelayed(() -> {
+            if (fullscreen) {
+                Intent appIntent = new Intent(this, NovaAppActivity.class);
+                appIntent.putExtra(NovaAppActivity.EXTRA_TOOL, toolId);
+                try {
+                    startActivity(appIntent);
+                } catch (RuntimeException ex) {
+                    Toast.makeText(this, "Can't open that app", Toast.LENGTH_SHORT).show();
+                }
+            } else if (android.provider.Settings.canDrawOverlays(this)) {
+                FloatToolsService.openTool(this, toolId);
+            } else {
+                novaWorkspace.showWorkspace();
+                novaWorkspace.launchTool(toolId);
+            }
+        }, 230L);
     }
 
     private android.widget.ScrollView buildDrawerTools() {
@@ -1026,6 +1188,9 @@ public class HomeActivity extends Activity {
                 {"optimizer", "Optimizer", "Device status and Shizuku", String.valueOf(R.drawable.ic_app_optimizer)},
                 {"timer", "Timer", "Focus and Pomodoro", String.valueOf(R.drawable.ic_timer)},
                 {"help", "NOVA Help", "Gestures and features", String.valueOf(R.drawable.ic_app_help)},
+                {"search", "Search", "Search the web in NOVA", String.valueOf(R.drawable.ic_search)},
+                {"diff", "Diff", "Compare two texts, Meld-style", String.valueOf(R.drawable.ic_tools)},
+                {"music", "Music", "YouTube Music + on-device songs", String.valueOf(R.drawable.ic_note)},
         };
         for (String[] tool : tools) {
             LinearLayout row = new LinearLayout(this);
@@ -1057,7 +1222,11 @@ public class HomeActivity extends Activity {
             Motion.applyPress(row);
             String id = tool[0];
             row.setContentDescription(tool[1]);
-            row.setOnClickListener(v -> launchNovaTool(id));
+            row.setOnClickListener(v -> launchNovaTool(id, true));
+            row.setOnLongClickListener(v -> {
+                launchNovaTool(id, false);
+                return true;
+            });
             col.addView(row, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
@@ -2875,6 +3044,29 @@ public class HomeActivity extends Activity {
                     rebuildSettings();
                 });
 
+        boolean saverOn = getSharedPreferences("nova_launcher", MODE_PRIVATE)
+                .getBoolean("screensaver_on", true);
+        addSettingsOption(content, "Screensaver", "Clock after 10 idle minutes",
+                saverOn, () -> {
+                    boolean next = !getSharedPreferences("nova_launcher", MODE_PRIVATE)
+                            .getBoolean("screensaver_on", true);
+                    getSharedPreferences("nova_launcher", MODE_PRIVATE).edit()
+                            .putBoolean("screensaver_on", next).apply();
+                    if (!next) hideScreensaver();
+                    if (dialogRef[0] != null) dialogRef[0].dismiss();
+                    rebuildSettings();
+                });
+
+        addSettingsOption(content, "Updates", NovaUpdater.stateSubtitle(this),
+                false, () -> {
+                    if (NovaUpdater.isReady(this)) {
+                        NovaUpdater.openInstaller(this);
+                    } else if (!NovaUpdater.isBusy()) {
+                        NovaUpdater.check(this, true);
+                        rebuildSettings();
+                    }
+                });
+
         content.addView(settingsSection("BACKGROUND"));
         boolean keepAlive = getSharedPreferences(NavGuardService.PREFS, MODE_PRIVATE)
                 .getBoolean(NavGuardService.KEY_KEEP_ALIVE, true);
@@ -3032,7 +3224,8 @@ public class HomeActivity extends Activity {
     private static final java.util.Set<String> TOGGLE_ROWS = new java.util.HashSet<>(java.util.Arrays.asList(
             "Keep screen awake", "Keep NOVA alive", "Dynamic Island over other apps", "Display over other apps",
             "Auto-start & keep alive", "Notification and music access", "NOVA Keys keyboard",
-            "Keyboard voice typing", "Home icons grid", "Lock NOVA to landscape", "Solid surfaces"));
+            "Keyboard voice typing", "Home icons grid", "Lock NOVA to landscape", "Solid surfaces",
+            "Screensaver"));
     /** Rows that only report a permission or system state: the switch must not flip before it is real. */
     private static final java.util.Set<String> STATUS_ROWS = new java.util.HashSet<>(java.util.Arrays.asList(
             "Display over other apps", "Auto-start & keep alive", "Notification and music access",
@@ -3493,6 +3686,11 @@ public class HomeActivity extends Activity {
     /** Swipe down on the header/search area, or on the list when it is already at the top, opens the panel. */
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
+        lastUserTouchMs = System.currentTimeMillis();
+        if (screensaverShowing) {
+            hideScreensaver();
+            return true;
+        }
         if (quickControls != null && quickControls.onDispatchTouch(ev)) {
             if (ev.getActionMasked() == MotionEvent.ACTION_MOVE) {
                 MotionEvent cancel = MotionEvent.obtain(ev);

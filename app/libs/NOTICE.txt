@@ -1,0 +1,11 @@
+Vendored jars for Nova Music extraction (see NovaMusicPane):
+- NewPipeExtractor-v0.26.1-patched.jar (GPL-3.0, TeamNewPipe) and
+  rhino-1.8.1-patched.jar (MPL-2.0/EPL-1.0, Mozilla): bytecode-patched
+  with ASM so Java 11+ APIs missing on Android 11
+  (URLDecoder/URLEncoder Charset overloads, String.isBlank,
+  Math.multiplyHigh, String.codePoints, BigInteger.intValueExact)
+  route to small compat helpers instead of crashing with
+  NoSuchMethodError. Unpatched upstream jars: jitpack.io
+  com.github.TeamNewPipe:NewPipeExtractor:v0.26.1, repo1 rhino 1.8.1.
+- nanojson, jsoup 1.22.1, protobuf-javalite 4.34.1, jsr305 3.0.2:
+  unmodified upstream jars (NewPipeExtractor dependencies).

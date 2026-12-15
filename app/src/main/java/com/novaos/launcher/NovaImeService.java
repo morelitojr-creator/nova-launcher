@@ -56,7 +56,8 @@ import java.util.Set;
  * NOVA Keys v1: a small docked glass keyboard built with the launcher's own
  * programmatic-UI patterns. English + Taglish suggestions from a bundled word
  * list, frequency-learned words, clipboard history, emoji panel, undo/redo,
- * voice typing via the system speech recognizer, and auto-correct.
+ * voice typing via the system speech recognizer, and tap-to-correct
+ * suggestions (space/enter commit words exactly as typed).
  * Password fields get no suggestions, learning, or clipboard saving.
  */
 public final class NovaImeService extends InputMethodService {
@@ -74,6 +75,10 @@ public final class NovaImeService extends InputMethodService {
     private static final int ID_MODE = 402;
     private static final int ID_SPACE = 403;
     private static final int ID_ENTER = 404;
+    private static final int ID_COMMA = 405;
+    private static final int ID_PERIOD = 406;
+    private static final int ID_LEFT = 407;
+    private static final int ID_RIGHT = 408;
 
     private static final String ROW1 = "qwertyuiop";
     private static final String ROW2 = "asdfghjkl";
@@ -363,12 +368,20 @@ public final class NovaImeService extends InputMethodService {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         if (getResources().getConfiguration().orientation
                 == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
-            // On its side the keyboard is a small centred slab, not a full-width wall.
-            int maxW = Math.min(dp(520),
-                    Math.round(getResources().getDisplayMetrics().widthPixels * 0.60f));
-            panelLp.width = maxW;
-            panelLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-            panel.setPadding(dp(6), dp(4), dp(6), dp(6));
+            if (extendedLandscape()) {
+                // Tablet on its side: the keyboard extends full-width instead
+                // of the phone's centred slab.
+                panelLp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                panelLp.gravity = Gravity.BOTTOM;
+                panel.setPadding(dp(10), dp(8), dp(10), dp(10));
+            } else {
+                // On its side the keyboard is a small centred slab, not a full-width wall.
+                int maxW = Math.min(dp(520),
+                        Math.round(getResources().getDisplayMetrics().widthPixels * 0.60f));
+                panelLp.width = maxW;
+                panelLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+                panel.setPadding(dp(6), dp(4), dp(6), dp(6));
+            }
             // The slab is centred, so paint the full-width root with the panel's base
             // colour; otherwise Funtouch fills the side gaps with pure black.
             frame.setBackgroundColor(darkTheme ? 0xFF101114 : 0xFFEFF0F2);
@@ -450,11 +463,25 @@ public final class NovaImeService extends InputMethodService {
         return button;
     }
 
+    /** The Smart 10 tablet (model "Smart 10") gets an extended landscape
+     *  layout only: full-width panel, portrait-height keys, extra bottom-row
+     *  keys. Every other device keeps the phone layout exactly as before. */
+    private boolean extendedTablet() {
+        String model = android.os.Build.MODEL;
+        return model != null && model.toLowerCase(java.util.Locale.ROOT).contains("smart");
+    }
+
+    private boolean extendedLandscape() {
+        return extendedTablet()
+                && getResources().getConfiguration().orientation
+                        == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+    }
+
     /** Key height: shorter rows when the phone is on its side (desktop mode). */
     private int kh(int portraitDp) {
         boolean landscape = getResources().getConfiguration().orientation
                 == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
-        return landscape ? Math.round(portraitDp * 0.56f) : portraitDp;
+        return landscape && !extendedLandscape() ? Math.round(portraitDp * 0.56f) : portraitDp;
     }
 
     private LinearLayout keyRow() {
@@ -547,13 +574,30 @@ public final class NovaImeService extends InputMethodService {
         panel.addView(row3);
 
         LinearLayout bottom = keyRow();
-        modeKey = makeTextKey(ID_MODE, 1.4f, kh(54), 14, keyBgDrawable);
+        boolean extended = extendedLandscape();
+        modeKey = makeTextKey(ID_MODE, extended ? 1.2f : 1.4f, kh(54), 14, keyBgDrawable);
         bottom.addView(modeKey);
-        TextView spaceKey = makeTextKey(ID_SPACE, 4.6f, kh(54), 13, keyBgDrawable);
+        if (extended) {
+            TextView commaKey = makeTextKey(ID_COMMA, 1.1f, kh(54), 16, keyBgDrawable);
+            commaKey.setText(",");
+            bottom.addView(commaKey);
+        }
+        TextView spaceKey = makeTextKey(ID_SPACE, extended ? 4.0f : 4.6f, kh(54), 13, keyBgDrawable);
         spaceKey.setText("English · Taglish");
         spaceKey.setTextColor(dimColor);
         bottom.addView(spaceKey);
-        enterKey = makeTextKey(ID_ENTER, 1.6f, kh(54), 13, enterBgDrawable);
+        if (extended) {
+            TextView periodKey = makeTextKey(ID_PERIOD, 1.1f, kh(54), 16, keyBgDrawable);
+            periodKey.setText(".");
+            bottom.addView(periodKey);
+            TextView leftKey = makeTextKey(ID_LEFT, 1.1f, kh(54), 16, keyBgDrawable);
+            leftKey.setText("\u2190");
+            bottom.addView(leftKey);
+            TextView rightKey = makeTextKey(ID_RIGHT, 1.1f, kh(54), 16, keyBgDrawable);
+            rightKey.setText("\u2192");
+            bottom.addView(rightKey);
+        }
+        enterKey = makeTextKey(ID_ENTER, extended ? 1.5f : 1.6f, kh(54), 13, enterBgDrawable);
         bottom.addView(enterKey);
         panel.addView(bottom);
 
@@ -944,6 +988,14 @@ public final class NovaImeService extends InputMethodService {
             pressSpace();
         } else if (id == ID_ENTER) {
             pressEnter();
+        } else if (id == ID_COMMA) {
+            commitChar(',');
+        } else if (id == ID_PERIOD) {
+            commitChar('.');
+        } else if (id == ID_LEFT) {
+            moveCursor(-1);
+        } else if (id == ID_RIGHT) {
+            moveCursor(1);
         } else if (id >= ID_NUM && id < ID_NUM + 10) {
             int i = id - ID_NUM;
             commitChar(symbolsMode ? SYM_NUM.charAt(i) : (i == 9 ? '0' : (char) ('1' + i)));
@@ -960,6 +1012,15 @@ public final class NovaImeService extends InputMethodService {
             if (symbolsMode) commitChar(SYM_R3.charAt(i));
             else commitLetter(ROW3.charAt(i));
         }
+    }
+
+    private void moveCursor(int direction) {
+        finalizeComposing(false);
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        int code = direction < 0 ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT;
+        ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
+        ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
     }
 
     private void commitLetter(char lower) {
@@ -1000,21 +1061,18 @@ public final class NovaImeService extends InputMethodService {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
         if (composing.length() > 0) {
+            // No automatic correction on space: the word goes in exactly as
+            // typed. Corrections are applied by tapping a suggestion.
             String word = composing.toString();
-            String corrected = passwordField ? null : bestCorrection(word.toLowerCase(Locale.ROOT));
-            String fixed = corrected != null ? matchCase(corrected, word) : word;
             if (composingSupported) {
-                String out = fixed + " ";
+                String out = word + " ";
                 ic.commitText(out, 1);
                 recordUndo(out);
-            } else if (corrected != null && !corrected.equalsIgnoreCase(word)) {
-                ic.deleteSurroundingText(word.length(), 0);
-                ic.commitText(fixed + " ", 1);
-                recordUndo(fixed + " ");
             } else {
                 ic.commitText(" ", 1);
+                recordUndo(" ");
             }
-            if (!passwordField) bumpLearned(fixed);
+            if (!passwordField) bumpLearned(word);
             composing.setLength(0);
             updateSuggestions();
         } else {
@@ -1064,26 +1122,22 @@ public final class NovaImeService extends InputMethodService {
         handler.removeCallbacks(backspaceRepeat);
     }
 
-    /** Ends the composing word (with auto-correct when adding a trailing space matters less). */
+    /** Ends the composing word exactly as typed (corrections are tap-only). */
     private void finalizeComposing(boolean withSpace) {
         if (composing.length() == 0) return;
         InputConnection ic = getCurrentInputConnection();
         String word = composing.toString();
-        String corrected = passwordField ? null : bestCorrection(word.toLowerCase(Locale.ROOT));
-        String fixed = corrected != null ? matchCase(corrected, word) : word;
         if (ic != null) {
             if (composingSupported) {
-                String out = withSpace ? fixed + " " : fixed;
+                String out = withSpace ? word + " " : word;
                 ic.commitText(out, 1);
                 recordUndo(out);
-            } else if (corrected != null && !corrected.equalsIgnoreCase(word)) {
-                ic.deleteSurroundingText(word.length(), 0);
-                ic.commitText(fixed, 1);
-                recordUndo(fixed);
+            } else if (withSpace) {
+                ic.commitText(" ", 1);
+                recordUndo(" ");
             }
-            if (withSpace && !composingSupported) ic.commitText(" ", 1);
         }
-        if (!passwordField) bumpLearned(fixed);
+        if (!passwordField) bumpLearned(word);
         composing.setLength(0);
         updateSuggestions();
     }

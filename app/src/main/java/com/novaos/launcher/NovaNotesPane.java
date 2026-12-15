@@ -37,8 +37,12 @@ final class NovaNotesPane extends NovaToolPane {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final List<Note> notes = new ArrayList<>();
-    private final FrameLayout content;
-    private final TextView addButton;
+    private FrameLayout content;
+    private TextView addButton;
+    private boolean splitMode;
+    private LinearLayout splitListPage;
+    private FrameLayout splitEditorHost;
+    private OnLayoutChangeListener splitDecider;
     private final Runnable saveTask = this::saveCurrent;
 
     private EditText editor;
@@ -54,7 +58,27 @@ final class NovaNotesPane extends NovaToolPane {
     NovaNotesPane(Context context) {
         super(context);
         load();
+        // Decide split vs single-pane on the first real layout (window width known).
+        splitDecider = (v, l, t, r, b, ol, ot, orr, ob) -> {
+            if (r - l <= 0) return;
+            removeOnLayoutChangeListener(splitDecider);
+            splitDecider = null;
+            splitMode = (r - l) >= dp(340);
+            if (splitMode) buildSplit(); else buildSingle();
+            showList();
+        };
+        addOnLayoutChangeListener(splitDecider);
+        post(() -> {
+            if (splitDecider != null) {
+                removeOnLayoutChangeListener(splitDecider);
+                splitDecider = null;
+                buildSingle();
+                showList();
+            }
+        });
+    }
 
+    private void buildSingle() {
         LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(14), dp(12), dp(14), dp(12));
@@ -77,7 +101,185 @@ final class NovaNotesPane extends NovaToolPane {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         contentLp.topMargin = dp(10);
         root.addView(content, contentLp);
-        showList();
+    }
+
+    /** Desktop split: persistent note list on the left, editor on the right. */
+    private void buildSplit() {
+        LinearLayout root = new LinearLayout(context);
+        root.setOrientation(LinearLayout.HORIZONTAL);
+        root.setPadding(dp(10), dp(8), dp(10), dp(10));
+        addView(root, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout left = new LinearLayout(context);
+        left.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout head = row();
+        TextView heading = text("Notes", 15f, NovaTheme.TEXT);
+        heading.setTypeface(NovaType.strong());
+        head.addView(heading, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView newBtn = deskButton("New", true);
+        newBtn.setOnClickListener(v -> newNote());
+        head.addView(newBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+        left.addView(head);
+
+        ScrollView scroll = new ScrollView(context);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        splitListPage = new LinearLayout(context);
+        splitListPage.setOrientation(LinearLayout.VERTICAL);
+        splitListPage.setPadding(0, dp(8), 0, dp(10));
+        scroll.addView(splitListPage, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        scrollLp.topMargin = dp(4);
+        left.addView(scroll, scrollLp);
+        root.addView(left, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 0.38f));
+
+        View div = new View(context);
+        div.setBackgroundColor(0x14FFFFFF);
+        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+                Math.max(1, dp(1)), ViewGroup.LayoutParams.MATCH_PARENT);
+        divLp.setMargins(dp(8), dp(2), dp(8), dp(2));
+        root.addView(div, divLp);
+
+        splitEditorHost = new FrameLayout(context);
+        root.addView(splitEditorHost, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 0.62f));
+    }
+
+    private void refreshSplitList() {
+        if (splitListPage == null) return;
+        splitListPage.removeAllViews();
+        for (Note note : notes) {
+            LinearLayout item = new LinearLayout(context);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setPadding(dp(9), dp(7), dp(9), dp(7));
+            item.setClickable(true);
+            item.setFocusable(true);
+            boolean sel = note.id.equals(editingId);
+            item.setBackground(sel ? accentWash(10) : null);
+            TextView t = text(titleOf(note.body), 13f, NovaTheme.TEXT);
+            t.setTypeface(NovaType.strong());
+            t.setSingleLine(true);
+            t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            item.addView(t);
+            TextView prev = text(previewOf(note.body), 11f, NovaTheme.DIM);
+            prev.setSingleLine(true);
+            prev.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            prev.setPadding(0, dp(2), 0, 0);
+            item.addView(prev);
+            TextView date = text(relativeTime(note.updated), 10f, NovaTheme.ACCENT);
+            date.setPadding(0, dp(3), 0, 0);
+            item.addView(date);
+            Motion.applyPressSoft(item);
+            item.setOnClickListener(v -> showEditor(note));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(4);
+            splitListPage.addView(item, lp);
+        }
+        if (notes.isEmpty()) {
+            TextView empty = text("No notes yet", 12f, NovaTheme.DIM);
+            empty.setPadding(dp(10), dp(10), dp(10), dp(10));
+            splitListPage.addView(empty);
+        }
+    }
+
+    private void selectSplitFirst() {
+        if (notes.isEmpty()) {
+            fillSplitEmpty();
+            return;
+        }
+        showEditor(notes.get(0));
+    }
+
+    private void fillSplitEmpty() {
+        splitEditorHost.removeAllViews();
+        editor = null;
+        savedState = null;
+        LinearLayout empty = new LinearLayout(context);
+        empty.setOrientation(LinearLayout.VERTICAL);
+        empty.setGravity(Gravity.CENTER);
+        empty.setPadding(dp(20), dp(16), dp(20), dp(16));
+        empty.setBackground(cell(16));
+        empty.addView(icon(R.drawable.ic_app_notes, 38, "Notes"));
+        TextView title = text("No notes yet", 16f, NovaTheme.TEXT);
+        title.setTypeface(NovaType.strong());
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(0, dp(10), 0, 0);
+        empty.addView(title);
+        TextView explanation = text("Capture a thought, a list or a reminder. "
+                + "Notes save automatically and stay on this phone.", 12f, NovaTheme.DIM);
+        explanation.setGravity(Gravity.CENTER);
+        explanation.setPadding(dp(10), dp(6), dp(10), dp(12));
+        empty.addView(explanation);
+        TextView first = deskButton("New note", true);
+        first.setOnClickListener(v -> newNote());
+        empty.addView(first, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+        splitEditorHost.addView(empty, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void fillSplitEditor(Note note) {
+        splitEditorHost.removeAllViews();
+        LinearLayout page = new LinearLayout(context);
+        page.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout toolbar = row();
+        TextView heading = text(titleOf(note.body), 13f, NovaTheme.TEXT);
+        heading.setTypeface(NovaType.strong());
+        heading.setSingleLine(true);
+        heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        toolbar.addView(heading, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        savedState = text("Saved", 11f, NovaTheme.DIM);
+        savedState.setPadding(dp(4), 0, dp(8), 0);
+        toolbar.addView(savedState);
+        TextView delete = text("Delete", 12f, 0xFFFFA8B3);
+        delete.setTypeface(NovaType.strong());
+        delete.setGravity(Gravity.CENTER);
+        delete.setPadding(dp(10), dp(6), dp(10), dp(6));
+        delete.setBackground(accentWash(12));
+        Motion.applyPressSoft(delete);
+        toolbar.addView(delete, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
+        page.addView(toolbar);
+
+        editor = new EditText(context);
+        editor.setText(note.body);
+        editor.setSelection(editor.getText().length());
+        editor.setTextColor(NovaTheme.TEXT);
+        editor.setHintTextColor(NovaTheme.DIM);
+        editor.setHint("Start writing\u2026");
+        editor.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        editor.setGravity(Gravity.TOP | Gravity.START);
+        editor.setPadding(dp(12), dp(10), dp(12), dp(12));
+        editor.setLineSpacing(dp(3), 1.08f);
+        editor.setBackground(cell(12));
+        editor.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        editor.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                scheduleSave();
+            }
+            @Override public void afterTextChanged(Editable s) { }
+        });
+        LinearLayout.LayoutParams editorLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        editorLp.topMargin = dp(8);
+        page.addView(editor, editorLp);
+        splitEditorHost.addView(page, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        delete.setOnClickListener(v -> deleteCurrent());
+        editor.requestFocus();
     }
 
     private void newNote() {
@@ -95,6 +297,11 @@ final class NovaNotesPane extends NovaToolPane {
     }
 
     private void showList() {
+        if (splitMode) {
+            refreshSplitList();
+            if (editingId == null) selectSplitFirst();
+            return;
+        }
         flush();
         editingId = null;
         editor = null;
@@ -179,6 +386,11 @@ final class NovaNotesPane extends NovaToolPane {
         if (note == null) return;
         flush();
         editingId = note.id;
+        if (splitMode) {
+            fillSplitEditor(note);
+            refreshSplitList();
+            return;
+        }
         content.removeAllViews();
         addButton.setVisibility(GONE);
 
@@ -252,6 +464,7 @@ final class NovaNotesPane extends NovaToolPane {
         }
         persist();
         hideKeyboard();
+        if (splitMode) editingId = null;
         toast("Note deleted");
         showList();
     }
