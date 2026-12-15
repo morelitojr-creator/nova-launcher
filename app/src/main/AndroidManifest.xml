@@ -112,6 +112,10 @@
         <service
             android:name=".FloatToolsService"
             android:exported="false" />
+        <service
+            android:name=".MusicPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
         <receiver
             android:name=".ToolDisableReceiver"
             android:exported="false" />

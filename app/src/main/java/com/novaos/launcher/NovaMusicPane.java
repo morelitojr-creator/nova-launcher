@@ -65,6 +65,7 @@ final class NovaMusicPane extends NovaToolPane {
     private final TextView playPause;
     private android.widget.SeekBar seekBar;
     private boolean seekDragging;
+    private final java.util.List<TextView> rowTiles = new java.util.ArrayList<>();
     private final TextView nowPlaying;
     private final LinearLayout playerBar;
     private int searchGen;
@@ -115,6 +116,7 @@ final class NovaMusicPane extends NovaToolPane {
     private String lastDirectMime = "";
     private String failedVideoId;
     private android.media.session.MediaSession mediaSession;
+    private android.media.session.MediaSession.Callback sessionCallback;
     private final java.util.Map<String, String> streamCache = new java.util.HashMap<>();
     private volatile String visitorData;
     private static volatile NovaMusicPane activePane;
@@ -124,7 +126,7 @@ final class NovaMusicPane extends NovaToolPane {
     private final List<Track> queue = new ArrayList<>();
     private int queueIndex = -1;
 
-    private static final class Track {
+    static final class Track {
         String title;
         String subtitle;
         String videoId;   // YouTube only
@@ -254,12 +256,18 @@ final class NovaMusicPane extends NovaToolPane {
         nowPlaying.setTypeface(NovaType.strong());
         nowPlaying.setSingleLine(true);
         nowPlaying.setEllipsize(TextUtils.TruncateAt.END);
+        TextView artTile = text("\u266a", 17f, NovaTheme.ACCENT);
+        artTile.setGravity(Gravity.CENTER);
+        artTile.setBackground(accentWash(12));
+        LinearLayout.LayoutParams artLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        artLp.rightMargin = dp(10);
+        topRow.addView(artTile, artLp);
         topRow.addView(nowPlaying, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         playPause = deskButton("Pause", true);
         playPause.setOnClickListener(v -> togglePlay());
         topRow.addView(playPause, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)));
         playerBar.addView(topRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -329,7 +337,7 @@ final class NovaMusicPane extends NovaToolPane {
         page.addView(playerBar);
 
         mediaSession = new android.media.session.MediaSession(context, "NovaMusic");
-        mediaSession.setCallback(new android.media.session.MediaSession.Callback() {
+        sessionCallback = new android.media.session.MediaSession.Callback() {
             @Override public void onPlay() {
                 if (embedActive && embedView != null) {
                     embedView.evaluateJavascript(EMBED_PLAY_JS, null);
@@ -369,9 +377,43 @@ final class NovaMusicPane extends NovaToolPane {
                 playPause.setText("Play");
                 publishSession(false);
             }
-        });
+        };
+        mediaSession.setCallback(sessionCallback);
         mediaSession.setFlags(android.media.session.MediaSession.FLAG_HANDLES_MEDIA_BUTTONS
                 | android.media.session.MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+        if (MusicPlaybackService.hasActive()) {
+            try { mediaSession.release(); } catch (RuntimeException ignored) { }
+            mediaSession = MusicPlaybackService.heldSession;
+            if (mediaSession != null) mediaSession.setCallback(sessionCallback);
+            player = MusicPlaybackService.heldPlayer;
+            embedView = MusicPlaybackService.heldEmbedView;
+            embedActive = MusicPlaybackService.heldEmbedActive;
+            currentTitle = MusicPlaybackService.heldTitle;
+            queueIndex = MusicPlaybackService.heldIndex;
+            if (MusicPlaybackService.heldQueue != null) {
+                queue.clear();
+                queue.addAll(MusicPlaybackService.heldQueue);
+            }
+            MusicPlaybackService.releaseToPane();
+            if (embedView != null && embedHost != null) {
+                embedHost.addView(embedView, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                embedHost.setVisibility(VISIBLE);
+            }
+            if (currentTitle != null && !currentTitle.isEmpty()) {
+                nowPlaying.setText(currentTitle);
+                playerBar.setVisibility(VISIBLE);
+                boolean playing = embedActive || (player != null && player.isPlaying());
+                playPause.setText(playing ? "Pause" : "Play");
+                publishSession(playing);
+                main.removeCallbacks(seekTick);
+                main.post(seekTick);
+                if (embedActive) {
+                    main.removeCallbacks(adSkipTick);
+                    main.post(adSkipTick);
+                }
+            }
+        }
     sleepTimerTask = () -> {
         if (embedActive && embedView != null) {
             embedView.evaluateJavascript(EMBED_PAUSE_JS, null);
@@ -551,10 +593,20 @@ final class NovaMusicPane extends NovaToolPane {
         status.setVisibility(text == null || text.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
+    private void highlightPlayingRow() {
+        for (int i = 0; i < rowTiles.size(); i++) {
+            TextView t = rowTiles.get(i);
+            boolean on = i == queueIndex;
+            t.setBackground(on ? accent(10) : accentWash(10));
+            t.setTextColor(on ? NovaTheme.BG : NovaTheme.ACCENT);
+        }
+    }
+
     private void showTracks(List<Track> tracks, boolean local) {
         list.removeAllViews();
         queue.clear();
         queue.addAll(tracks);
+        rowTiles.clear();
         queueIndex = -1;
         if (tracks.isEmpty()) {
             setStatus(local ? "No songs found on this device."
@@ -576,6 +628,7 @@ final class NovaMusicPane extends NovaToolPane {
             TextView tile = text("\u266a", 16f, NovaTheme.ACCENT);
             tile.setGravity(Gravity.CENTER);
             tile.setBackground(accentWash(10));
+            rowTiles.add(tile);
             rowItem.addView(tile, new LinearLayout.LayoutParams(dp(40), dp(40)));
             LinearLayout labels = new LinearLayout(context);
             labels.setOrientation(LinearLayout.VERTICAL);
@@ -601,6 +654,7 @@ final class NovaMusicPane extends NovaToolPane {
             lp.bottomMargin = dp(8);
             list.addView(rowItem, lp);
         }
+        highlightPlayingRow();
     }
 
     private android.webkit.WebView embedView;
@@ -912,9 +966,16 @@ final class NovaMusicPane extends NovaToolPane {
         }
     }
 
+    private int playGeneration;
+    private static final ExecutorService CACHE_IO = Executors.newFixedThreadPool(2);
+
     private void playAt(int index) {
         if (index < 0 || index >= queue.size()) return;
         queueIndex = index;
+        MusicPlaybackService.heldIndex = index;
+        MusicPlaybackService.heldQueue = queue;
+        highlightPlayingRow();
+        final int gen = ++playGeneration;
         downloadCancelled = true;
         embedTried = false;
         newPipeTried = false;
@@ -928,8 +989,8 @@ final class NovaMusicPane extends NovaToolPane {
         nowPlaying.setText(track.title);
         playerBar.setVisibility(VISIBLE);
         playPause.setText("Loading\u2026");
-        stopPlayer();
         if (track.localUri != null) {
+            stopPlayer();
             startPlayer(() -> {
                 try {
                     player.setDataSource(context, track.localUri);
@@ -940,14 +1001,48 @@ final class NovaMusicPane extends NovaToolPane {
             });
             return;
         }
-        withPoToken(track.videoId, token -> IO.execute(() -> {
+        if (track.videoId != null) {
+            final java.io.File cached = cacheFileFor(track);
+            if (cached != null && cached.exists() && cached.length() > 0) {
+                dbg("cache hit " + cached.getName());
+                stopPlayer();
+                startPlayer(() -> {
+                    try {
+                        player.setDataSource(cached.getAbsolutePath());
+                        player.prepareAsync();
+                    } catch (Exception e) {
+                        onPlayError("Could not play that file");
+                    }
+                });
+                return;
+            }
+        }
+        final boolean[] resolveStarted = {false};
+        Runnable startResolveNull = () -> {
+            if (resolveStarted[0]) return;
+            resolveStarted[0] = true;
+            resolveAndPlay(track, null, gen);
+        };
+        withPoToken(track.videoId, token -> {
+            if (resolveStarted[0]) return;
+            resolveStarted[0] = true;
+            main.removeCallbacks(startResolveNull);
+            resolveAndPlay(track, token, gen);
+        });
+        main.postDelayed(startResolveNull, 10000L);
+    }
+
+    private void resolveAndPlay(Track track, String token, int gen) {
+        IO.execute(() -> {
             String url = resolveStream(track.videoId, token);
             main.post(() -> {
+                if (gen != playGeneration || !isAttachedToWindow()) return;
                 if (url == null) {
                     startEmbed(track);
                     return;
                 }
                 if (lastResolveWasHls) {
+                    stopPlayer();
                     startPlayer(() -> {
                         try {
                             player.setDataSource(url);
@@ -968,8 +1063,9 @@ final class NovaMusicPane extends NovaToolPane {
                                 + "(Linux; U; Android 12L; "
                                 + "eureka-user Build/SQ3A.220605.009.A1) gzip";
                 startRemotePlayback(track, url, srcUa);
+                cacheDownload(track, url, srcUa);
             });
-        }));
+        });
     }
 
     /** HTTP transport for signed googlevideo urls. Those urls are bound to
@@ -1326,6 +1422,11 @@ final class NovaMusicPane extends NovaToolPane {
     }
 
     private void startPlayer(Runnable prepare) {
+        stopEmbed();
+        if (player != null) {
+            try { player.release(); } catch (RuntimeException ignored) { }
+            player = null;
+        }
         player = new MediaPlayer();
         player.setOnPreparedListener(mp -> {
             mp.start();
@@ -1352,6 +1453,7 @@ final class NovaMusicPane extends NovaToolPane {
     }
 
     private void fallbackAfterPrepareError(Track track) {
+        if (!isAttachedToWindow()) return;
         if (!newPipeTried && !"newpipe".equals(lastResolveSource)
                 && track != null && track.videoId != null) {
             newPipeTried = true;
@@ -1791,7 +1893,7 @@ final class NovaMusicPane extends NovaToolPane {
         CompletableFuture<String> future = new CompletableFuture<>();
         main.post(() -> withPoToken(binding, future::complete));
         try {
-            return future.get(25, TimeUnit.SECONDS);
+            return future.get(10, TimeUnit.SECONDS);
         } catch (Exception e) {
             return null;
         }
@@ -2861,6 +2963,74 @@ final class NovaMusicPane extends NovaToolPane {
         }
     }
 
+
+    private java.io.File cacheDir() {
+        java.io.File dir = new java.io.File(
+                context.getExternalFilesDir(android.os.Environment.DIRECTORY_MUSIC), "Cache");
+        dir.mkdirs();
+        return dir;
+    }
+
+    private java.io.File cacheFileFor(Track track) {
+        if (track == null || track.videoId == null) return null;
+        for (String ext : new String[]{"m4a", "webm"}) {
+            java.io.File f = new java.io.File(cacheDir(), track.videoId + "." + ext);
+            if (f.exists() && f.length() > 0) return f;
+        }
+        String ext = lastDirectMime != null && lastDirectMime.contains("webm") ? "webm" : "m4a";
+        return new java.io.File(cacheDir(), track.videoId + "." + ext);
+    }
+
+    private void cacheDownload(Track track, String url, String ua) {
+        if (track == null || track.videoId == null || url == null) return;
+        final java.io.File dest = cacheFileFor(track);
+        if (dest == null || dest.exists()) return;
+        CACHE_IO.execute(() -> {
+            java.io.File part = new java.io.File(cacheDir(), dest.getName() + ".part");
+            HttpMediaSource src = new HttpMediaSource(url, ua);
+            boolean ok = false;
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(part)) {
+                byte[] buf = new byte[65536];
+                long done = 0;
+                int r;
+                while ((r = src.readAt(done, buf, 0, buf.length)) > 0) {
+                    out.write(buf, 0, r);
+                    done += r;
+                    if (done > 200L * 1024 * 1024) break;
+                }
+                ok = done > 0;
+            } catch (Exception e) {
+                ok = false;
+            } finally {
+                src.close();
+            }
+            if (ok && part.renameTo(dest)) {
+                dbg("cache stored " + dest.getName());
+                pruneCache(dest);
+            } else {
+                part.delete();
+                dbg("cache failed " + track.videoId);
+            }
+        });
+    }
+
+    private void pruneCache(java.io.File keep) {
+        java.io.File[] files = cacheDir().listFiles();
+        if (files == null) return;
+        java.util.Arrays.sort(files,
+                (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+        long total = 0;
+        for (java.io.File f : files) {
+            if (!f.getName().endsWith(".part")) total += f.length();
+        }
+        for (java.io.File f : files) {
+            if (total <= 200L * 1024 * 1024) break;
+            if (f.equals(keep) || f.getName().endsWith(".part")) continue;
+            long len = f.length();
+            if (f.delete()) total -= len;
+        }
+    }
+
     private void downloadCurrent() {
         if (downloading) {
             downloadCancelled = true;
@@ -2877,6 +3047,47 @@ final class NovaMusicPane extends NovaToolPane {
         }
         if (track.videoId == null) {
             toast("Downloads work for YouTube tracks");
+            return;
+        }
+        final java.io.File cachedFile = cacheFileFor(track);
+        if (cachedFile != null && cachedFile.exists()) {
+            downloading = true;
+            downloadBtn.setText("Cancel");
+            IO.execute(() -> {
+                boolean ok = false;
+                java.io.File outFile = null;
+                try {
+                    String ext = cachedFile.getName().endsWith(".webm") ? "webm" : "m4a";
+                    String safe = track.title == null ? "track"
+                                        : track.title.replaceAll("[\\\\/:*?\"<>|]", "").trim();
+                    java.io.File dir = new java.io.File(
+                            context.getExternalFilesDir(android.os.Environment.DIRECTORY_MUSIC),
+                            "NovaMusic");
+                    dir.mkdirs();
+                    outFile = new java.io.File(dir, safe + "." + ext);
+                    java.nio.file.Files.copy(cachedFile.toPath(), outFile.toPath(),
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    ok = outFile.exists() && outFile.length() > 0;
+                } catch (Exception e) {
+                    ok = false;
+                }
+                final boolean success = ok;
+                final java.io.File saved = outFile;
+                main.post(() -> {
+                    downloading = false;
+                    downloadBtn.setText("Download");
+                    if (success) {
+                        setStatus("");
+                        try {
+                            android.media.MediaScannerConnection.scanFile(context,
+                                    new String[]{saved.getAbsolutePath()}, null, null);
+                        } catch (RuntimeException ignored) { }
+                        if (localMode) loadLocal();
+                    } else {
+                        toast("Download failed");
+                    }
+                });
+            });
             return;
         }
         downloading = true;
@@ -2950,6 +3161,38 @@ final class NovaMusicPane extends NovaToolPane {
         });
     }
 
+    /** Hands live playback to MusicPlaybackService so closing this pane (or
+     *  leaving the app) does not stop the music. Same-process refs move over
+     *  intact; the pane keeps no ownership afterwards. */
+    private boolean transferToBackground() {
+        if (player == null && !embedActive) return false;
+        MusicPlaybackService.heldPlayer = player;
+        MusicPlaybackService.heldEmbedView = embedView;
+        MusicPlaybackService.heldSession = mediaSession;
+        MusicPlaybackService.heldEmbedActive = embedActive;
+        MusicPlaybackService.heldPlaying = embedActive
+                || (player != null && player.isPlaying());
+        MusicPlaybackService.heldTitle = currentTitle;
+        MusicPlaybackService.heldSubtitle = (queueIndex >= 0 && queueIndex < queue.size()
+                && queue.get(queueIndex) != null) ? queue.get(queueIndex).subtitle : "";
+        if (embedView != null && embedView.getParent() != null) {
+            ((android.view.ViewGroup) embedView.getParent()).removeView(embedView);
+        }
+        player = null;
+        embedView = null;
+        embedActive = false;
+        mediaSession = null;
+        try {
+            context.startForegroundService(new Intent(context, MusicPlaybackService.class)
+                    .setAction(MusicPlaybackService.ACTION_TAKEOVER));
+        } catch (RuntimeException e) {
+            MusicPlaybackService.clearHeldAndRelease();
+            return false;
+        }
+        dbg("bg takeover title=" + currentTitle);
+        return true;
+    }
+
     @Override
     protected void onDetachedFromWindow() {
         if (activePane == this) activePane = null;
@@ -2962,19 +3205,22 @@ final class NovaMusicPane extends NovaToolPane {
         poStarted = false;
         poMinterReady = false;
         poPending.clear();
-        if (mediaSession != null) {
-            try {
-                mediaSession.setActive(false);
-                mediaSession.release();
-            } catch (RuntimeException ignored) { }
-            mediaSession = null;
-        }
-        stopPlayer();
-        if (embedView != null) {
-            try {
-                embedView.destroy();
-            } catch (RuntimeException ignored) { }
-            embedView = null;
+        boolean transferred = transferToBackground();
+        if (!transferred) {
+            if (mediaSession != null) {
+                try {
+                    mediaSession.setActive(false);
+                    mediaSession.release();
+                } catch (RuntimeException ignored) { }
+                mediaSession = null;
+            }
+            stopPlayer();
+            if (embedView != null) {
+                try {
+                    embedView.destroy();
+                } catch (RuntimeException ignored) { }
+                embedView = null;
+            }
         }
         super.onDetachedFromWindow();
     }
