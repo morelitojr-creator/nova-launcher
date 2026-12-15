@@ -28,6 +28,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- Timer-done vibration from the Dynamic Island timer. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Self-update: downloaded APK is handed to the system installer after
          the user's tap; Android asks for the unknown-apps grant separately. -->
@@ -116,6 +117,18 @@
             android:name=".MusicPlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+        <service
+            android:name=".AlarmRingService"
+            android:exported="false" />
+        <receiver
+            android:name=".TimerDoneReceiver"
+            android:exported="false" />
+        <activity
+            android:name=".AlarmActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true" />
         <receiver
             android:name=".ToolDisableReceiver"
             android:exported="false" />

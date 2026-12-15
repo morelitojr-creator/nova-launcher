@@ -340,7 +340,7 @@ final class NovaWorkspace extends FrameLayout {
         addDock(dock, "Files", R.drawable.ic_app_files, "files", () -> openTool("files"));
         addDock(dock, "Optimizer", R.drawable.ic_app_optimizer, "optimizer",
                 () -> openTool("optimizer"));
-        addDock(dock, "Timer", R.drawable.ic_timer, "timer", () -> openTool("timer"));
+        addDock(dock, "Clock", R.drawable.ic_timer, "timer", () -> openTool("timer"));
         addDock(dock, "Help", R.drawable.ic_app_help, "help", () -> openTool("help"));
         addDock(dock, "Search", R.drawable.ic_search, "search", () -> openTool("search"));
         addDock(dock, "Diff", R.drawable.ic_tools, "diff", () -> openTool("diff"));
@@ -402,7 +402,7 @@ final class NovaWorkspace extends FrameLayout {
         title.setLetterSpacing(-0.02f);
         title.setPadding(0, px(12), 0, 0);
         hero.addView(title);
-        TextView copy = text("Notes, numbers, files and a focus timer — as movable glass windows "
+        TextView copy = text("Notes, numbers, files and a clock — as movable glass windows "
                 + "that stay on top of NOVA. Everything saves on this phone.",
                 13f, DIM);
         copy.setPadding(0, px(5), 0, 0);
@@ -421,7 +421,7 @@ final class NovaWorkspace extends FrameLayout {
                 {"Optimizer", "optimizer", String.valueOf(R.drawable.ic_app_optimizer)}
         });
         addQuickRow(quick, new String[][]{
-                {"Timer", "timer", String.valueOf(R.drawable.ic_timer)},
+                {"Clock", "timer", String.valueOf(R.drawable.ic_timer)},
                 {"Help", "help", String.valueOf(R.drawable.ic_app_help)}
         });
         addQuickRow(quick, new String[][]{
@@ -567,7 +567,7 @@ final class NovaWorkspace extends FrameLayout {
                 {"Calculator", "calculator", R.drawable.ic_app_calc, "Precedence and decimals"},
                 {"Files", "files", R.drawable.ic_app_files, "App storage and picked files"},
                 {"Optimizer", "optimizer", R.drawable.ic_app_optimizer, "Device status and Shizuku"},
-                {"Timer", "timer", R.drawable.ic_timer, "Focus and Pomodoro"},
+                {"Clock", "timer", R.drawable.ic_timer, "Timers, stopwatch, world clock"},
                 {"NOVA Help", "help", R.drawable.ic_app_help, "Gestures and features"}
         };
         for (Object[] item : items) {
@@ -672,7 +672,7 @@ final class NovaWorkspace extends FrameLayout {
         else if ("calculator".equals(id)) { title = "Calculator"; iconRes = R.drawable.ic_app_calc; }
         else if ("files".equals(id)) { title = "Files"; iconRes = R.drawable.ic_app_files; }
         else if ("optimizer".equals(id)) { title = "Optimizer"; iconRes = R.drawable.ic_app_optimizer; }
-        else if ("timer".equals(id)) { title = "Timer"; iconRes = R.drawable.ic_timer; }
+        else if ("timer".equals(id)) { title = "Clock"; iconRes = R.drawable.ic_timer; }
         else if ("search".equals(id)) { title = "Search"; iconRes = R.drawable.ic_search; }
         else if ("diff".equals(id)) { title = "Diff"; iconRes = R.drawable.ic_tools; }
         else if ("music".equals(id)) { title = "Music"; iconRes = R.drawable.ic_note; }

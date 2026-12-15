@@ -1216,7 +1216,7 @@ public class HomeActivity extends Activity {
                 {"calculator", "Calculator", "Quick calculations", String.valueOf(R.drawable.ic_app_calc)},
                 {"files", "Files", "App storage and picked files", String.valueOf(R.drawable.ic_app_files)},
                 {"optimizer", "Optimizer", "Device status and Shizuku", String.valueOf(R.drawable.ic_app_optimizer)},
-                {"timer", "Timer", "Focus and Pomodoro", String.valueOf(R.drawable.ic_timer)},
+                {"timer", "Clock", "Timers, stopwatch, world clock", String.valueOf(R.drawable.ic_timer)},
                 {"help", "NOVA Help", "Gestures and features", String.valueOf(R.drawable.ic_app_help)},
                 {"search", "Search", "Search the web in NOVA", String.valueOf(R.drawable.ic_search)},
                 {"diff", "Diff", "Compare two texts, Meld-style", String.valueOf(R.drawable.ic_tools)},
