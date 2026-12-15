@@ -206,6 +206,8 @@ public class HomeActivity extends Activity {
     private TextView ssClock;
     private TextView ssDate;
     private boolean screensaverShowing;
+    private TextView imePrompt;
+    private android.database.ContentObserver imeObserver;
     private long lastUserTouchMs = System.currentTimeMillis();
     private boolean resumed;
     private final Runnable idleCheck = new Runnable() {
@@ -344,6 +346,32 @@ public class HomeActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(212));
         homeGridLp.bottomMargin = dp(8);
         root.addView(homeGrid, homeGridLp);
+        imePrompt = new TextView(this);
+        imePrompt.setText("Use NOVA Keys");
+        imePrompt.setTextColor(TEXT);
+        imePrompt.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
+        imePrompt.setTypeface(NovaType.strong());
+        imePrompt.setGravity(Gravity.CENTER);
+        imePrompt.setPadding(dp(20), dp(10), dp(20), dp(10));
+        imePrompt.setBackground(NovaTheme.glassStrong(this, 22));
+        imePrompt.setClickable(true);
+        Motion.applyPress(imePrompt);
+        imePrompt.setOnClickListener(
+                v -> openSettings(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS));
+        imePrompt.setVisibility(View.GONE);
+        LinearLayout.LayoutParams imeLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        imeLp.gravity = Gravity.CENTER_HORIZONTAL;
+        imeLp.bottomMargin = dp(10);
+        root.addView(imePrompt, imeLp);
+        updateImePrompt();
+        imeObserver = new android.database.ContentObserver(
+                new android.os.Handler(android.os.Looper.getMainLooper())) {
+            @Override public void onChange(boolean selfChange) { updateImePrompt(); }
+        };
+        getContentResolver().registerContentObserver(
+                Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD),
+                false, imeObserver);
         root.addView(dock, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // ---- search ----
@@ -708,6 +736,7 @@ public class HomeActivity extends Activity {
         scheduleImmersiveRetry();
         if (quickControls != null) quickControls.refresh();   // e.g. coming back from a Settings screen
         if (settingsOverlay != null) rebuildSettings();   // permissions may have changed
+        updateImePrompt();
         applyPowerState();
         renderDynamicIsland();
         // Over-other-apps island: hide our copy here to avoid a duplicate, and
@@ -751,6 +780,7 @@ public class HomeActivity extends Activity {
     protected void onDestroy() {
         main.removeCallbacks(idleCheck);
         main.removeCallbacks(ssTick);
+        if (imeObserver != null) getContentResolver().unregisterContentObserver(imeObserver);
         if (currentActivity == this) currentActivity = null;
         if (dynamicIslandEqAnimator != null) dynamicIslandEqAnimator.cancel();
         if (movieChromeHider != null) main.removeCallbacks(movieChromeHider);
@@ -3746,6 +3776,19 @@ public class HomeActivity extends Activity {
             }
         }
         return super.dispatchTouchEvent(ev);
+    }
+
+    /** Shown while NOVA Keys is enabled but another IME is selected (the
+     *  system then shows no keyboard at all, e.g. the GMS autofill proxy). */
+    private void updateImePrompt() {
+        if (imePrompt == null) return;
+        String id = getPackageName() + "/.NovaImeService";
+        String enabled = Settings.Secure.getString(getContentResolver(),
+                Settings.Secure.ENABLED_INPUT_METHODS);
+        String current = Settings.Secure.getString(getContentResolver(),
+                Settings.Secure.DEFAULT_INPUT_METHOD);
+        boolean enabledHere = enabled != null && enabled.contains(id);
+        imePrompt.setVisibility(enabledHere && !id.equals(current) ? View.VISIBLE : View.GONE);
     }
 
     private boolean isNavEnabled() {

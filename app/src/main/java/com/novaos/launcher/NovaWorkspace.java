@@ -153,7 +153,6 @@ final class NovaWorkspace extends FrameLayout {
         setScaleX(1f);
         setScaleY(1f);
         setVisibility(VISIBLE);
-        requestFocus();
     }
 
     void launchTool(String id) { openTool(id); }
@@ -174,7 +173,7 @@ final class NovaWorkspace extends FrameLayout {
             r.x = 0;
             r.y = 0;
             r.w = Math.max(pxc(260, 180), desktop.getWidth());
-            r.h = Math.max(pxc(220, 140), desktop.getHeight());
+            r.h = Math.max(pxc(220, 140), getHeight());
             clamp(r);
             applyBounds(r);
         });
@@ -204,7 +203,6 @@ final class NovaWorkspace extends FrameLayout {
         setScaleY(1f);
         setVisibility(VISIBLE);
         bringToFront();
-        requestFocus();
     }
 
     void resetAfterMorphHide() {
@@ -259,7 +257,7 @@ final class NovaWorkspace extends FrameLayout {
                 == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
         setVisibility(GONE);
         setBackgroundResource(R.drawable.nova_wallpaper);
-        setFocusableInTouchMode(true);
+        setFocusableInTouchMode(false);
         setClipChildren(false);
 
         LinearLayout shell = new LinearLayout(context);
@@ -518,12 +516,10 @@ final class NovaWorkspace extends FrameLayout {
         setScaleY(1f);
         if (getVisibility() == VISIBLE) {
             bringToFront();
-            requestFocus();
             return;
         }
         setVisibility(VISIBLE);
         bringToFront();
-        requestFocus();
         Motion.enter(this, px(12), 0.99f, 0L, 250L);
     }
 
@@ -931,6 +927,7 @@ final class NovaWorkspace extends FrameLayout {
         FrameLayout bubble = new FrameLayout(context);
         bubble.setBackground(NovaTheme.pill(context, 27, 0xE6222F45, 0));
         bubble.setElevation(px(20));
+        bubble.setClickable(true);
         bubble.setContentDescription("Minimized " + record.id + " — tap to restore");
         ImageView icon = new ImageView(context);
         if (record.icon != null) icon.setImageDrawable(record.icon);
@@ -962,6 +959,9 @@ final class NovaWorkspace extends FrameLayout {
             FrameLayout.LayoutParams blp = (FrameLayout.LayoutParams) v.getLayoutParams();
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
+                    if (v.getParent() != null) {
+                        v.getParent().requestDisallowInterceptTouchEvent(true);
+                    }
                     record.gx = (int) event.getRawX() - blp.leftMargin;
                     record.gy = (int) event.getRawY() - blp.topMargin;
                     record.gw = (int) event.getRawX();
@@ -985,8 +985,12 @@ final class NovaWorkspace extends FrameLayout {
                     return true;
             }
         });
+        updateToolsTopBar();
         notifyWindowsChanged();
         showWelcomeIfEmpty();
+        // Touch rects sync from laid-out sizes; re-notify after layout so a
+        // fresh bubble (0x0 during this same frame) still gets its touch window.
+        bubble.post(() -> notifyWindowsChanged());
     }
 
     private int clampBubble(int value, int max) {
@@ -1096,6 +1100,7 @@ final class NovaWorkspace extends FrameLayout {
                 applyBounds(window);
             }
         }
+        notifyWindowsChanged();
     }
 
     private void clamp(Window window) {
@@ -1117,9 +1122,25 @@ final class NovaWorkspace extends FrameLayout {
         lp.topMargin = window.y;
         window.frame.setLayoutParams(lp);
         notifyWindowsChanged();
+        updateToolsTopBar();
     }
 
     /** Fills the desktop (or restores the previous size) with a short animated resize. */
+    /** Hides the tools top bar while a maximized window is on screen (bare
+     *  mode always hides it), so maximize really fills the display. */
+    private void updateToolsTopBar() {
+        if (chromeTop == null) return;
+        boolean anyMaximized = false;
+        for (Window w : windows.values()) {
+            if (w.maximized && w.bubble == null && w.frame.getVisibility() == VISIBLE) {
+                anyMaximized = true;
+                break;
+            }
+        }
+        int want = (bareMode || anyMaximized) ? GONE : VISIBLE;
+        if (chromeTop.getVisibility() != want) chromeTop.setVisibility(want);
+    }
+
     private void maximize(Window window) {
         final int fromX = window.x, fromY = window.y, fromW = window.w, fromH = window.h;
         int toX, toY, toW, toH;
@@ -1135,7 +1156,7 @@ final class NovaWorkspace extends FrameLayout {
             window.maximized = true;
             styleWindow(window);
             animateBounds(window, 0, 0, Math.max(pxc(260, 180), desktop.getWidth()),
-                    Math.max(pxc(220, 140), desktop.getHeight()));
+                    Math.max(pxc(220, 140), getHeight()));
         }
         focus(window);
     }
@@ -1152,7 +1173,7 @@ final class NovaWorkspace extends FrameLayout {
         styleWindow(window);
         int half = Math.max(pxc(260, 180), desktop.getWidth() / 2);
         animateBounds(window, left ? 0 : desktop.getWidth() - half, 0, half,
-                Math.max(pxc(220, 140), desktop.getHeight()));
+                Math.max(pxc(220, 140), getHeight()));
     }
 
     private void animateBounds(Window window, int tx, int ty, int tw, int th) {

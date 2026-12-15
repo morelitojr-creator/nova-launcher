@@ -36,6 +36,7 @@ public final class FloatToolsService extends Service {
     private final Map<String, android.view.View> touchViews = new HashMap<>();
     private final Map<String, WindowManager.LayoutParams> touchLps = new HashMap<>();
     private boolean hadWindows;
+    private int touchRetryAttempts;
 
     static boolean isFloating() { return floating; }
 
@@ -121,6 +122,7 @@ public final class FloatToolsService extends Service {
     }
 
     private void syncTouchWindows() {
+        boolean anyInvalid = false;
         if (!floating || ws == null || wm == null) return;
         Map<String, Rect> rects = ws.floatTouchRects();
         if (rects.isEmpty()) {
@@ -138,7 +140,14 @@ public final class FloatToolsService extends Service {
         for (Map.Entry<String, Rect> e : rects.entrySet()) {
             String key = e.getKey();
             Rect r = e.getValue();
-            if (r.width() <= 0 || r.height() <= 0) continue;
+            if (r.width() <= 0 || r.height() <= 0) {
+                anyInvalid = true;
+                if (touchRetryAttempts < 10) {
+                    touchRetryAttempts++;
+                    target.postDelayed(this::syncTouchWindows, 50L);
+                }
+                continue;
+            }
             android.view.View tv = touchViews.get(key);
             WindowManager.LayoutParams lp = touchLps.get(key);
             if (tv == null) {
@@ -171,6 +180,7 @@ public final class FloatToolsService extends Service {
                 } catch (RuntimeException ignored) { }
             }
         }
+        if (!anyInvalid) touchRetryAttempts = 0;
     }
 
     private void removeTouchView(String key) {
