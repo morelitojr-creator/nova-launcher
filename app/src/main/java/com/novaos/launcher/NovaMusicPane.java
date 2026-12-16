@@ -378,11 +378,12 @@ final class NovaMusicPane extends NovaToolPane {
         lyricsScroll.setVerticalScrollBarEnabled(false);
         lyricsView = text("", 24f, NovaTheme.TEXT);
         lyricsView.setTypeface(NovaType.strong());
-        lyricsView.setPadding(dp(8), dp(56), dp(8), dp(56));
-        lyricsView.setLineSpacing(dp(10), 1.1f);
+        lyricsView.setTextSize(15f);
+        lyricsView.setPadding(dp(8), dp(8), dp(8), dp(8));
+        lyricsView.setLineSpacing(dp(4), 1.1f);
         lyricsView.setBackground(null);
         lyricsScroll.setVerticalFadingEdgeEnabled(true);
-        lyricsScroll.setFadingEdgeLength(dp(56));
+        lyricsScroll.setFadingEdgeLength(dp(16));
         lyricsScroll.addView(lyricsView, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         lyricsScroll.setVisibility(GONE);
@@ -1347,8 +1348,18 @@ final class NovaMusicPane extends NovaToolPane {
         }
     }
 
+    private void styleLyrics(boolean sheet) {
+        if (lyricsView == null || lyricsScroll == null) return;
+        lyricsView.setTextSize(sheet ? 24f : 15f);
+        int v = sheet ? dp(56) : dp(8);
+        lyricsView.setPadding(dp(8), v, dp(8), v);
+        lyricsView.setLineSpacing(sheet ? dp(10) : dp(4), 1.1f);
+        lyricsScroll.setFadingEdgeLength(sheet ? dp(56) : dp(16));
+    }
+
     private void moveLyricsToSheet() {
         if (lyricsScroll == null || sheetLyricsSlot == null) return;
+        styleLyrics(true);
         if (lyricsScroll.getParent() != sheetLyricsSlot) {
             if (lyricsScroll.getParent() != null) {
                 ((ViewGroup) lyricsScroll.getParent()).removeView(lyricsScroll);
@@ -1361,6 +1372,7 @@ final class NovaMusicPane extends NovaToolPane {
 
     private void moveLyricsToPage() {
         if (lyricsScroll == null || pageRoot == null || playerBar == null) return;
+        styleLyrics(false);
         if (lyricsScroll.getParent() != pageRoot) {
             if (lyricsScroll.getParent() != null) {
                 ((ViewGroup) lyricsScroll.getParent()).removeView(lyricsScroll);
