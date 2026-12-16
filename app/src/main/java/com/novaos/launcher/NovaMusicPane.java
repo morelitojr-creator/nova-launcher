@@ -1175,7 +1175,7 @@ final class NovaMusicPane extends NovaToolPane {
     private void updateSheetArt() {
         if (!sheetOpen) return;
         Track ct = currentTrack();
-        if (ct != null && sheetArtBg != null) loadArtInto(sheetArtBg, ct, true);
+        if (ct != null && sheetArtBg != null) loadBlurInto(sheetArtBg, ct);
         // The sheet shows artwork (Spotify/Meld style); the video keeps
         // playing in the page embed surface behind the sheet with its
         // overlay window held collapsed.
@@ -3476,7 +3476,11 @@ final class NovaMusicPane extends NovaToolPane {
         showHomeFeed();
     }
 
-    private android.graphics.Bitmap fetchArtBitmap(Track t, boolean large) {
+    /** Highest-resolution thumb available, decoded at a sample size matched
+     *  to the request so the cache holds view-sized bitmaps, not originals.
+     *  Large requests try maxresdefault first (a missing maxres comes back
+     *  as a tiny placeholder or 404, so fall through to sd/hq by width). */
+    private android.graphics.Bitmap fetchArtBitmap(Track t, boolean large, int reqPx) {
         try {
             if (t.localUri != null) {
                 android.media.MediaMetadataRetriever mmr =
@@ -3485,7 +3489,7 @@ final class NovaMusicPane extends NovaToolPane {
                     mmr.setDataSource(context, t.localUri);
                     byte[] pic = mmr.getEmbeddedPicture();
                     if (pic != null) {
-                        return android.graphics.BitmapFactory.decodeByteArray(pic, 0, pic.length);
+                        return decodeSampled(pic, reqPx);
                     }
                 } finally {
                     mmr.release();
@@ -3493,21 +3497,151 @@ final class NovaMusicPane extends NovaToolPane {
                 return null;
             }
             if (t.videoId != null) {
-                String url = "https://i.ytimg.com/vi/" + t.videoId + "/"
-                        + (large ? "hqdefault.jpg" : "mqdefault.jpg");
-                java.net.HttpURLConnection c =
-                        (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
-                c.setConnectTimeout(8000);
-                c.setReadTimeout(8000);
-                c.setRequestProperty("User-Agent", "Mozilla/5.0");
-                try {
-                    return android.graphics.BitmapFactory.decodeStream(c.getInputStream());
-                } finally {
-                    c.disconnect();
+                String base = "https://i.ytimg.com/vi/" + t.videoId + "/";
+                if (large) {
+                    android.graphics.Bitmap best = decodeSampled(
+                            downloadBytes(base + "maxresdefault.jpg"), reqPx);
+                    if (best != null && best.getWidth() >= 640) return best;
+                    android.graphics.Bitmap sd = decodeSampled(
+                            downloadBytes(base + "sddefault.jpg"), reqPx);
+                    if (sd != null && (best == null || sd.getWidth() > best.getWidth())) {
+                        best = sd;
+                    }
+                    if (best != null) return best;
+                    return decodeSampled(downloadBytes(base + "hqdefault.jpg"), reqPx);
                 }
+                android.graphics.Bitmap b = decodeSampled(
+                        downloadBytes(base + "hqdefault.jpg"), reqPx);
+                if (b != null) return b;
+                return decodeSampled(downloadBytes(base + "mqdefault.jpg"), reqPx);
             }
         } catch (Exception ignored) { }
         return null;
+    }
+
+    private byte[] downloadBytes(String url) {
+        java.net.HttpURLConnection c = null;
+        try {
+            c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(8000);
+            c.setRequestProperty("User-Agent", "Mozilla/5.0");
+            if (c.getResponseCode() != 200) return null;
+            java.io.InputStream in = c.getInputStream();
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int read;
+            while ((read = in.read(buf)) > 0) {
+                out.write(buf, 0, read);
+                if (out.size() > 2_000_000) break;
+            }
+            return out.toByteArray();
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    /** Power-of-two sample so neither dimension drops below the request;
+     *  never upscales (sample 1 for small bitmaps). */
+    private android.graphics.Bitmap decodeSampled(byte[] data, int reqPx) {
+        if (data == null || data.length == 0) return null;
+        int req = reqPx > 0 ? reqPx : 300;
+        android.graphics.BitmapFactory.Options bounds =
+                new android.graphics.BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+        int sample = 1;
+        while (bounds.outWidth / (sample * 2) >= req
+                && bounds.outHeight / (sample * 2) >= req) {
+            sample *= 2;
+        }
+        android.graphics.BitmapFactory.Options opts =
+                new android.graphics.BitmapFactory.Options();
+        opts.inSampleSize = sample;
+        opts.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888;
+        try {
+            return android.graphics.BitmapFactory.decodeByteArray(
+                    data, 0, data.length, opts);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    /** Tiny box-blurred copy for the sheet backdrop: downscale hard, blur
+     *  the few pixels, and let CENTER_CROP bilinear-upscale it. Separate
+     *  cache entry so the crisp foreground art stays full-size. */
+    private android.graphics.Bitmap makeBlur(android.graphics.Bitmap src) {
+        int tw = 48;
+        int th = Math.max(12, (int) Math.round(48f * src.getHeight()
+                / Math.max(1, src.getWidth())));
+        android.graphics.Bitmap tiny = android.graphics.Bitmap.createScaledBitmap(
+                src, tw, th, true);
+        int w = tiny.getWidth();
+        int h = tiny.getHeight();
+        int[] px = new int[w * h];
+        tiny.getPixels(px, 0, w, 0, 0, w, h);
+        px = boxBlurPass(px, w, h, true);
+        px = boxBlurPass(px, w, h, false);
+        android.graphics.Bitmap out = android.graphics.Bitmap.createBitmap(
+                px, w, h, android.graphics.Bitmap.Config.ARGB_8888);
+        if (tiny != out) tiny.recycle();
+        return out;
+    }
+
+    private int[] boxBlurPass(int[] px, int w, int h, boolean horizontal) {
+        int r = 4;
+        int[] out = new int[px.length];
+        int limit = horizontal ? w : h;
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < limit; x++) {
+                long sr = 0, sg = 0, sb = 0;
+                int n = 0;
+                for (int d = -r; d <= r; d++) {
+                    int cx = horizontal ? x + d : x;
+                    int cy = horizontal ? y : y + d;
+                    int clx = Math.max(0, Math.min(horizontal ? w - 1 : h - 1,
+                            horizontal ? cx : cy));
+                    int sx = horizontal ? clx : y;
+                    int sy = horizontal ? y : clx;
+                    int c = px[sy * w + sx];
+                    sr += (c >> 16) & 0xFF;
+                    sg += (c >> 8) & 0xFF;
+                    sb += c & 0xFF;
+                    n++;
+                }
+                int alpha = px[(horizontal ? y : x) * w + (horizontal ? x : y)] & 0xFF000000;
+                int idx = horizontal ? y * w + x : x * w + y;
+                out[idx] = alpha | ((int) (sr / n) << 16)
+                        | ((int) (sg / n) << 8) | (int) (sb / n);
+            }
+        }
+        return out;
+    }
+
+    private void loadBlurInto(android.widget.ImageView iv, Track t) {
+        if (iv == null || t == null) return;
+        final String key = trackKey(t) + "|B";
+        iv.setTag(key);
+        android.graphics.Bitmap cached = ART_CACHE.get(key);
+        if (cached != null) {
+            iv.setImageBitmap(cached);
+            return;
+        }
+        ART_IO.execute(() -> {
+            android.graphics.Bitmap src = fetchArtBitmap(t, true, 480);
+            if (src == null) return;
+            android.graphics.Bitmap b = makeBlur(src);
+            if (b == null) return;
+            ART_CACHE.put(key, b);
+            main.post(() -> {
+                if (key.equals(iv.getTag())) {
+                    iv.setImageBitmap(b);
+                }
+            });
+        });
     }
 
     private void loadArtInto(android.widget.ImageView iv, Track t, boolean large) {
@@ -3519,8 +3653,10 @@ final class NovaMusicPane extends NovaToolPane {
             iv.setImageBitmap(cached);
             return;
         }
+        final int reqPx = Math.max(large ? 900 : 300,
+                Math.max(iv.getWidth(), iv.getHeight()));
         ART_IO.execute(() -> {
-            android.graphics.Bitmap b = fetchArtBitmap(t, large);
+            android.graphics.Bitmap b = fetchArtBitmap(t, large, reqPx);
             if (b == null) return;
             ART_CACHE.put(key, b);
             main.post(() -> {
