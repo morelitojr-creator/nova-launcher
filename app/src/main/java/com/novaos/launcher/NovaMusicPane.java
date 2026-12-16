@@ -395,6 +395,7 @@ final class NovaMusicPane extends NovaToolPane {
         lyricsView = text("", 20f, NovaTheme.TEXT);
         lyricsView.setPadding(dp(6), dp(10), dp(6), dp(10));
         lyricsView.setLineSpacing(dp(6), 1.15f);
+        lyricsView.setBackground(cell(12));
         lyricsScroll.addView(lyricsView, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         lyricsScroll.setVisibility(GONE);
@@ -824,19 +825,8 @@ final class NovaMusicPane extends NovaToolPane {
         npCloseBtn.setContentDescription("Close player");
         npCloseBtn.setOnClickListener(v -> collapseSheet());
         handleRow.addView(npCloseBtn, new LinearLayout.LayoutParams(dp(38), dp(38)));
-        LinearLayout sourceCol = new LinearLayout(context);
-        sourceCol.setOrientation(LinearLayout.VERTICAL);
-        sourceCol.setGravity(Gravity.CENTER_HORIZONTAL);
-        TextView sourceTop = text("Playing from", 10.5f, NovaTheme.DIM);
-        sourceTop.setGravity(Gravity.CENTER);
-        sourceCol.addView(sourceTop);
-        npSourceName = text(currentSource, 13f, NovaTheme.TEXT);
-        npSourceName.setTypeface(NovaType.strong());
-        npSourceName.setGravity(Gravity.CENTER);
-        npSourceName.setSingleLine(true);
-        npSourceName.setEllipsize(TextUtils.TruncateAt.END);
-        sourceCol.addView(npSourceName);
-        handleRow.addView(sourceCol, new LinearLayout.LayoutParams(0, -1, 1f));
+        View sourceSpacer = new View(context);
+        handleRow.addView(sourceSpacer, new LinearLayout.LayoutParams(0, -1, 1f));
         npSheetMenuBtn = text("\u22ee", 18f, NovaTheme.TEXT);
         npSheetMenuBtn.setGravity(Gravity.CENTER);
         npSheetMenuBtn.setBackground(cell(20));
@@ -867,8 +857,13 @@ final class NovaMusicPane extends NovaToolPane {
         sheetArt.setContentDescription("Artwork");
         sheetEmbedSlot.addView(sheetArt, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        LinearLayout.LayoutParams slotLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        boolean landscapeNow = getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        LinearLayout.LayoutParams slotLp = landscapeNow
+                ? new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                : new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(300));
         slotLp.topMargin = dp(4);
         sheetContent.addView(sheetEmbedSlot, slotLp);
         npLyricPreview = text("", 16f, NovaTheme.TEXT);
@@ -910,6 +905,11 @@ final class NovaMusicPane extends NovaToolPane {
             if (ct != null) openArtistSheet(artistOf(ct));
         });
         titleLabels.addView(npArtist);
+        npSourceName = text("", 11f, NovaTheme.DIM);
+        npSourceName.setSingleLine(true);
+        npSourceName.setEllipsize(TextUtils.TruncateAt.END);
+        npSourceName.setPadding(0, dp(3), 0, 0);
+        titleLabels.addView(npSourceName);
         titleRow.addView(titleLabels, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         npLikeBtn = deskButton("\u2661", false);
@@ -1144,7 +1144,7 @@ final class NovaMusicPane extends NovaToolPane {
             Track mct = currentTrack();
             miniArtist.setText(mct == null ? "" : artistOf(mct));
         }
-        if (npSourceName != null) npSourceName.setText(currentSource);
+        if (npSourceName != null) npSourceName.setText("Playing from " + currentSource);
         if (npThumb != null) {
             Track tch = currentTrack();
             if (tch != null) loadArtInto(npThumb, tch, false);
@@ -1277,9 +1277,13 @@ final class NovaMusicPane extends NovaToolPane {
             sheetLyricsShown = true;
             moveLyricsToSheet();
             sheetLyricsSlot.setVisibility(VISIBLE);
+            if (lyricsView != null && !lyricLines.isEmpty()) {
+                lyricsView.setVisibility(VISIBLE);
+            }
             if (npLyricPreview != null) npLyricPreview.setVisibility(GONE);
             if (sheetEmbedSlot != null) sheetEmbedSlot.setVisibility(GONE);
             if (lyricsScroll != null) {
+                if (lyricsLp != null) lyricsLp.height = dp(190);
                 lyricsScroll.setVisibility(VISIBLE);
                 if (lyricLines.isEmpty()) fetchLyricsForCurrent();
             }
@@ -1314,12 +1318,23 @@ final class NovaMusicPane extends NovaToolPane {
         return artistOf(t == null ? null : t.subtitle);
     }
 
+    private static String normalizeSubtitle(String s) {
+        if (s == null) return "";
+        String r = s.trim();
+        while (!r.isEmpty() && (r.charAt(0) == '\u00b7' || r.charAt(0) == '\u2022')) {
+            r = r.substring(1).trim();
+        }
+        return r;
+    }
+
     private String artistOf(String subtitle) {
         if (subtitle == null) return "";
         int cut = subtitle.indexOf(" \u00b7 ");
         int cut2 = subtitle.indexOf(" \u2022 ");
         int use = cut < 0 ? cut2 : cut2 < 0 ? cut : Math.min(cut, cut2);
-        return use > 0 ? subtitle.substring(0, use) : subtitle;
+        String r = normalizeSubtitle(use > 0 ? subtitle.substring(0, use) : subtitle);
+        if (r.matches("\\d+:\\d{2}(:\\d{2})?")) return "";
+        return r;
     }
 
     private void setMiniProgress(double frac) {
@@ -3024,7 +3039,7 @@ final class NovaMusicPane extends NovaToolPane {
 
     private void setSource(String label) {
         currentSource = label == null ? "" : label;
-        if (npSourceName != null) npSourceName.setText(currentSource);
+        if (npSourceName != null) npSourceName.setText("Playing from " + currentSource);
     }
 
     private void restyleTabs(TextView active, TextView... all) {
@@ -3204,7 +3219,8 @@ final class NovaMusicPane extends NovaToolPane {
     }
 
     private String trackLine(Track t) {
-        return trackKey(t) + "\t" + encField(t.title) + "\t" + encField(t.subtitle) + "\t"
+        return trackKey(t) + "\t" + encField(t.title) + "\t"
+                + encField(normalizeSubtitle(t.subtitle)) + "\t"
                 + encField(t.videoId) + "\t" + encField(t.spotifyId) + "\t"
                 + encField(t.localUri == null ? "" : t.localUri.toString());
     }
@@ -3214,7 +3230,7 @@ final class NovaMusicPane extends NovaToolPane {
         if (p.length < 6) return null;
         Track t = new Track();
         t.title = decField(p[1]);
-        t.subtitle = decField(p[2]);
+        t.subtitle = normalizeSubtitle(decField(p[2]));
         String vid = decField(p[3]);
         t.videoId = vid.isEmpty() ? null : vid;
         String sid = decField(p[4]);
@@ -3924,6 +3940,7 @@ final class NovaMusicPane extends NovaToolPane {
         Track track = queue.get(index);
         clearLyrics();
         recordHistory(track);
+        if (feedMode) setSource("Recently played");
         try {
             android.view.inputmethod.InputMethodManager imm =
                     (android.view.inputmethod.InputMethodManager) context
@@ -5753,10 +5770,13 @@ final class NovaMusicPane extends NovaToolPane {
         lyricLines.clear();
         lyricHighlighted = -1;
         main.removeCallbacks(lyricsTick);
-        if (lyricsView != null) lyricsView.setText("");
+        if (lyricsView != null) {
+            lyricsView.setText("");
+            lyricsView.setVisibility(GONE);
+        }
         if (lyricsScroll != null) lyricsScroll.setVisibility(GONE);
         if (listScrollLp != null) listScrollLp.weight = 1f;
-        if (lyricsLp != null) lyricsLp.weight = 0.9f;
+        if (lyricsLp != null) lyricsLp.weight = 0f;
         if (lyricsScroll != null && lyricsScroll.getParent() != null) {
             lyricsScroll.getParent().requestLayout();
         }
@@ -5768,9 +5788,11 @@ final class NovaMusicPane extends NovaToolPane {
         String artist = artistOf(track);
         final String title = track.title;
         final String artistName = artist;
+        dbg("lyrics fetch title=[" + title + "] artist=[" + artistName + "]");
         IO.execute(() -> {
-            String json = getH("https://lrclib.net/api/get?track_name=" + enc(title)
-                    + "&artist_name=" + enc(artistName), null);
+            String json = artistName.isEmpty() ? null
+                    : getH("https://lrclib.net/api/get?track_name=" + enc(title)
+                            + "&artist_name=" + enc(artistName), null);
             String syncedLyricsText = null;
             String plainLyricsText = null;
             if (json != null) {
@@ -5782,8 +5804,9 @@ final class NovaMusicPane extends NovaToolPane {
             }
             if ((syncedLyricsText == null || syncedLyricsText.isEmpty())
                     && (plainLyricsText == null || plainLyricsText.isEmpty())) {
-                String searchJson = getH("https://lrclib.net/api/search?track_name="
-                        + enc(title) + "&artist_name=" + enc(artistName), null);
+                String searchUrl = "https://lrclib.net/api/search?track_name=" + enc(title)
+                        + (artistName.isEmpty() ? "" : "&artist_name=" + enc(artistName));
+                String searchJson = getH(searchUrl, null);
                 if (searchJson != null) {
                     try {
                         org.json.JSONArray arr = new org.json.JSONArray(searchJson);
@@ -5831,6 +5854,7 @@ final class NovaMusicPane extends NovaToolPane {
                     }
                 }
             } catch (Exception ignored) { }
+            dbg("lyrics result lines=" + lines.size() + " synced=" + synced);
             if (lines.isEmpty()) return;
             final List<Long> fTimes = times;
             final List<String> fLines = lines;
@@ -5844,10 +5868,11 @@ final class NovaMusicPane extends NovaToolPane {
                 lyricHighlighted = -1;
                 lyricsScroll.setVisibility(VISIBLE);
                 if (listScrollLp != null) listScrollLp.weight = 0.55f;
-                if (lyricsLp != null) lyricsLp.weight = 0.9f;
+                if (lyricsLp != null) lyricsLp.weight = 0f;
                 if (lyricsScroll.getParent() != null) {
                     lyricsScroll.getParent().requestLayout();
                 }
+                if (lyricsView != null) lyricsView.setVisibility(VISIBLE);
                 renderLyricsHighlight();
                 main.removeCallbacks(lyricsTick);
                 if (fSynced) main.post(lyricsTick);
@@ -5941,8 +5966,8 @@ final class NovaMusicPane extends NovaToolPane {
                     t.title = title;
                     String byline = runsText(panel.optJSONObject("byline"));
                     String length = runsText(panel.optJSONObject("lengthText"));
-                    t.subtitle = (byline == null ? "" : byline)
-                            + (length == null ? "" : " \u00b7 " + length);
+                    t.subtitle = normalizeSubtitle((byline == null ? "" : byline)
+                            + (length == null ? "" : " \u00b7 " + length));
                     out.add(t);
                     return;
                 }
