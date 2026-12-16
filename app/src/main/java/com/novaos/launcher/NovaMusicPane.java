@@ -161,6 +161,7 @@ final class NovaMusicPane extends NovaToolPane {
                 });
     private boolean lastEmbedPlaying;
     private long lastEmbedPosMs;
+    private String lyricsTriedFor;
     private android.view.WindowManager embedWM;
     private android.view.WindowManager.LayoutParams embedLp;
     private boolean embedSyncRegistered;
@@ -3864,6 +3865,14 @@ final class NovaMusicPane extends NovaToolPane {
                                         npDur.setText(formatDuration((long) (dur * 1000)));
                                     }
                                     lastEmbedPosMs = (long) (cur * 1000);
+                                    if (lyricLines.isEmpty() && cur > 0.05) {
+                                        Track lct = currentTrack();
+                                        String lvid = lct == null ? null : lct.videoId;
+                                        if (lvid != null && !lvid.equals(lyricsTriedFor)) {
+                                            lyricsTriedFor = lvid;
+                                            fetchLyricsForCurrent();
+                                        }
+                                    }
                                     setMiniProgress(dur > 0 ? cur / dur : 0);
                                     updateLyricPreview(cur);
                                 } catch (Exception ignored) { }
@@ -5739,6 +5748,7 @@ final class NovaMusicPane extends NovaToolPane {
     // ---- synced lyrics (LRCLib) ----
 
     private void clearLyrics() {
+        lyricsTriedFor = null;
         lyricTimes.clear();
         lyricLines.clear();
         lyricHighlighted = -1;
@@ -5755,24 +5765,53 @@ final class NovaMusicPane extends NovaToolPane {
     private void fetchLyricsForCurrent() {
         if (queueIndex < 0 || queueIndex >= queue.size()) return;
         Track track = queue.get(queueIndex);
-        String artist = "";
-        if (track.subtitle != null) {
-            int cut = track.subtitle.indexOf(" \u00b7 ");
-            artist = cut > 0 ? track.subtitle.substring(0, cut) : track.subtitle;
-        }
+        String artist = artistOf(track);
         final String title = track.title;
         final String artistName = artist;
         IO.execute(() -> {
             String json = getH("https://lrclib.net/api/get?track_name=" + enc(title)
                     + "&artist_name=" + enc(artistName), null);
-            if (json == null) return;
+            String syncedLyricsText = null;
+            String plainLyricsText = null;
+            if (json != null) {
+                try {
+                    JSONObject root0 = new JSONObject(json);
+                    syncedLyricsText = root0.optString("syncedLyrics", "");
+                    plainLyricsText = root0.optString("plainLyrics", "");
+                } catch (Exception ignored) { }
+            }
+            if ((syncedLyricsText == null || syncedLyricsText.isEmpty())
+                    && (plainLyricsText == null || plainLyricsText.isEmpty())) {
+                String searchJson = getH("https://lrclib.net/api/search?track_name="
+                        + enc(title) + "&artist_name=" + enc(artistName), null);
+                if (searchJson != null) {
+                    try {
+                        org.json.JSONArray arr = new org.json.JSONArray(searchJson);
+                        for (int i = 0; i < arr.length(); i++) {
+                            JSONObject cand = arr.optJSONObject(i);
+                            if (cand == null) continue;
+                            String st = cand.optString("syncedLyrics", "");
+                            String pt = cand.optString("plainLyrics", "");
+                            if (st != null && !st.isEmpty()) {
+                                syncedLyricsText = st;
+                                plainLyricsText = pt;
+                                break;
+                            }
+                            if (plainLyricsText == null || plainLyricsText.isEmpty()) {
+                                plainLyricsText = pt;
+                            }
+                        }
+                    } catch (Exception ignored) { }
+                }
+            }
+            if ((syncedLyricsText == null || syncedLyricsText.isEmpty())
+                    && (plainLyricsText == null || plainLyricsText.isEmpty())) return;
             List<Long> times = new ArrayList<>();
             List<String> lines = new ArrayList<>();
             boolean synced = false;
             try {
-                JSONObject root = new JSONObject(json);
-                String syncedText = root.optString("syncedLyrics", "");
-                String plainText = root.optString("plainLyrics", "");
+                String syncedText = syncedLyricsText == null ? "" : syncedLyricsText;
+                String plainText = plainLyricsText == null ? "" : plainLyricsText;
                 if (syncedText != null && !syncedText.isEmpty()) {
                     java.util.regex.Matcher m = Pattern.compile(
                             "^\\[(\\d+):(\\d+(?:\\.\\d+)?)\\]\\s*(.*)$",

@@ -646,7 +646,7 @@ final class NovaOptimizerPane extends NovaToolPane {
         for (String p : packages) {
             sig.append(p).append(':').append(remaining(p, now)).append('|');
         }
-        if (sig.toString().equals(lastOrder)) return;
+        if (!packages.isEmpty() && sig.toString().equals(lastOrder)) return;
         lastOrder = sig.toString();
         list.removeAllViews();
         status.setText("");
