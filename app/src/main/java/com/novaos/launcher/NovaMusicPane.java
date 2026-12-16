@@ -650,8 +650,13 @@ final class NovaMusicPane extends NovaToolPane {
         currentTitle = MusicPlaybackService.heldTitle;
         queueIndex = MusicPlaybackService.heldIndex;
         if (MusicPlaybackService.heldQueue != null) {
+            List<Track> heldCopy = new ArrayList<>(MusicPlaybackService.heldQueue);
             queue.clear();
-            queue.addAll(MusicPlaybackService.heldQueue);
+            queue.addAll(heldCopy);
+            playQueue = heldCopy;
+            playIndex = queueIndex;
+            playingTrack = queueIndex >= 0 && queueIndex < heldCopy.size()
+                    ? heldCopy.get(queueIndex) : null;
         }
         boolean wasPlaying = MusicPlaybackService.heldPlaying;
         MusicPlaybackService.releaseToPane();
@@ -1223,7 +1228,24 @@ final class NovaMusicPane extends NovaToolPane {
         b.setTextColor(on ? NovaTheme.BG : NovaTheme.TEXT);
     }
 
+    private Track playingTrack;
+    private List<Track> playQueue = new ArrayList<>();
+    private int playIndex = -1;
+
+    /** Browsing or searching replaces the shown list; advancing must still
+     *  follow the queue that is actually playing. */
+    private void syncQueueToPlaying() {
+        if (playingTrack == null || playQueue.isEmpty()) return;
+        if (queueIndex >= 0 && queueIndex < queue.size()
+                && queue.get(queueIndex) == playingTrack) return;
+        List<Track> copy = new ArrayList<>(playQueue);
+        queue.clear();
+        queue.addAll(copy);
+        queueIndex = playIndex;
+    }
+
     private void playNext() {
+        syncQueueToPlaying();
         if (queue.isEmpty()) return;
         if (shuffleMode && queue.size() > 1) {
             int next = (int) (Math.random() * queue.size());
@@ -1237,6 +1259,7 @@ final class NovaMusicPane extends NovaToolPane {
     }
 
     private void playPrev() {
+        syncQueueToPlaying();
         if (queueIndex > 0) playAt(queueIndex - 1);
     }
 
@@ -3248,7 +3271,8 @@ final class NovaMusicPane extends NovaToolPane {
     }
 
     private Track currentTrack() {
-        return queueIndex >= 0 && queueIndex < queue.size() ? queue.get(queueIndex) : null;
+        if (queueIndex >= 0 && queueIndex < queue.size()) return queue.get(queueIndex);
+        return playingTrack;
     }
 
     private android.content.SharedPreferences musicPrefs() {
@@ -3425,6 +3449,10 @@ final class NovaMusicPane extends NovaToolPane {
             if (b == null) return;
             ART_CACHE.put(key, b);
             main.post(() -> {
+                Track cur = currentTrack();
+                if (cur != null && key.equals(trackKey(cur) + "|S") && playPause != null) {
+                    publishSession(!String.valueOf(playPause.getText()).startsWith("Play"));
+                }
                 if (key.equals(iv.getTag())) {
                     iv.setAlpha(0f);
                     iv.setImageBitmap(b);
@@ -3987,8 +4015,11 @@ final class NovaMusicPane extends NovaToolPane {
         if (index < 0 || index >= queue.size()) return;
         queueIndex = index;
         MusicPlaybackService.heldIndex = index;
-        MusicPlaybackService.heldQueue = queue;
         Track heldTrack = queue.get(index);
+        playingTrack = heldTrack;
+        playQueue = new ArrayList<>(queue);
+        playIndex = index;
+        MusicPlaybackService.heldQueue = playQueue;
         MusicPlaybackService.heldTitle = heldTrack.title == null ? "" : heldTrack.title;
         MusicPlaybackService.heldSubtitle = heldTrack.subtitle == null ? "" : heldTrack.subtitle;
         highlightPlayingRow();
@@ -4020,6 +4051,7 @@ final class NovaMusicPane extends NovaToolPane {
         updateSheetLabels();
         playerBar.setVisibility(VISIBLE);
         playPause.setText("Loading\u2026");
+        publishSession(false);
         if (track.localUri != null) {
             stopPlayer();
             startPlayer(() -> {
@@ -4611,6 +4643,7 @@ final class NovaMusicPane extends NovaToolPane {
     }
 
     private void handleTrackEnded() {
+        syncQueueToPlaying();
         if (repeatMode == 2) {
             if (embedActive && embedView != null) {
                 embedView.evaluateJavascript(
