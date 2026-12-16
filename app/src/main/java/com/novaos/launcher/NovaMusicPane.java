@@ -411,7 +411,12 @@ final class NovaMusicPane extends NovaToolPane {
         playerBar = new LinearLayout(context);
         playerBar.setOrientation(LinearLayout.VERTICAL);
         playerBar.setPadding(dp(10), dp(8), dp(10), dp(8));
-        playerBar.setBackground(cell(28));
+        {
+            android.graphics.drawable.GradientDrawable barBg = new android.graphics.drawable.GradientDrawable();
+            barBg.setColor(0xFF2A2A2A);
+            barBg.setCornerRadius(dp(12));
+            playerBar.setBackground(barBg);
+        }
         playerBar.setVisibility(GONE);
         playerBar.setOnClickListener(v -> expandSheet());
         LinearLayout topRow = row();
@@ -455,6 +460,13 @@ final class NovaMusicPane extends NovaToolPane {
         topRow.addView(miniLabels, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         playPause = deskButton("Pause", true);
+        {
+            android.graphics.drawable.GradientDrawable pb = new android.graphics.drawable.GradientDrawable();
+            pb.setColor(0xFFFFFFFF);
+            pb.setCornerRadius(dp(21));
+            playPause.setBackground(pb);
+            playPause.setTextColor(0xFF000000);
+        }
         playPause.setOnClickListener(v -> togglePlay());
         miniLikeBtn = deskButton("\u2661", false);
         miniLikeBtn.setBackground(cell(21));
@@ -1817,7 +1829,7 @@ final class NovaMusicPane extends NovaToolPane {
 
         LinearLayout head = row();
         head.setPadding(dp(4), dp(12), dp(4), dp(8));
-        TextView h1 = text("Recently played", 20f, MUSIC_GREEN);
+        TextView h1 = text("Recently played", 22f, NovaTheme.TEXT);
         h1.setTypeface(NovaType.strong());
         head.addView(h1, new LinearLayout.LayoutParams(0, -1, 1f));
         TextView playAll = deskButton("Play all", false);
@@ -1843,7 +1855,7 @@ final class NovaMusicPane extends NovaToolPane {
             final Track t = hist.get(i);
             LinearLayout card = row();
             card.setPadding(dp(8), dp(8), dp(4), dp(8));
-            card.setBackground(cell(16));
+            card.setBackground(cell(8));
             card.setClickable(true);
             card.addView(thumbView(t, 10), new LinearLayout.LayoutParams(dp(56), dp(56)));
             LinearLayout labels = new LinearLayout(context);
