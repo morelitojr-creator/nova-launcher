@@ -124,6 +124,20 @@ final class NovaMusicPane extends NovaToolPane {
     private TextView npQueueBtn;
     private TextView npLyricsBtn;
     private TextView npRadioBtn;
+    private TextView npVideoBtn;
+    private boolean canvasVideoMode;
+    private android.webkit.WebView canvasView;
+    private android.view.WindowManager canvasWM;
+    private android.view.WindowManager.LayoutParams canvasLp;
+    private String canvasVideoId = "";
+    private boolean canvasSyncRegistered;
+    private int canvasWinX = Integer.MIN_VALUE;
+    private int canvasWinY;
+    private int canvasWinW;
+    private int canvasWinH;
+    private android.content.BroadcastReceiver canvasScreenReceiver;
+    private final android.view.ViewTreeObserver.OnGlobalLayoutListener canvasSyncListener =
+            () -> syncCanvasWindow();
     private TextView miniArtist;
     private View miniProgressFill;
     private FrameLayout miniProgressTrack;
@@ -852,6 +866,7 @@ final class NovaMusicPane extends NovaToolPane {
         addView(nowSheet, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
+        canvasVideoMode = musicPrefs().getBoolean("canvas_video", false);
         sheetArtBg = new android.widget.ImageView(context);
         sheetArtBg.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
         sheetArtBg.setImageAlpha(190);
@@ -1064,10 +1079,14 @@ final class NovaMusicPane extends NovaToolPane {
         npLyricsBtn = deskButton("Lyrics", false);
         npLyricsBtn.setBackground(cell(22));
         npLyricsBtn.setOnClickListener(v -> toggleSheetLyrics());
+        npVideoBtn = deskButton("Video", false);
+        npVideoBtn.setBackground(cell(22));
+        npVideoBtn.setContentDescription("Video artwork");
+        npVideoBtn.setOnClickListener(v -> toggleCanvasVideo());
         npRadioBtn = deskButton("Radio", false);
         npRadioBtn.setBackground(cell(22));
         npRadioBtn.setOnClickListener(v -> startRadio());
-        TextView[] actionBtns = {npQueueBtn, npSleepBtn, npLyricsBtn, npRadioBtn};
+        TextView[] actionBtns = {npQueueBtn, npSleepBtn, npLyricsBtn, npVideoBtn, npRadioBtn};
         for (int i = 0; i < actionBtns.length; i++) {
             actionBtns[i].setTextSize(11f);
             actionBtns[i].setSingleLine(true);
@@ -1121,6 +1140,9 @@ final class NovaMusicPane extends NovaToolPane {
             seekBar.setVisibility(VISIBLE);
         }
         updateSheetArt();
+        if (sheetEmbedSlot != null) {
+            sheetEmbedSlot.postDelayed(() -> syncCanvasWindow(), 320L);
+        }
         updateSheetLabels();
         refreshTransportLabels();
         rebuildQueueList();
@@ -1129,6 +1151,7 @@ final class NovaMusicPane extends NovaToolPane {
     private void collapseSheet() {
         if (nowSheet == null || !sheetOpen) return;
         sheetOpen = false;
+        pauseCanvas();
         embedWindowHeld = false;
         if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
             int h = nowSheet.getHeight() > 0 ? nowSheet.getHeight() : dp(600);
@@ -1172,17 +1195,173 @@ final class NovaMusicPane extends NovaToolPane {
         embedHost.post(() -> syncEmbedWindow());
     }
 
+    /** Art/Video toggle for the sheet art slot; remembered across sessions. */
+    private void toggleCanvasVideo() {
+        canvasVideoMode = !canvasVideoMode;
+        musicPrefs().edit().putBoolean("canvas_video", canvasVideoMode).apply();
+        if (canvasVideoMode) {
+            updateCanvasForCurrent();
+        } else {
+            pauseCanvas();
+        }
+        refreshTransportLabels();
+    }
+
+    /** Loads (or resumes) the muted looping Canvas video for the current
+     *  track. Audio always comes from the normal player/embed; this second
+     *  WebView is video-only and stays at alpha 0 (cover art behind)
+     *  until its page reports a playable <video>. */
+    private void updateCanvasForCurrent() {
+        Track ct = currentTrack();
+        if (!canvasVideoMode || !sheetOpen || sheetLyricsShown
+                || ct == null || ct.videoId == null) {
+            pauseCanvas();
+            return;
+        }
+        if (!ensureCanvasView()) return;
+        if (ct.videoId.equals(canvasVideoId)) {
+            canvasView.evaluateJavascript(
+                    "(function(){var v=document.querySelector('video');"
+                            + " if(v){v.muted=true; var p=v.play();"
+                            + " if(p&&p.catch)p.catch(function(){});}})()", null);
+        } else {
+            canvasVideoId = ct.videoId;
+            canvasView.setAlpha(0f);
+            canvasView.loadUrl("https://www.youtube.com/embed/" + ct.videoId
+                    + "?autoplay=1&mute=1&controls=0&loop=1&playlist=" + ct.videoId
+                    + "&playsinline=1&rel=0&modestbranding=1");
+        }
+        sheetEmbedSlot.post(() -> syncCanvasWindow());
+        sheetEmbedSlot.postDelayed(() -> syncCanvasWindow(), 320L);
+    }
+
+    private boolean ensureCanvasView() {
+        if (canvasView != null) return true;
+        if (sheetEmbedSlot == null) return false;
+        canvasView = new android.webkit.WebView(context);
+        canvasView.setImportantForAccessibility(
+                View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        canvasView.getSettings().setJavaScriptEnabled(true);
+        canvasView.getSettings().setDomStorageEnabled(true);
+        canvasView.getSettings().setMediaPlaybackRequiresUserGesture(false);
+        canvasView.setBackgroundColor(0x00000000);
+        canvasView.setAlpha(0f);
+        canvasView.setWebViewClient(new CanvasWebClient());
+        try {
+            canvasWM = (android.view.WindowManager) context.getApplicationContext()
+                    .getSystemService(android.content.Context.WINDOW_SERVICE);
+            canvasLp = new android.view.WindowManager.LayoutParams(
+                    1, 1, android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                            | android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    android.graphics.PixelFormat.TRANSLUCENT);
+            canvasLp.gravity = Gravity.TOP | Gravity.LEFT;
+            canvasWM.addView(canvasView, canvasLp);
+            canvasWinX = 0;
+            canvasWinY = 0;
+            canvasWinW = 1;
+            canvasWinH = 1;
+        } catch (RuntimeException e) {
+            dbg("canvas overlay unavailable: " + e.getClass().getSimpleName());
+            canvasView = null;
+            canvasWM = null;
+            canvasLp = null;
+            return false;
+        }
+        if (!canvasSyncRegistered) {
+            sheetEmbedSlot.getViewTreeObserver().addOnGlobalLayoutListener(canvasSyncListener);
+            canvasSyncRegistered = true;
+        }
+        if (canvasScreenReceiver == null) {
+            canvasScreenReceiver = new android.content.BroadcastReceiver() {
+                @Override public void onReceive(android.content.Context c, Intent intent) {
+                    pauseCanvas();
+                }
+            };
+            try {
+                context.registerReceiver(canvasScreenReceiver,
+                        new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF));
+            } catch (RuntimeException ignored) { }
+        }
+        return true;
+    }
+
+    private void pauseCanvas() {
+        if (canvasView == null) return;
+        try {
+            canvasView.evaluateJavascript(
+                    "(function(){var v=document.querySelector('video'); if(v) v.pause();})()",
+                    null);
+        } catch (RuntimeException ignored) { }
+        applyCanvasWindow(0, 0, 1, 1);
+    }
+
+    private void destroyCanvasView() {
+        if (canvasView == null) return;
+        try {
+            if (canvasWM != null) canvasWM.removeView(canvasView);
+        } catch (RuntimeException ignored) { }
+        try { canvasView.destroy(); } catch (RuntimeException ignored) { }
+        canvasView = null;
+        canvasWM = null;
+        canvasLp = null;
+        canvasVideoId = "";
+        canvasWinX = Integer.MIN_VALUE;
+        if (canvasScreenReceiver != null) {
+            try { context.unregisterReceiver(canvasScreenReceiver); }
+            catch (RuntimeException ignored) { }
+            canvasScreenReceiver = null;
+        }
+    }
+
+    private void syncCanvasWindow() {
+        boolean show = canvasView != null && canvasVideoMode && sheetOpen
+                && !sheetLyricsShown && canvasVideoId != null
+                && !canvasVideoId.isEmpty()
+                && sheetEmbedSlot != null
+                && sheetEmbedSlot.getVisibility() == VISIBLE
+                && sheetEmbedSlot.isShown()
+                && sheetEmbedSlot.getWidth() > 0 && sheetEmbedSlot.getHeight() > 0
+                && getWindowVisibility() == VISIBLE;
+        if (!show) {
+            applyCanvasWindow(0, 0, 1, 1);
+            return;
+        }
+        int[] loc = new int[2];
+        sheetEmbedSlot.getLocationOnScreen(loc);
+        applyCanvasWindow(loc[0], loc[1], sheetEmbedSlot.getWidth(),
+                sheetEmbedSlot.getHeight());
+    }
+
+    private void applyCanvasWindow(int x, int y, int w, int h) {
+        if (canvasView == null || canvasWM == null || canvasLp == null) return;
+        if (x == canvasWinX && y == canvasWinY && w == canvasWinW && h == canvasWinH) return;
+        canvasWinX = x;
+        canvasWinY = y;
+        canvasWinW = w;
+        canvasWinH = h;
+        canvasLp.x = x;
+        canvasLp.y = y;
+        canvasLp.width = w;
+        canvasLp.height = h;
+        try {
+            canvasWM.updateViewLayout(canvasView, canvasLp);
+        } catch (RuntimeException ignored) { }
+    }
+
     private void updateSheetArt() {
         if (!sheetOpen) return;
         Track ct = currentTrack();
         if (ct != null && sheetArtBg != null) loadBlurInto(sheetArtBg, ct);
-        // The sheet shows artwork (Spotify/Meld style); the video keeps
-        // playing in the page embed surface behind the sheet with its
-        // overlay window held collapsed.
+        // The sheet shows artwork (Spotify/Meld style), or the muted
+        // looping Canvas video over the art slot in Video mode; the
+        // audio embed keeps playing in its own collapsed overlay.
         moveEmbedHostToPage();
         sheetArt.setVisibility(VISIBLE);
         if (ct != null) loadArtInto(sheetArt, ct, true);
         updateSheetLabels();
+        updateCanvasForCurrent();
     }
 
     private void updateSheetLabels() {
@@ -1239,6 +1418,7 @@ final class NovaMusicPane extends NovaToolPane {
             miniGlyph.setText(pt.startsWith("Play") ? "\u25b6" : "");
         }
         stylePill(npLyricsBtn, sheetLyricsShown);
+        stylePill(npVideoBtn, canvasVideoMode);
         stylePill(npSleepBtn, sleepIdx != 0);
     }
 
@@ -1346,6 +1526,7 @@ final class NovaMusicPane extends NovaToolPane {
             sheetLyricsSlot.setVisibility(GONE);
             if (sheetEmbedSlot != null) sheetEmbedSlot.setVisibility(VISIBLE);
             moveLyricsToPage();
+            updateCanvasForCurrent();
         } else {
             sheetLyricsShown = true;
             moveLyricsToSheet();
@@ -1354,6 +1535,7 @@ final class NovaMusicPane extends NovaToolPane {
                 lyricsView.setVisibility(VISIBLE);
             }
             if (npLyricPreview != null) npLyricPreview.setVisibility(GONE);
+            pauseCanvas();
             if (sheetEmbedSlot != null) sheetEmbedSlot.setVisibility(GONE);
             if (lyricsScroll != null) {
                 if (lyricsLp != null) lyricsLp.height = dp(190);
@@ -4072,6 +4254,73 @@ final class NovaMusicPane extends NovaToolPane {
         }
     }
 
+    /** Client for the muted Canvas video WebView. Mirrors the audio
+     *  embed's ad-host blocking and Referer-refetch for /embed/ documents
+     *  (including the main frame, which is how the Canvas loads). */
+    private final class CanvasWebClient extends android.webkit.WebViewClient {
+        @Override
+        public void onPageFinished(android.webkit.WebView view, String url) {
+            dbg("canvas page finished: " + url);
+            if (url == null || !url.contains("/embed/")) return;
+            view.postDelayed(() -> {
+                if (canvasView == null || !canvasVideoMode || !sheetOpen) return;
+                canvasView.evaluateJavascript(
+                        "(function(){var v=document.querySelector('video');"
+                                + " if(!v) return 'novideo'; v.muted=true;"
+                                + " try{v.volume=0;}catch(e){}"
+                                + " return ''+v.readyState;})()",
+                        value -> {
+                            if (value != null && !value.contains("novideo")
+                                    && canvasView != null) {
+                                canvasView.setAlpha(1f);
+                            }
+                        });
+            }, 900L);
+        }
+
+        @Override
+        public android.webkit.WebResourceResponse shouldInterceptRequest(
+                android.webkit.WebView view, android.webkit.WebResourceRequest request) {
+            String url = request.getUrl() == null ? "" : request.getUrl().toString();
+            String host = "";
+            try { host = request.getUrl().getHost(); } catch (RuntimeException ignored) { }
+            if (host != null && (host.equals("doubleclick.net") || host.endsWith(".doubleclick.net")
+                    || host.equals("googlesyndication.com") || host.endsWith(".googlesyndication.com")
+                    || host.equals("googleadservices.com") || host.endsWith(".googleadservices.com")
+                    || host.equals("adservice.google.com"))) {
+                return new android.webkit.WebResourceResponse(
+                        "text/plain", "UTF-8", new java.io.ByteArrayInputStream(new byte[0]));
+            }
+            if (!url.contains("youtube.com/embed/")) return null;
+            java.net.HttpURLConnection conn = null;
+            try {
+                conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+                conn.setConnectTimeout(6000);
+                conn.setReadTimeout(8000);
+                conn.setRequestProperty("Referer", "https://www.youtube.com/");
+                conn.setRequestProperty("Origin", "https://www.youtube.com");
+                String cookies = android.webkit.CookieManager.getInstance().getCookie(url);
+                if (cookies != null) conn.setRequestProperty("Cookie", cookies);
+                String ua = request.getRequestHeaders() == null ? null
+                        : request.getRequestHeaders().get("User-Agent");
+                if (ua != null) conn.setRequestProperty("User-Agent", ua);
+                int code = conn.getResponseCode();
+                if (code != 200) {
+                    conn.disconnect();
+                    return null;
+                }
+                String type = conn.getContentType();
+                String mime = type == null ? "text/html" : type.split(";")[0].trim();
+                return new android.webkit.WebResourceResponse(
+                        mime, "UTF-8", conn.getInputStream());
+            } catch (Exception e) {
+                dbg("canvas intercept failed: " + e.getClass().getSimpleName());
+                if (conn != null) conn.disconnect();
+                return null;
+            }
+        }
+    }
+
     private final class EmbedBridge {
         @android.webkit.JavascriptInterface
         public void onReady() {
@@ -6632,6 +6881,7 @@ final class NovaMusicPane extends NovaToolPane {
     protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
         if (visibility != VISIBLE) {
+            pauseCanvas();
             // Leaving the app (Home / switching apps / screen off) hides
             // this window without detaching the pane; hand playback to the
             // service so the embed keeps a visible surface and continues.
@@ -6648,6 +6898,7 @@ final class NovaMusicPane extends NovaToolPane {
      *  intact; the pane keeps no ownership afterwards. */
     private boolean transferToBackground() {
         if (player == null && !embedActive) return false;
+        pauseCanvas();
         MusicPlaybackService.heldPlayer = player;
         MusicPlaybackService.heldEmbedView = embedView;
         MusicPlaybackService.heldSession = mediaSession;
@@ -6699,6 +6950,7 @@ final class NovaMusicPane extends NovaToolPane {
             }
             stopPlayer();
             destroyEmbedView();
+            destroyCanvasView();
         }
         super.onDetachedFromWindow();
     }
