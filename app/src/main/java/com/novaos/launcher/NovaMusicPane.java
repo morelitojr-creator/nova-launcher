@@ -152,16 +152,17 @@ final class NovaMusicPane extends NovaToolPane {
     private boolean sheetLyricsShown;
     private boolean sheetQueueShown;
     private static final ExecutorService ART_IO = Executors.newFixedThreadPool(3);
-    private static final java.util.Map<String, android.graphics.Bitmap> ART_CACHE =
-            java.util.Collections.synchronizedMap(
-                new java.util.LinkedHashMap<String, android.graphics.Bitmap>(32, 0.75f, true) {
-                    @Override protected boolean removeEldestEntry(
-                            java.util.Map.Entry<String, android.graphics.Bitmap> eldest) {
-                        return size() > 80;
-                    }
-                });
+    private static final android.util.LruCache<String, android.graphics.Bitmap> ART_CACHE =
+            new android.util.LruCache<String, android.graphics.Bitmap>(
+                    (int) (Runtime.getRuntime().maxMemory() / 1024 / 12)) {
+                @Override protected int sizeOf(String key, android.graphics.Bitmap value) {
+                    return value.getByteCount() / 1024;
+                }
+            };
     private boolean lastEmbedPlaying;
     private long lastEmbedPosMs;
+    private long lastEmbedDurMs;
+    private String feedSig = "";
     private String lyricsTriedFor;
     private android.view.WindowManager embedWM;
     private android.view.WindowManager.LayoutParams embedLp;
@@ -186,24 +187,6 @@ final class NovaMusicPane extends NovaToolPane {
     private final java.util.List<Long> lyricTimes = new ArrayList<>();
     private final java.util.List<String> lyricLines = new ArrayList<>();
     private int lyricHighlighted = -1;
-    private final Runnable lyricsTick = new Runnable() {
-        @Override public void run() {
-            if (lyricsScroll == null || lyricsScroll.getVisibility() != View.VISIBLE) return;
-            try {
-                long pos = embedActive ? lastEmbedPosMs
-                        : (player != null ? Math.max(0, player.getCurrentPosition()) : 0);
-                int idx = -1;
-                for (int i = 0; i < lyricTimes.size(); i++) {
-                    if (lyricTimes.get(i) <= pos) idx = i;
-                }
-                if (idx != lyricHighlighted && idx >= 0) {
-                    lyricHighlighted = idx;
-                    renderLyricsHighlight();
-                }
-            } catch (RuntimeException ignored) { }
-            main.postDelayed(this, 500L);
-        }
-    };
 
     private MediaPlayer player;
     private TextView sleepBtn;
@@ -1825,6 +1808,10 @@ final class NovaMusicPane extends NovaToolPane {
         queueIndex = -1;
         setStatus("");
         setSource("Recently played");
+        String sig = hist.size() + ":" + (hist.isEmpty() ? ""
+                : trackKey(hist.get(0)) + ":" + trackKey(hist.get(hist.size() - 1)));
+        if (sig.equals(feedSig) && list.getChildCount() > 0) return;
+        feedSig = sig;
         if (hist.isEmpty()) return;
 
         LinearLayout head = row();
@@ -3016,6 +3003,19 @@ final class NovaMusicPane extends NovaToolPane {
         }
     }
 
+    private void updateLyricsHighlight(long posMs) {
+        if (lyricLines.isEmpty()) return;
+        int idx = -1;
+        for (int i = 0; i < lyricTimes.size(); i++) {
+            if (lyricTimes.get(i) <= posMs) idx = i;
+            else break;
+        }
+        if (idx != lyricHighlighted && idx >= 0) {
+            lyricHighlighted = idx;
+            renderLyricsHighlight();
+        }
+    }
+
     private void publishSession(boolean playing) {
         if (mediaSession == null) return;
         try {
@@ -3029,17 +3029,20 @@ final class NovaMusicPane extends NovaToolPane {
                 if (player != null && !embedActive) {
                     duration = Math.max(0, player.getDuration());
                     position = Math.max(0, player.getCurrentPosition());
+                } else if (embedActive) {
+                    duration = lastEmbedDurMs;
+                    position = lastEmbedPosMs;
                 }
             } catch (RuntimeException ignored) { }
             android.media.MediaMetadata.Builder meta = new android.media.MediaMetadata.Builder()
                     .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, currentTitle)
                     .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, artist);
             Track ct = currentTrack();
-            if (ct != null) {
-                android.graphics.Bitmap art = ART_CACHE.get(trackKey(ct) + "|S");
-                if (art != null) {
-                    meta.putBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART, art);
-                }
+            android.graphics.Bitmap art = ct == null ? null
+                    : ART_CACHE.get(trackKey(ct) + "|S");
+            MusicPlaybackService.heldArt = art;
+            if (art != null) {
+                meta.putBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART, art);
             }
             if (duration > 0) {
                 meta.putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, duration);
@@ -3931,6 +3934,8 @@ final class NovaMusicPane extends NovaToolPane {
                                         npDur.setText(formatDuration((long) (dur * 1000)));
                                     }
                                     lastEmbedPosMs = (long) (cur * 1000);
+                                    lastEmbedDurMs = (long) (dur * 1000);
+                                    updateLyricsHighlight(lastEmbedPosMs);
                                     if (lyricLines.isEmpty() && cur > 0.05) {
                                         Track lct = currentTrack();
                                         String lvid = lct == null ? null : lct.videoId;
@@ -3955,6 +3960,7 @@ final class NovaMusicPane extends NovaToolPane {
                             }
                             setMiniProgress(dur > 0
                                     ? (double) player.getCurrentPosition() / dur : 0);
+                            updateLyricsHighlight(player.getCurrentPosition());
                             updateLyricPreview(player.getCurrentPosition() / 1000.0);
                         }
                     } catch (RuntimeException ignored) { }
@@ -3982,6 +3988,9 @@ final class NovaMusicPane extends NovaToolPane {
         queueIndex = index;
         MusicPlaybackService.heldIndex = index;
         MusicPlaybackService.heldQueue = queue;
+        Track heldTrack = queue.get(index);
+        MusicPlaybackService.heldTitle = heldTrack.title == null ? "" : heldTrack.title;
+        MusicPlaybackService.heldSubtitle = heldTrack.subtitle == null ? "" : heldTrack.subtitle;
         highlightPlayingRow();
         final int gen = ++playGeneration;
         downloadCancelled = true;
@@ -5819,7 +5828,6 @@ final class NovaMusicPane extends NovaToolPane {
         lyricTimes.clear();
         lyricLines.clear();
         lyricHighlighted = -1; lyricShownIdx = -2;
-        main.removeCallbacks(lyricsTick);
         if (lyricsView != null) {
             lyricsView.setText("");
             lyricsView.setVisibility(GONE);
@@ -5924,8 +5932,8 @@ final class NovaMusicPane extends NovaToolPane {
                 }
                 if (lyricsView != null) lyricsView.setVisibility(VISIBLE);
                 renderLyricsHighlight();
-                main.removeCallbacks(lyricsTick);
-                if (fSynced) main.post(lyricsTick);
+                updateLyricsHighlight(embedActive ? lastEmbedPosMs
+                        : (player != null ? player.getCurrentPosition() : 0));
             });
         });
     }
@@ -6321,7 +6329,6 @@ final class NovaMusicPane extends NovaToolPane {
         main.removeCallbacks(sleepTimerTask);
         main.removeCallbacks(adSkipTick);
         main.removeCallbacks(seekTick);
-        main.removeCallbacks(lyricsTick);
         destroyPoWebView();
         poStarted = false;
         poMinterReady = false;

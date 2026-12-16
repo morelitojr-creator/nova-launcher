@@ -57,6 +57,7 @@ public final class MusicPlaybackService extends Service {
     static android.view.WindowManager heldEmbedWM;
     static android.view.WindowManager.LayoutParams heldEmbedLp;
     static MediaSession heldSession;
+    static android.graphics.Bitmap heldArt;
     static boolean heldEmbedActive;
     static boolean heldPlaying;
     static String heldTitle = "";
@@ -87,6 +88,7 @@ public final class MusicPlaybackService extends Service {
         heldPlayer = null;
         heldEmbedView = null;
         heldSession = null;
+        heldArt = null;
         heldEmbedWM = null;
         heldEmbedLp = null;
         heldEmbedActive = false;
@@ -121,6 +123,7 @@ public final class MusicPlaybackService extends Service {
         heldPlayer = null;
         heldEmbedView = null;
         heldSession = null;
+        heldArt = null;
         heldEmbedWM = null;
         heldEmbedLp = null;
         heldEmbedActive = false;
@@ -310,6 +313,9 @@ public final class MusicPlaybackService extends Service {
                             heldTitle == null ? "" : heldTitle)
                     .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST,
                             heldSubtitle == null ? "" : heldSubtitle);
+            if (heldArt != null) {
+                meta.putBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART, heldArt);
+            }
             if (duration > 0) {
                 meta.putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, duration);
             }
