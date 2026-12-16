@@ -596,9 +596,11 @@ final class NovaMusicPane extends NovaToolPane {
                 }
             }
             @Override public void onSkipToNext() {
+                syncQueueToPlaying();
                 if (queueIndex + 1 < queue.size()) playAt(queueIndex + 1);
             }
             @Override public void onSkipToPrevious() {
+                syncQueueToPlaying();
                 if (queueIndex > 0) playAt(queueIndex - 1);
             }
             @Override public void onStop() {
@@ -659,12 +661,28 @@ final class NovaMusicPane extends NovaToolPane {
             playingTrack = queueIndex >= 0 && queueIndex < heldCopy.size()
                     ? heldCopy.get(queueIndex) : null;
         }
+        embedTrack = playingTrack;
+        if (embedView != null) {
+            // The adopted WebView still carries the previous pane's JS
+            // bridge/client; that pane's embedActive is false after it
+            // transferred playback, so 'ended' and page-finished events
+            // were silently dropped. Rebind this pane's bridge/client.
+            try {
+                embedView.addJavascriptInterface(new EmbedBridge(), "NovaBg");
+                embedView.setWebViewClient(new EmbedWebClient());
+            } catch (RuntimeException ignored) { }
+            embedReadyFor = playingTrack == null ? null : playingTrack.videoId;
+        }
         boolean wasPlaying = MusicPlaybackService.heldPlaying;
         MusicPlaybackService.releaseToPane();
         if (embedView != null && embedHost != null) {
             embedHost.setVisibility(GONE);
             registerEmbedSync();
             embedHost.post(() -> syncEmbedWindow());
+        }
+        if ((currentTitle == null || currentTitle.isEmpty()) && currentTrack() != null
+                && currentTrack().title != null) {
+            currentTitle = currentTrack().title;
         }
         if (currentTitle != null && !currentTitle.isEmpty()) {
             nowPlaying.setText(currentTitle);
@@ -679,6 +697,7 @@ final class NovaMusicPane extends NovaToolPane {
                     || (player != null && player.isPlaying());
             playPause.setText(playing ? "Pause" : "Play");
             publishSession(playing);
+            fetchLyricsForCurrent();
             main.removeCallbacks(seekTick);
             main.post(seekTick);
             if (embedActive) {
@@ -3051,13 +3070,53 @@ final class NovaMusicPane extends NovaToolPane {
         }
     }
 
+    /** Single source of truth for what is actually playing: mirrors the
+     *  playing track + transport modes into the service statics so the
+     *  background service, island and notification never republish a
+     *  previous track after an advance. */
+    private void syncHeldStatics() {
+        Track ct = currentTrack();
+        if (ct != null) {
+            MusicPlaybackService.heldTitle = ct.title == null ? "" : ct.title;
+            MusicPlaybackService.heldSubtitle = ct.subtitle == null ? "" : ct.subtitle;
+            MusicPlaybackService.heldVideoId = ct.videoId == null ? "" : ct.videoId;
+            if (!playQueue.isEmpty()) {
+                MusicPlaybackService.heldQueue = playQueue;
+                MusicPlaybackService.heldIndex = playIndex;
+            } else {
+                MusicPlaybackService.heldIndex = queueIndex;
+            }
+            MusicPlaybackService.heldSyncAtMs = android.os.SystemClock.uptimeMillis();
+        }
+        MusicPlaybackService.heldRepeatMode = repeatMode;
+        MusicPlaybackService.heldShuffle = shuffleMode;
+    }
+
+    private static String decJs(String s) {
+        if (s == null) return "";
+        try { return java.net.URLDecoder.decode(s, "UTF-8"); } catch (Exception e) { return s; }
+    }
+
+    /** Latch so the several ended signals (JS listener, position poll)
+     *  advance the queue exactly once per track end. */
+    private boolean markEndedOnce(String vid) {
+        long now = android.os.SystemClock.uptimeMillis();
+        String key = vid == null || vid.isEmpty() ? trackKey(currentTrack()) : "v:" + vid;
+        if (key.equals(lastEndedKey) && now - lastEndedAtMs < 2500) return false;
+        lastEndedKey = key;
+        lastEndedAtMs = now;
+        return true;
+    }
+
     private void publishSession(boolean playing) {
         if (mediaSession == null) return;
         try {
-            String artist = "";
-            if (queueIndex >= 0 && queueIndex < queue.size()) {
-                artist = artistOf(queue.get(queueIndex));
-            }
+            syncHeldStatics();
+            Track nowTrack = currentTrack();
+            String artist = nowTrack == null ? "" : artistOf(nowTrack);
+            String title = nowTrack != null && nowTrack.title != null
+                    && !nowTrack.title.isEmpty() ? nowTrack.title
+                    : (currentTitle == null ? "" : currentTitle);
             long duration = 0;
             long position = 0;
             try {
@@ -3070,7 +3129,7 @@ final class NovaMusicPane extends NovaToolPane {
                 }
             } catch (RuntimeException ignored) { }
             android.media.MediaMetadata.Builder meta = new android.media.MediaMetadata.Builder()
-                    .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, currentTitle)
+                    .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, title)
                     .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, artist);
             Track ct = currentTrack();
             android.graphics.Bitmap art = ct == null ? null
@@ -3283,8 +3342,12 @@ final class NovaMusicPane extends NovaToolPane {
     }
 
     private Track currentTrack() {
+        // The playing track wins over whatever list is being browsed:
+        // browsing/searching replaces `queue` (and resets queueIndex),
+        // but the song actually playing must never change with it.
+        if (playingTrack != null) return playingTrack;
         if (queueIndex >= 0 && queueIndex < queue.size()) return queue.get(queueIndex);
-        return playingTrack;
+        return null;
     }
 
     private android.content.SharedPreferences musicPrefs() {
@@ -3605,6 +3668,11 @@ final class NovaMusicPane extends NovaToolPane {
     private String embedReadyFor;
     private boolean embedTried;
     private Track embedTrack;
+    private String lastEndedKey = "";
+    private long lastEndedAtMs = 0;
+    private String pageMismatchVid = "";
+    private long pageMismatchSinceMs = 0;
+    private long embedLoadAtMs = 0;
 
     private void ensureEmbedView() {
         if (embedView != null) return;
@@ -3791,8 +3859,11 @@ final class NovaMusicPane extends NovaToolPane {
                     embedView.evaluateJavascript(
                             "(function(){var v=document.querySelector('video');"
                                     + " if(!v) return 'novideo';"
-                                    + " v.addEventListener('ended',function(){"
-                                    + "try{NovaBg.onEnded();}catch(e){}});"
+                                    + " var id=''; try{var mp=document.getElementById('movie_player');"
+                                    + " if(mp&&mp.getVideoData){var d=mp.getVideoData(); if(d)id=d.video_id||'';}}catch(e){}"
+                                    + " if(!id){var m=location.href.match(/[?&]v=([^&]+)/); if(m)id=m[1];}"
+                                    + " if(window.__novaEndedFor!==id){window.__novaEndedFor=id;"
+                                    + " v.addEventListener('ended',function(){try{NovaBg.onEnded(id);}catch(e){}});}"
                                     + " if(v.paused){var p=v.play();"
                                     + " if(p&&p.catch)p.catch(function(){});}"
                                     + " return 'paused='+v.paused+' t='+v.currentTime"
@@ -3879,9 +3950,19 @@ final class NovaMusicPane extends NovaToolPane {
 
         @android.webkit.JavascriptInterface
         public void onEnded() {
-            dbg( "embed: ended");
+            onEnded("");
+        }
+
+        @android.webkit.JavascriptInterface
+        public void onEnded(String videoId) {
+            dbg( "embed: ended vid=" + videoId);
             main.post(() -> {
-                if (embedActive) handleTrackEnded();
+                if (!embedActive) return;
+                // Stale listener left on a previous track's <video> element.
+                if (videoId != null && !videoId.isEmpty() && embedTrack != null
+                        && embedTrack.videoId != null
+                        && !videoId.equals(embedTrack.videoId)) return;
+                handleTrackEnded();
             });
         }
 
@@ -3913,6 +3994,8 @@ final class NovaMusicPane extends NovaToolPane {
         }
         dbg( "embed: start videoId=" + track.videoId);
         embedReadyFor = null;
+        embedLoadAtMs = android.os.SystemClock.uptimeMillis();
+        pageMismatchVid = "";
         embedActive = true;
         embedTrack = track;
         embedHost.setVisibility(GONE);
@@ -3953,9 +4036,13 @@ final class NovaMusicPane extends NovaToolPane {
             if (!seekDragging && seekBar != null) {
                 if (embedActive && embedView != null) {
                     embedView.evaluateJavascript(
-                            "(function(){var v=document.querySelector('video');"
-                                    + "return v?(v.currentTime+'|'+(isFinite(v.duration)?v.duration:0)"
-                                    + "+'|'+(v.paused?'1':'0')):'';})()",
+                            "(function(){var v=document.querySelector('video'); if(!v) return '';"
+                                    + "var id='',ti='',au=''; try{var mp=document.getElementById('movie_player');"
+                                    + " if(mp&&mp.getVideoData){var d=mp.getVideoData(); if(d){id=d.video_id||'';ti=d.title||'';au=d.author||'';}}}catch(e){}"
+                                    + " if(!id){var m=location.href.match(/[?&]v=([A-Za-z0-9_-]{11})/); if(m)id=m[1];}"
+                                    + " return v.currentTime+'|'+(isFinite(v.duration)?v.duration:0)"
+                                    + "+'|'+(v.paused?'1':'0')+'|'+id+'|'+encodeURIComponent(ti)"
+                                    + "+'|'+encodeURIComponent(au)+'|'+(v.ended?'1':'0');})()",
                             value -> {
                                 if (value == null || seekDragging) return;
                                 try {
@@ -3975,6 +4062,35 @@ final class NovaMusicPane extends NovaToolPane {
                                     }
                                     lastEmbedPosMs = (long) (cur * 1000);
                                     lastEmbedDurMs = (long) (dur * 1000);
+                                    String pageVid = parts.length > 3 ? parts[3].trim() : "";
+                                    boolean pageEnded = parts.length > 6 && "1".equals(parts[6]);
+                                    long nowMs = android.os.SystemClock.uptimeMillis();
+                                    Track curTrack = currentTrack();
+                                    String curVid = curTrack == null ? null : curTrack.videoId;
+                                    if (!pageVid.isEmpty() && curVid != null
+                                            && !pageVid.equals(curVid)) {
+                                        // The page moved on by itself (autoplay).
+                                        // Only trust a settled mismatch, never the
+                                        // brief window while our own loadUrl lands.
+                                        if (nowMs - embedLoadAtMs >= 2500) {
+                                            if (!pageVid.equals(pageMismatchVid)) {
+                                                pageMismatchVid = pageVid;
+                                                pageMismatchSinceMs = nowMs;
+                                            } else if (nowMs - pageMismatchSinceMs >= 1200) {
+                                                pageMismatchVid = "";
+                                                onPageAdvanced(pageVid,
+                                                        parts.length > 4 ? decJs(parts[4]) : "",
+                                                        parts.length > 5 ? decJs(parts[5]) : "",
+                                                        !"1".equals(parts.length > 2 ? parts[2] : ""));
+                                            }
+                                        }
+                                    } else {
+                                        pageMismatchVid = "";
+                                        if (pageEnded && embedTrack != null
+                                                && pageVid.equals(embedTrack.videoId)) {
+                                            handleTrackEnded();
+                                        }
+                                    }
                                     updateLyricsHighlight(lastEmbedPosMs);
                                     if (lyricLines.isEmpty() && cur > 0.05) {
                                         Track lct = currentTrack();
@@ -4034,6 +4150,7 @@ final class NovaMusicPane extends NovaToolPane {
         MusicPlaybackService.heldQueue = playQueue;
         MusicPlaybackService.heldTitle = heldTrack.title == null ? "" : heldTrack.title;
         MusicPlaybackService.heldSubtitle = heldTrack.subtitle == null ? "" : heldTrack.subtitle;
+        syncHeldStatics();
         highlightPlayingRow();
         final int gen = ++playGeneration;
         downloadCancelled = true;
@@ -4654,7 +4771,63 @@ final class NovaMusicPane extends NovaToolPane {
         }
     }
 
+    /** The embed page advanced to a different video on its own (YouTube
+     *  autoplay) while our queue state still points at the previous track.
+     *  Adopt what is actually playing instead of showing the old song in
+     *  the mini player, sheet, lyrics and island. Repeat-one/shuffle keep
+     *  their meaning by reloading/playing our intended track. */
+    private void onPageAdvanced(String vid, String title, String author, boolean playing) {
+        Track cur = currentTrack();
+        if (repeatMode == 2 && cur != null && cur.videoId != null) {
+            startEmbed(cur);
+            return;
+        }
+        if (shuffleMode && playQueue.size() > 1) {
+            syncQueueToPlaying();
+            int next = (int) (Math.random() * queue.size());
+            if (next == queueIndex) next = (next + 1) % queue.size();
+            playAt(next);
+            return;
+        }
+        Track found = null;
+        int foundIdx = -1;
+        for (int i = 0; i < playQueue.size(); i++) {
+            if (vid.equals(playQueue.get(i).videoId)) {
+                found = playQueue.get(i);
+                foundIdx = i;
+                break;
+            }
+        }
+        if (found == null) {
+            found = new Track();
+            found.videoId = vid;
+            found.title = title == null || title.isEmpty() ? vid : title;
+            found.subtitle = author == null ? "" : author;
+            playQueue.add(found);
+            foundIdx = playQueue.size() - 1;
+        }
+        playingTrack = found;
+        playIndex = foundIdx;
+        embedTrack = found;
+        embedReadyFor = vid;
+        queueIndex = queue.indexOf(found);
+        currentTitle = found.title == null ? "" : found.title;
+        if (nowPlaying != null) nowPlaying.setText(currentTitle);
+        if (miniArt != null) loadArtInto(miniArt, found, false);
+        clearLyrics();
+        recordHistory(found);
+        updateSheetLabels();
+        if (sheetOpen) updateSheetArt();
+        highlightPlayingRow();
+        publishSession(playing);
+        refreshTransportLabels();
+        fetchLyricsForCurrent();
+        dbg("page advance adopted title=" + currentTitle);
+    }
+
     private void handleTrackEnded() {
+        if (!markEndedOnce(playingTrack == null || playingTrack.videoId == null
+                ? null : playingTrack.videoId)) return;
         syncQueueToPlaying();
         if (repeatMode == 2) {
             if (embedActive && embedView != null) {
@@ -5886,8 +6059,9 @@ final class NovaMusicPane extends NovaToolPane {
     }
 
     private void fetchLyricsForCurrent() {
-        if (queueIndex < 0 || queueIndex >= queue.size()) return;
-        Track track = queue.get(queueIndex);
+        Track track = currentTrack();
+        if (track == null) return;
+        final String wantedKey = trackKey(track);
         String artist = artistOf(track);
         final String title = track.title;
         final String artistName = artist;
@@ -5964,6 +6138,8 @@ final class NovaMusicPane extends NovaToolPane {
             final boolean fSynced = synced;
             main.post(() -> {
                 if (!isAttachedToWindow()) return;
+                Track nowTrack = currentTrack();
+                if (nowTrack == null || !trackKey(nowTrack).equals(wantedKey)) return;
                 lyricTimes.clear();
                 lyricTimes.addAll(fTimes);
                 lyricLines.clear();
@@ -6342,9 +6518,7 @@ final class NovaMusicPane extends NovaToolPane {
         MusicPlaybackService.heldEmbedActive = embedActive;
         MusicPlaybackService.heldPlaying = embedActive ? lastEmbedPlaying
                 : (player != null && player.isPlaying());
-        MusicPlaybackService.heldTitle = currentTitle;
-        MusicPlaybackService.heldSubtitle = (queueIndex >= 0 && queueIndex < queue.size()
-                && queue.get(queueIndex) != null) ? queue.get(queueIndex).subtitle : "";
+        syncHeldStatics();
         // The embed stays in its own overlay window for its whole life;
         // backgrounding only collapses that window to 1x1.
         if (embedActive && embedView != null) {

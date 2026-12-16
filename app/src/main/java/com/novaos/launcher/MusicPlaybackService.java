@@ -45,9 +45,13 @@ public final class MusicPlaybackService extends Service {
                     + "catch(e){var b2=document.querySelector('.ytp-play-button'); if(b2)b2.click();}}"
                     + "else{var b3=document.querySelector('.ytp-play-button'); if(b3)b3.click();}})()";
     private static final String EMBED_QUERY_JS =
-            "(function(){var v=document.querySelector('video');"
-                    + "return v?(v.paused?'1':'0')+'|'+v.currentTime"
-                    + "+'|'+(isFinite(v.duration)?v.duration:0):'none';})()";
+            "(function(){var v=document.querySelector('video'); if(!v) return 'none';"
+                    + "var id='',ti='',au=''; try{var mp=document.getElementById('movie_player');"
+                    + " if(mp&&mp.getVideoData){var d=mp.getVideoData(); if(d){id=d.video_id||'';ti=d.title||'';au=d.author||'';}}}catch(e){}"
+                    + " if(!id){var m=location.href.match(/[?&]v=([A-Za-z0-9_-]{11})/); if(m)id=m[1];}"
+                    + " return (v.paused?'1':'0')+'|'+v.currentTime"
+                    + "+'|'+(isFinite(v.duration)?v.duration:0)+'|'+id+'|'+encodeURIComponent(ti)"
+                    + "+'|'+encodeURIComponent(au)+'|'+(v.ended?'1':'0');})()";
     private static final String EMBED_PAUSE_JS =
             "(function(){var v=document.querySelector('video'); if(v){v.pause();}"
                     + "else{var b=document.querySelector('.ytp-play-button'); if(b)b.click();}})()";
@@ -64,6 +68,10 @@ public final class MusicPlaybackService extends Service {
     static String heldSubtitle = "";
     static int heldIndex = -1;
     static List<NovaMusicPane.Track> heldQueue;
+    static String heldVideoId = "";
+    static int heldRepeatMode = 0;
+    static boolean heldShuffle = false;
+    static long heldSyncAtMs = 0;
 
     private static MusicPlaybackService instance;
     private WindowManager wm;
@@ -74,6 +82,11 @@ public final class MusicPlaybackService extends Service {
     private long lastResumePosMs = -1;
     private boolean lastNotifiedPlaying;
     private boolean notifiedInit;
+    private String pendingVideoId = "";
+    private long pendingAtMs = 0;
+    private String endedHandledFor = "";
+    private String lastMismatchVid = "";
+    private long lastMismatchSinceMs = 0;
 
     static boolean hasActive() {
         return heldPlayer != null || heldEmbedView != null;
@@ -95,6 +108,7 @@ public final class MusicPlaybackService extends Service {
         heldPlaying = false;
         heldTitle = "";
         heldSubtitle = "";
+        heldVideoId = "";
         if (p != null) {
             try { p.release(); } catch (RuntimeException ignored) { }
         }
@@ -157,6 +171,9 @@ public final class MusicPlaybackService extends Service {
         attachEmbedIfNeeded();
         ensureSession();
         updateSession(heldPlaying);
+        pendingVideoId = "";
+        endedHandledFor = "";
+        lastMismatchVid = "";
         intentSynced = false;
         lastResumePosMs = -1;
         if (heldEmbedActive) startEmbedTick();
@@ -252,7 +269,7 @@ public final class MusicPlaybackService extends Service {
                 if (value == null || heldEmbedView == null) return;
                 String result = value.replace("\"", "").trim();
                 if (result.isEmpty() || "none".equals(result)) return;
-                String[] parts = result.split("\\|");
+                String[] parts = result.split("\\|", -1);
                 boolean paused = parts.length > 0 && "1".equals(parts[0]);
                 try {
                     embedPosMs = parts.length > 1
@@ -260,11 +277,48 @@ public final class MusicPlaybackService extends Service {
                     embedDurMs = parts.length > 2
                             ? (long) (Double.parseDouble(parts[2]) * 1000) : 0;
                 } catch (RuntimeException ignored) { }
+                String vid = parts.length > 3 ? parts[3].trim() : "";
+                String pTitle = parts.length > 4 ? dec(parts[4]) : "";
+                String pAuthor = parts.length > 5 ? dec(parts[5]) : "";
+                boolean ended = parts.length > 6 && "1".equals(parts[6]);
+                long now = android.os.SystemClock.uptimeMillis();
+                if (!pendingVideoId.isEmpty()) {
+                    if (vid.equals(pendingVideoId)) {
+                        pendingVideoId = "";
+                        lastMismatchVid = "";
+                    } else if (now - pendingAtMs > 15000) {
+                        pendingVideoId = "";
+                    }
+                }
+                if (pendingVideoId.isEmpty() && !vid.isEmpty()) {
+                    if (ended && vid.equals(heldVideoId)) {
+                        if (!vid.equals(endedHandledFor)) {
+                            endedHandledFor = vid;
+                            handleEndedInBackground();
+                        }
+                    } else if (!vid.equals(heldVideoId)) {
+                        // Grace right after the pane synced a new track:
+                        // the page may still be loading it.
+                        if (now - heldSyncAtMs >= 4000) {
+                            if (!vid.equals(lastMismatchVid)) {
+                                lastMismatchVid = vid;
+                                lastMismatchSinceMs = now;
+                            } else if (now - lastMismatchSinceMs >= 1500) {
+                                lastMismatchVid = "";
+                                endedHandledFor = "";
+                                adoptPageTrack(vid, pTitle, pAuthor, !paused);
+                            }
+                        }
+                    } else {
+                        lastMismatchVid = "";
+                        if (!ended) endedHandledFor = "";
+                    }
+                }
                 if (!intentSynced) {
                     intentSynced = true;
                     NovaMusicPane.dbg("bg embed sync paused=" + paused
                             + " t=" + embedPosMs / 1000);
-                } else if (paused && heldPlaying) {
+                } else if (paused && heldPlaying && !ended && pendingVideoId.isEmpty()) {
                     if (embedPosMs != lastResumePosMs) {
                         lastResumePosMs = embedPosMs;
                         NovaMusicPane.dbg("bg embed paused t=" + embedPosMs / 1000
@@ -283,6 +337,111 @@ public final class MusicPlaybackService extends Service {
             handler.postDelayed(this, 1000L);
         }
     };
+
+    private static String dec(String s) {
+        if (s == null) return "";
+        try { return java.net.URLDecoder.decode(s, "UTF-8"); } catch (Exception e) { return s; }
+    }
+
+    /** Background counterpart of the pane's handleTrackEnded: the pane is
+     *  detached here, so the service advances the held statics (which the
+     *  island/notification read) and loads the next track itself. */
+    private void handleEndedInBackground() {
+        if (heldEmbedView == null) return;
+        if (heldRepeatMode == 2) {
+            heldEmbedView.evaluateJavascript(
+                    "(function(){var v=document.querySelector('video');"
+                            + " if(v){try{v.currentTime=0;}catch(e){} v.play();}})()", null);
+            return;
+        }
+        if (heldQueue == null || heldQueue.isEmpty()) {
+            heldPlaying = false;
+            updateSession(false);
+            refreshNotification(false);
+            return;
+        }
+        int next = -1;
+        if (heldShuffle && heldQueue.size() > 1) {
+            next = (int) (Math.random() * heldQueue.size());
+            if (next == heldIndex) next = (next + 1) % heldQueue.size();
+        } else if (heldIndex + 1 < heldQueue.size()) {
+            next = heldIndex + 1;
+        } else if (heldRepeatMode == 1) {
+            next = 0;
+        }
+        if (next < 0) {
+            heldPlaying = false;
+            updateSession(false);
+            refreshNotification(false);
+            return;
+        }
+        loadHeldTrack(next);
+    }
+
+    private void loadHeldTrack(int idx) {
+        NovaMusicPane.Track t = heldQueue.get(idx);
+        heldIndex = idx;
+        heldTitle = t.title == null ? "" : t.title;
+        heldSubtitle = t.subtitle == null ? "" : t.subtitle;
+        heldVideoId = t.videoId == null ? "" : t.videoId;
+        heldArt = null;
+        heldPlaying = true;
+        pendingVideoId = heldVideoId;
+        pendingAtMs = android.os.SystemClock.uptimeMillis();
+        if (heldEmbedView != null && t.videoId != null) {
+            heldEmbedView.loadUrl("https://music.youtube.com/watch?v=" + t.videoId);
+        }
+        updateSession(true);
+        refreshNotification(true);
+        NovaMusicPane.dbg("bg advance -> " + heldTitle);
+    }
+
+    /** The page auto-advanced (YouTube autoplay) to a video our statics do
+     *  not know: adopt what is actually playing so island/notification and
+     *  a reopened pane show the heard song, not the previous one. */
+    private void adoptPageTrack(String vid, String title, String author, boolean playing) {
+        if (heldRepeatMode == 2 && heldVideoId != null && !heldVideoId.isEmpty()) {
+            pendingVideoId = heldVideoId;
+            pendingAtMs = android.os.SystemClock.uptimeMillis();
+            if (heldEmbedView != null) {
+                heldEmbedView.loadUrl("https://music.youtube.com/watch?v=" + heldVideoId);
+            }
+            NovaMusicPane.dbg("bg repeat-one reload " + heldVideoId);
+            return;
+        }
+        if (heldShuffle && heldQueue != null && heldQueue.size() > 1) {
+            int next = (int) (Math.random() * heldQueue.size());
+            if (next == heldIndex) next = (next + 1) % heldQueue.size();
+            loadHeldTrack(next);
+            return;
+        }
+        int found = -1;
+        if (heldQueue != null) {
+            for (int i = 0; i < heldQueue.size(); i++) {
+                if (vid.equals(heldQueue.get(i).videoId)) { found = i; break; }
+            }
+        }
+        NovaMusicPane.Track t;
+        if (found >= 0) {
+            t = heldQueue.get(found);
+            heldIndex = found;
+        } else {
+            t = new NovaMusicPane.Track();
+            t.videoId = vid;
+            t.title = title == null || title.isEmpty() ? vid : title;
+            t.subtitle = author == null ? "" : author;
+            if (heldQueue == null) heldQueue = new java.util.ArrayList<>();
+            heldQueue.add(t);
+            heldIndex = heldQueue.size() - 1;
+        }
+        heldTitle = t.title == null ? "" : t.title;
+        heldSubtitle = t.subtitle == null ? "" : t.subtitle;
+        heldVideoId = vid;
+        heldArt = null;
+        updateSession(playing);
+        refreshNotification(playing);
+        NovaMusicPane.dbg("bg page advance -> " + heldTitle);
+    }
 
     private void startEmbedTick() {
         handler.removeCallbacks(embedTick);
