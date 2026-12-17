@@ -542,7 +542,8 @@ public final class DynamicIslandService extends NotificationListenerService {
                 pomoText,
                 media.seekFraction,
                 customLabels,
-                media.meta, media.lyrics, media.positionMs, media.durationMs);
+                media.meta, media.lyrics, media.positionMs, media.durationMs,
+                media.prevLyrics, media.nextLyrics);
         if (next.sameAs(latest)) return; // polling must not spam broadcasts
         latest = next;
         sendUpdate();
@@ -666,9 +667,10 @@ public final class DynamicIslandService extends NotificationListenerService {
         float fraction = duration > 0 && position >= 0
                 ? Math.max(0f, Math.min(1f, position / (float) duration))
                 : -1f;
+        String[] lyr = trackLyrics(metadata, title, artist, position);
         return new MediaInfo(title, artist, controller.getPackageName(), playing, art,
                 fraction, customs, trackMeta(metadata),
-                trackLyrics(metadata, title, artist, position), position, duration);
+                lyr[1], lyr[0], lyr[2], position, duration);
     }
 
     /**
@@ -725,8 +727,9 @@ public final class DynamicIslandService extends NotificationListenerService {
      * player published itself (lyrics key, then display description/subtitle);
      * the island falls back to album meta when empty.
      */
-    private String trackLyrics(MediaMetadata metadata, String title, String artist,
-                               long positionMs) {
+    /** Returns {previous, current, next} lyric lines ("" when unknown). */
+    private String[] trackLyrics(MediaMetadata metadata, String title, String artist,
+                                 long positionMs) {
         java.util.List<String> lines = NovaMusicPane.islandLyricLines;
         java.util.List<Long> times = NovaMusicPane.islandLyricTimes;
         // times.get(0) < 0 means unsynced lyrics (pane shows the whole block);
@@ -744,7 +747,9 @@ public final class DynamicIslandService extends NotificationListenerService {
             if (idx >= 0 && idx < lines.size()) {
                 String line = lines.get(idx);
                 if (line != null && !line.isEmpty()) {
-                    return line.length() > 90 ? line.substring(0, 87) + "\u2026" : line;
+                    String prev = idx > 0 ? truncLyric(lines.get(idx - 1)) : "";
+                    String next = idx + 1 < lines.size() ? truncLyric(lines.get(idx + 1)) : "";
+                    return new String[]{prev, truncLyric(line), next};
                 }
             }
         }
@@ -759,9 +764,14 @@ public final class DynamicIslandService extends NotificationListenerService {
             int nl = value.indexOf('\n');
             if (nl >= 0) value = value.substring(0, nl).trim();
             if (value.isEmpty()) continue;
-            return value.length() > 90 ? value.substring(0, 87) + "…" : value;
+            return new String[]{"", truncLyric(value), ""};
         }
-        return "";
+        return new String[]{"", "", ""};
+    }
+
+    private String truncLyric(String line) {
+        if (line == null) return "";
+        return line.length() > 90 ? line.substring(0, 87) + "\u2026" : line;
     }
 
     /** The pane only publishes its lyric lines while it is attached, so the
@@ -844,12 +854,15 @@ public final class DynamicIslandService extends NotificationListenerService {
         public final String musicLyrics;
         public final long musicPositionMs;
         public final long musicDurationMs;
+        public final String musicPrevLyrics;
+        public final String musicNextLyrics;
 
         Snapshot(String musicTitle, String musicDetail, String musicPackage, boolean musicPlaying, Bitmap musicArt,
                  String notificationTitle, String notificationDetail, String notificationPackage, int notificationCount,
                  boolean notificationCanReply, String timerLabel, boolean timerRunning,
                  String pomodoroLabel, float seekFraction, java.util.List<String> customActionLabels,
-                 String musicMeta, String musicLyrics, long musicPositionMs, long musicDurationMs) {
+                 String musicMeta, String musicLyrics, long musicPositionMs, long musicDurationMs,
+                 String musicPrevLyrics, String musicNextLyrics) {
             this.musicTitle = musicTitle;
             this.musicDetail = musicDetail;
             this.musicPackage = musicPackage;
@@ -869,10 +882,12 @@ public final class DynamicIslandService extends NotificationListenerService {
             this.musicLyrics = musicLyrics;
             this.musicPositionMs = musicPositionMs;
             this.musicDurationMs = musicDurationMs;
+            this.musicPrevLyrics = musicPrevLyrics;
+            this.musicNextLyrics = musicNextLyrics;
         }
 
         static Snapshot empty() {
-            return new Snapshot("", "", null, false, null, "", "", null, 0, false, "", false, "", -1f, new ArrayList<>(), "", "", -1, -1);
+            return new Snapshot("", "", null, false, null, "", "", null, 0, false, "", false, "", -1f, new ArrayList<>(), "", "", -1, -1, "", "");
         }
 
         boolean sameAs(Snapshot other) {
@@ -895,7 +910,9 @@ public final class DynamicIslandService extends NotificationListenerService {
                     && TextUtils.equals(musicMeta, other.musicMeta)
                     && TextUtils.equals(musicLyrics, other.musicLyrics)
                     && musicPositionMs == other.musicPositionMs
-                    && musicDurationMs == other.musicDurationMs;
+                    && musicDurationMs == other.musicDurationMs
+                    && TextUtils.equals(musicPrevLyrics, other.musicPrevLyrics)
+                    && TextUtils.equals(musicNextLyrics, other.musicNextLyrics);
         }
     }
 
@@ -926,12 +943,15 @@ public final class DynamicIslandService extends NotificationListenerService {
         final java.util.List<PlaybackState.CustomAction> customActions;
         final String meta;
         final String lyrics;
+        final String prevLyrics;
+        final String nextLyrics;
         final long positionMs;
         final long durationMs;
 
         MediaInfo(String title, String detail, String packageName, boolean playing, Bitmap albumArt,
                   float seekFraction, java.util.List<PlaybackState.CustomAction> customActions,
-                  String meta, String lyrics, long positionMs, long durationMs) {
+                  String meta, String lyrics, String prevLyrics, String nextLyrics,
+                  long positionMs, long durationMs) {
             this.title = title;
             this.detail = detail;
             this.packageName = packageName;
@@ -941,12 +961,14 @@ public final class DynamicIslandService extends NotificationListenerService {
             this.customActions = customActions;
             this.meta = meta;
             this.lyrics = lyrics;
+            this.prevLyrics = prevLyrics;
+            this.nextLyrics = nextLyrics;
             this.positionMs = positionMs;
             this.durationMs = durationMs;
         }
 
         static MediaInfo empty() {
-            return new MediaInfo("", "", null, false, null, -1f, new ArrayList<>(), "", "", -1, -1);
+            return new MediaInfo("", "", null, false, null, -1f, new ArrayList<>(), "", "", "", "", -1, -1);
         }
     }
 }

@@ -160,6 +160,8 @@ public class HomeActivity extends Activity {
     private LinearLayout dynamicIslandMusicRow;
     private ImageView dynamicIslandHeroArt, dynamicIslandHeroIcon;
     private TextView dynamicIslandHeroTitle, dynamicIslandHeroLine;
+    private TextView dynamicIslandHeroPrev, dynamicIslandHeroNext;
+    private LinearLayout dynamicIslandHeroLyrics;
     private View[] dynamicIslandEqBars;
     private ValueAnimator dynamicIslandEqAnimator;
     private boolean dynamicIslandEqRunning;
@@ -1912,6 +1914,22 @@ public class HomeActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         heroLeft.addView(dynamicIslandHeroTitle, heroTitleLp);
 
+        dynamicIslandHeroLyrics = new LinearLayout(this);
+        dynamicIslandHeroLyrics.setOrientation(LinearLayout.VERTICAL);
+        dynamicIslandHeroLyrics.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams heroLyricsLp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        heroLyricsLp.leftMargin = dp(14);
+        dynamicIslandMusicRow.addView(dynamicIslandHeroLyrics, heroLyricsLp);
+
+        dynamicIslandHeroPrev = new TextView(this);
+        dynamicIslandHeroPrev.setTextColor(DIM);
+        dynamicIslandHeroPrev.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        dynamicIslandHeroPrev.setGravity(Gravity.START);
+        dynamicIslandHeroPrev.setMaxLines(1);
+        dynamicIslandHeroPrev.setEllipsize(TextUtils.TruncateAt.END);
+        dynamicIslandHeroLyrics.addView(dynamicIslandHeroPrev);
+
         dynamicIslandHeroLine = new TextView(this);
         dynamicIslandHeroLine.setTextColor(TEXT);
         dynamicIslandHeroLine.setTypeface(NovaType.strong());
@@ -1919,10 +1937,15 @@ public class HomeActivity extends Activity {
         dynamicIslandHeroLine.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         dynamicIslandHeroLine.setMaxLines(2);
         dynamicIslandHeroLine.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams heroLineLp = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        heroLineLp.leftMargin = dp(14);
-        dynamicIslandMusicRow.addView(dynamicIslandHeroLine, heroLineLp);
+        dynamicIslandHeroLyrics.addView(dynamicIslandHeroLine);
+
+        dynamicIslandHeroNext = new TextView(this);
+        dynamicIslandHeroNext.setTextColor(DIM);
+        dynamicIslandHeroNext.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        dynamicIslandHeroNext.setGravity(Gravity.START);
+        dynamicIslandHeroNext.setMaxLines(1);
+        dynamicIslandHeroNext.setEllipsize(TextUtils.TruncateAt.END);
+        dynamicIslandHeroLyrics.addView(dynamicIslandHeroNext);
 
         LinearLayout eq = new LinearLayout(this);
         eq.setOrientation(LinearLayout.HORIZONTAL);
@@ -2833,7 +2856,19 @@ public class HomeActivity extends Activity {
             String heroLine = !TextUtils.isEmpty(state.musicLyrics) ? state.musicLyrics
                     : !TextUtils.isEmpty(state.musicMeta) ? state.musicMeta : state.musicDetail;
             setTextIfChanged(dynamicIslandHeroTitle, state.musicTitle);
+            boolean lyricChanged = dynamicIslandHeroLine.getTag() == null
+                    || !heroLine.equals(dynamicIslandHeroLine.getTag());
+            setTextWithFade(dynamicIslandHeroPrev, state.musicPrevLyrics);
             setTextWithFade(dynamicIslandHeroLine, heroLine);
+            setTextWithFade(dynamicIslandHeroNext, state.musicNextLyrics);
+            if (lyricChanged && dynamicIslandHeroLyrics != null) {
+                dynamicIslandHeroLyrics.animate().cancel();
+                dynamicIslandHeroLyrics.setTranslationY(dp(6));
+                dynamicIslandHeroLyrics.animate().translationY(0f)
+                        .setDuration(260L)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                        .start();
+            }
         } else if ("charging".equals(islandKind)) {
             setIconIfChanged(dynamicIslandIcon, R.drawable.ic_bolt);
             dynamicIslandIcon.setColorFilter(0xFF6FD39B);
