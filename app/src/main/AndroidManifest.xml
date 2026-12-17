@@ -30,6 +30,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- WebRTC in the TabCast tool needs to see the active network. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Self-update: downloaded APK is handed to the system installer after
          the user's tap; Android asks for the unknown-apps grant separately. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />

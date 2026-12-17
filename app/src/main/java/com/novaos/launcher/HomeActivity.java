@@ -1244,6 +1244,7 @@ public class HomeActivity extends Activity {
                 {"search", "Search", "Search the web in NOVA", String.valueOf(R.drawable.ic_search)},
                 {"diff", "Diff", "Compare two texts, Meld-style", String.valueOf(R.drawable.ic_tools)},
                 {"music", "Music", "YouTube Music + on-device songs", String.valueOf(R.drawable.ic_note)},
+                {"tabcast", "TabCast", "Computer audio and screen", String.valueOf(R.drawable.ic_radio)},
         };
         for (String[] tool : tools) {
             LinearLayout row = new LinearLayout(this);

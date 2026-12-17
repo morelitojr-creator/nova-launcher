@@ -464,6 +464,10 @@ Calculator, Files (via `NovaFileProvider`, read-only), Timer/Pomodoro controls, 
 (task-manager: with Shizuku it samples `ps`/`/proc/meminfo` every 1 s for per-app and system RAM; per-app Stop, Disable permanently or for 15 min/1 h/4 h via `pm disable-user` + a detached `sleep; pm enable`, Disabled tab to re-enable, timers re-checked on open; screen-timeout toggle), Help. Windows use a desktop frame: flat 8dp window, 34dp titlebar with square caption buttons (red close), drag/double-tap to maximize, drag to top edge maximizes, to side edges half-snaps, resize from all edges/corners, taskbar with running markers.
 These are NOVA's own panes — the "no floating windows" rule applies to *Android apps*, not this.
 
+TabCast (`NovaTabCastPane`, id `tabcast`): receiver for the user's TabCast Chrome extension. A WebView
+serving `assets/tabcast/` from the private origin `https://tabcast.nova.invalid/` (no hosted page);
+PeerJS signaling + WebRTC. Closing the window destroys the WebView and ends the stream.
+
 ### NOVA Keys (`NovaImeService`)
 Glide typing (spatial dictionary decode), suggestions from bundled EN+Taglish wordlist +
 learned words (persisted in `nova_keys`), auto-correct on space, clipboard history panel,

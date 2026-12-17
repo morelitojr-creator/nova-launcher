@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101418">
+<title>TabCast Receiver</title>
+<style>
+  *{-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:#0A0B0D;color:#F2F3F5;font:14px system-ui}
+  main{display:grid;gap:10px;padding:10px;max-width:520px;margin:auto}
+  .side{display:grid;gap:10px;align-content:start}
+  @media (orientation:landscape){
+    main:has(#screen:not([hidden])){max-width:none;grid-template-columns:minmax(0,1fr) 250px;align-items:start}
+  }
+  .card{background:#16181C;border-radius:14px;padding:12px}
+  .muted{color:#9A9FA8;font-size:12px}
+  #code{font:600 28px ui-monospace,monospace;letter-spacing:4px;text-align:center;margin:4px 0 10px}
+  #status{display:flex;gap:10px;align-items:center}
+  #dot{width:10px;height:10px;border-radius:50%;background:#5b6069;flex:none}
+  #dot.wait{background:#C9B79C} #dot.live{background:#FFB224} #dot.error{background:#E5484D}
+  button{min-height:42px;border:0;border-radius:12px;font:600 14px system-ui;background:#23262C;color:#F2F3F5;width:100%}
+  button:active{background:#30343C}
+  button.go{background:#FFB224;color:#0A0B0D} button.stop{color:#FF7A7E}
+  input[type=range]{width:100%;height:38px;accent-color:#FFB224}
+  input[type=text]{box-sizing:border-box;width:100%;min-height:42px;padding:0 12px;border-radius:12px;border:0;background:#0A0B0D;color:#F2F3F5;font-size:16px}
+  .stack{display:grid;gap:8px}
+  .keys{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+  #screen{position:relative;background:#000;border-radius:14px;overflow:hidden}
+  #screen.big{position:fixed;inset:0;z-index:9;border-radius:0}
+  #video{display:block;width:100%;max-height:calc(100vh - 20px);object-fit:contain}
+  #screen.big #video{height:100%;max-height:none}
+  #video.ctl{touch-action:none}
+  #full{position:absolute;right:6px;bottom:6px;width:auto;padding:0 12px;min-height:36px;background:#000a}
+  [hidden]{display:none!important}
+</style>
+<main>
+  <div id="screen" hidden><video id="video" autoplay playsinline muted></video><button id="full">Full screen</button></div>
+  <div class="side">
+  <div class="card">
+    <div id="code">--------</div>
+    <button id="newcode">New code</button>
+  </div>
+  <div class="card" id="status"><span id="dot"></span><span id="text">Starting…</span></div>
+  <div class="card stack" id="ask" hidden>
+    <div>Play audio from <b id="from"></b>?</div>
+    <button class="go" id="accept">Accept</button>
+    <button id="reject">Decline</button>
+  </div>
+  <div class="card stack" id="remote" hidden>
+    <form id="typer" class="stack"><input type="text" id="typed" placeholder="Type here" autocomplete="off"><button>Send text</button></form>
+    <div class="keys">
+      <button data-key="Backspace">⌫</button><button data-key="Enter">Enter</button><button data-key="Tab">Tab</button><button data-key="Escape">Esc</button>
+      <button data-key="ArrowLeft">←</button><button data-key="ArrowUp">↑</button><button data-key="ArrowDown">↓</button><button data-key="ArrowRight">→</button>
+    </div>
+  </div>
+  <div class="card stack" id="controls" hidden>
+    <button id="see">Show computer screen</button>
+    <div class="muted" id="vnote" hidden></div>
+    <label>Volume <input type="range" id="vol" min="0" max="1" step="0.01" value="1"></label>
+    <label>Volume boost: <b id="boostval">100%</b> <input type="range" id="boost" min="1" max="3" step="0.1" value="1"></label>
+    <div class="muted" id="boostnote" hidden>High boost can distort and strain a small speaker. Turn it down if it crackles.</div>
+    <button id="mute">Mute phone</button>
+    <button id="pc"></button>
+    <button id="play" class="go" hidden>Tap to start sound</button>
+    <button class="stop" id="stop">Disconnect</button>
+  </div>
+  </div>
+  <audio id="audio" autoplay playsinline></audio>
+</main>
+<script src="config.js"></script>
+<script src="peerjs.min.js"></script>
+<script src="app.js"></script>
+</html>
