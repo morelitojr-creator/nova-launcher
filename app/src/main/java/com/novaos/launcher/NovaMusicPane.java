@@ -201,6 +201,10 @@ final class NovaMusicPane extends NovaToolPane {
     private LinearLayout.LayoutParams lyricsLp;
     private final java.util.List<Long> lyricTimes = new ArrayList<>();
     private final java.util.List<String> lyricLines = new ArrayList<>();
+    /** Synced lyric lines + timestamps shared with the dynamic island
+     *  (same process) so the island can show the current line. */
+    public static volatile java.util.List<String> islandLyricLines = new ArrayList<>();
+    public static volatile java.util.List<Long> islandLyricTimes = new ArrayList<>();
     private int lyricHighlighted = -1;
 
     private MediaPlayer player;
@@ -6413,6 +6417,8 @@ final class NovaMusicPane extends NovaToolPane {
         lyricsTriedFor = null;
         lyricTimes.clear();
         lyricLines.clear();
+        islandLyricLines = new ArrayList<>();
+        islandLyricTimes = new ArrayList<>();
         lyricHighlighted = -1; lyricShownIdx = -2;
         if (lyricsView != null) {
             lyricsView.setText("");
@@ -6512,6 +6518,8 @@ final class NovaMusicPane extends NovaToolPane {
                 lyricTimes.addAll(fTimes);
                 lyricLines.clear();
                 lyricLines.addAll(fLines);
+                islandLyricLines = new ArrayList<>(fLines);
+                islandLyricTimes = new ArrayList<>(fTimes);
                 lyricHighlighted = -1; lyricShownIdx = -2;
                 lyricsScroll.setVisibility(VISIBLE);
                 if (listScrollLp != null) listScrollLp.weight = 0.55f;

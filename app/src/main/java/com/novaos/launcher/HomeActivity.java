@@ -2338,6 +2338,19 @@ public class HomeActivity extends Activity {
         view.setText(text);
     }
 
+    /** Sets the text and fades it in (used for the lyric line in the
+     *  expanded island). Same text = no animation. */
+    private void setTextWithFade(TextView view, String text) {
+        if (view == null) return;
+        if (text == null) text = "";
+        if (text.equals(view.getTag())) return;
+        view.setTag(text);
+        view.setText(text);
+        view.animate().cancel();
+        view.setAlpha(0f);
+        view.animate().alpha(1f).setDuration(320L).start();
+    }
+
     private void setIconIfChanged(ImageView view, int res) {
         if (view == null) return;
         Object tag = view.getTag();
@@ -2812,7 +2825,7 @@ public class HomeActivity extends Activity {
             String heroLine = !TextUtils.isEmpty(state.musicLyrics) ? state.musicLyrics
                     : !TextUtils.isEmpty(state.musicMeta) ? state.musicMeta : state.musicDetail;
             setTextIfChanged(dynamicIslandHeroTitle, state.musicTitle);
-            setTextIfChanged(dynamicIslandHeroLine, heroLine);
+            setTextWithFade(dynamicIslandHeroLine, heroLine);
         } else if ("charging".equals(islandKind)) {
             setIconIfChanged(dynamicIslandIcon, R.drawable.ic_bolt);
             dynamicIslandIcon.setColorFilter(0xFF6FD39B);

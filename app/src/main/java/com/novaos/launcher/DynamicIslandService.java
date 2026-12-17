@@ -666,7 +666,7 @@ public final class DynamicIslandService extends NotificationListenerService {
                 ? Math.max(0f, Math.min(1f, position / (float) duration))
                 : -1f;
         return new MediaInfo(title, artist, controller.getPackageName(), playing, art,
-                fraction, customs, trackMeta(metadata), trackLyrics(metadata),
+                fraction, customs, trackMeta(metadata), trackLyrics(metadata, position),
                 position, duration);
     }
 
@@ -719,11 +719,31 @@ public final class DynamicIslandService extends NotificationListenerService {
     }
 
     /**
-     * Best-effort opening lyrics line. Media sessions rarely carry lyrics, so this
-     * only surfaces what the player itself published (lyrics key, then display
-     * description/subtitle); the island falls back to album meta when empty.
+     * The line to show under the title in the expanded island: the pane's synced
+     * lyric line at the current position when it has one, else the first line the
+     * player published itself (lyrics key, then display description/subtitle);
+     * the island falls back to album meta when empty.
      */
-    private String trackLyrics(MediaMetadata metadata) {
+    private String trackLyrics(MediaMetadata metadata, long positionMs) {
+        java.util.List<String> lines = NovaMusicPane.islandLyricLines;
+        java.util.List<Long> times = NovaMusicPane.islandLyricTimes;
+        // times.get(0) < 0 means unsynced lyrics (pane shows the whole block);
+        // there is no "current" line, so fall through to the player's own text.
+        if (lines != null && !lines.isEmpty() && times != null && !times.isEmpty()
+                && times.get(0) >= 0) {
+            int idx = -1;
+            for (int i = 0; i < times.size(); i++) {
+                long t = times.get(i);
+                if (t < 0) { idx = i; continue; }
+                if (t <= positionMs) idx = i; else break;
+            }
+            if (idx >= 0 && idx < lines.size()) {
+                String line = lines.get(idx);
+                if (line != null && !line.isEmpty()) {
+                    return line.length() > 90 ? line.substring(0, 87) + "\u2026" : line;
+                }
+            }
+        }
         String[] keys = {"android.media.metadata.LYRICS", "lyrics",
                 MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION,
                 MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE};

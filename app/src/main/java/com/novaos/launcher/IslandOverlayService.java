@@ -1026,6 +1026,19 @@ public final class IslandOverlayService extends Service {
         view.setText(text);
     }
 
+    /** Sets the text and fades it in (used for the lyric line in the
+     *  expanded island). Same text = no animation. */
+    private void setTextWithFade(TextView view, String text) {
+        if (view == null) return;
+        if (text == null) text = "";
+        if (text.equals(view.getTag())) return;
+        view.setTag(text);
+        view.setText(text);
+        view.animate().cancel();
+        view.setAlpha(0f);
+        view.animate().alpha(1f).setDuration(320L).start();
+    }
+
     private void setIconIfChanged(ImageView view, int res) {
         if (view == null) return;
         Object tag = view.getTag();
@@ -1785,7 +1798,7 @@ public final class IslandOverlayService extends Service {
             String heroLine = !TextUtils.isEmpty(state.musicLyrics) ? state.musicLyrics
                     : !TextUtils.isEmpty(state.musicMeta) ? state.musicMeta : state.musicDetail;
             setTextIfChanged(islandHeroTitle, state.musicTitle);
-            setTextIfChanged(islandHeroLine, heroLine);
+            setTextWithFade(islandHeroLine, heroLine);
         } else if ("charging".equals(islandKind)) {
             setIconIfChanged(islandIcon, R.drawable.ic_bolt);
             islandIcon.setColorFilter(0xFF6FD39B);
