@@ -507,6 +507,7 @@ public final class DynamicIslandService extends NotificationListenerService {
 
     private void publish() {
         MediaInfo media = findMedia();
+        ensureIslandLyrics(media);
         boolean quiet = QuickControls.dnd(this);
         Notice notice = null;
         if (!quiet) {
@@ -666,8 +667,8 @@ public final class DynamicIslandService extends NotificationListenerService {
                 ? Math.max(0f, Math.min(1f, position / (float) duration))
                 : -1f;
         return new MediaInfo(title, artist, controller.getPackageName(), playing, art,
-                fraction, customs, trackMeta(metadata), trackLyrics(metadata, position),
-                position, duration);
+                fraction, customs, trackMeta(metadata),
+                trackLyrics(metadata, title, artist, position), position, duration);
     }
 
     /**
@@ -724,13 +725,16 @@ public final class DynamicIslandService extends NotificationListenerService {
      * player published itself (lyrics key, then display description/subtitle);
      * the island falls back to album meta when empty.
      */
-    private String trackLyrics(MediaMetadata metadata, long positionMs) {
+    private String trackLyrics(MediaMetadata metadata, String title, String artist,
+                               long positionMs) {
         java.util.List<String> lines = NovaMusicPane.islandLyricLines;
         java.util.List<Long> times = NovaMusicPane.islandLyricTimes;
         // times.get(0) < 0 means unsynced lyrics (pane shows the whole block);
         // there is no "current" line, so fall through to the player's own text.
         if (lines != null && !lines.isEmpty() && times != null && !times.isEmpty()
-                && times.get(0) >= 0) {
+                && times.get(0) >= 0
+                && NovaMusicPane.lyricCacheKey(title, artist)
+                        .equals(NovaMusicPane.islandLyricKey)) {
             int idx = -1;
             for (int i = 0; i < times.size(); i++) {
                 long t = times.get(i);
@@ -759,6 +763,37 @@ public final class DynamicIslandService extends NotificationListenerService {
         }
         return "";
     }
+
+    /** The pane only publishes its lyric lines while it is attached, so the
+     *  island loads the pane's offline cache for the current track (once) and
+     *  republishes when it lands. */
+    private void ensureIslandLyrics(MediaInfo media) {
+        if (media == null || TextUtils.isEmpty(media.title)) return;
+        final String key = NovaMusicPane.lyricCacheKey(media.title, media.detail);
+        if (key.equals(NovaMusicPane.islandLyricKey)) {
+            lyricWantedKey = key;
+            return;
+        }
+        if (key.equals(lyricWantedKey)) return;
+        lyricWantedKey = key;
+        final String title = media.title;
+        final String artist = media.detail;
+        LYRIC_IO.execute(() -> {
+            NovaMusicPane.LyricData data = NovaMusicPane.readLyricCache(this, title, artist);
+            if (data == null || data.lines.isEmpty()) return;
+            handler.post(() -> {
+                if (!key.equals(lyricWantedKey)) return; // track changed meanwhile
+                NovaMusicPane.islandLyricLines = new ArrayList<>(data.lines);
+                NovaMusicPane.islandLyricTimes = new ArrayList<>(data.times);
+                NovaMusicPane.islandLyricKey = key;
+                publish();
+            });
+        });
+    }
+
+    private String lyricWantedKey = "";
+    private static final java.util.concurrent.ExecutorService LYRIC_IO =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
 
     /** Decodes album art once per track; polls reuse the cached bitmap. */
     private Bitmap albumArt(MediaMetadata metadata, String key) {

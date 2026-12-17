@@ -205,6 +205,8 @@ final class NovaMusicPane extends NovaToolPane {
      *  (same process) so the island can show the current line. */
     public static volatile java.util.List<String> islandLyricLines = new ArrayList<>();
     public static volatile java.util.List<Long> islandLyricTimes = new ArrayList<>();
+    /** lyricCacheKey() of the track the island lines above belong to. */
+    public static volatile String islandLyricKey = "";
     private int lyricHighlighted = -1;
 
     private MediaPlayer player;
@@ -6419,6 +6421,7 @@ final class NovaMusicPane extends NovaToolPane {
         lyricLines.clear();
         islandLyricLines = new ArrayList<>();
         islandLyricTimes = new ArrayList<>();
+        islandLyricKey = "";
         lyricHighlighted = -1; lyricShownIdx = -2;
         if (lyricsView != null) {
             lyricsView.setText("");
@@ -6441,6 +6444,12 @@ final class NovaMusicPane extends NovaToolPane {
         final String artistName = artist;
         dbg("lyrics fetch title=[" + title + "] artist=[" + artistName + "]");
         IO.execute(() -> {
+            LyricData cached = readLyricCache(context, title, artistName);
+            if (cached != null) {
+                dbg("lyrics cache hit lines=" + cached.lines.size());
+                applyLyrics(wantedKey, title, artistName, cached.times, cached.lines);
+                return;
+            }
             String json = artistName.isEmpty() ? null
                     : getH("https://lrclib.net/api/get?track_name=" + enc(title)
                             + "&artist_name=" + enc(artistName), null);
@@ -6507,31 +6516,131 @@ final class NovaMusicPane extends NovaToolPane {
             } catch (Exception ignored) { }
             dbg("lyrics result lines=" + lines.size() + " synced=" + synced);
             if (lines.isEmpty()) return;
-            final List<Long> fTimes = times;
-            final List<String> fLines = lines;
-            final boolean fSynced = synced;
-            main.post(() -> {
-                if (!isAttachedToWindow()) return;
-                Track nowTrack = currentTrack();
-                if (nowTrack == null || !trackKey(nowTrack).equals(wantedKey)) return;
-                lyricTimes.clear();
-                lyricTimes.addAll(fTimes);
-                lyricLines.clear();
-                lyricLines.addAll(fLines);
-                islandLyricLines = new ArrayList<>(fLines);
-                islandLyricTimes = new ArrayList<>(fTimes);
-                lyricHighlighted = -1; lyricShownIdx = -2;
-                lyricsScroll.setVisibility(VISIBLE);
-                if (listScrollLp != null) listScrollLp.weight = 0.55f;
-                if (lyricsLp != null) lyricsLp.weight = 0f;
-                if (lyricsScroll.getParent() != null) {
-                    lyricsScroll.getParent().requestLayout();
-                }
-                if (lyricsView != null) lyricsView.setVisibility(VISIBLE);
-                renderLyricsHighlight();
-                updateLyricsHighlight(embedActive ? lastEmbedPosMs
-                        : (player != null ? player.getCurrentPosition() : 0));
-            });
+            writeLyricCache(context, title, artistName, times, lines);
+            applyLyrics(wantedKey, title, artistName, times, lines);
+        });
+    }
+
+    // ---- offline lyric cache (also read by the dynamic island) ----
+
+    /** Parsed lyric block shared between the pane and the island. */
+    static final class LyricData {
+        final List<Long> times;
+        final List<String> lines;
+        LyricData(List<Long> times, List<String> lines) {
+            this.times = times;
+            this.lines = lines;
+        }
+    }
+
+    /** Stable per-title/artist id used for both the cache file and the
+     *  island's "whose lyrics are these" check. */
+    static String lyricCacheKey(String title, String artist) {
+        String k = (title == null ? "" : title).trim().toLowerCase(java.util.Locale.US)
+                + "|" + (artist == null ? "" : artist).trim().toLowerCase(java.util.Locale.US);
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("MD5");
+            byte[] digest = md.digest(k.getBytes("UTF-8"));
+            StringBuilder sb = new StringBuilder(digest.length * 2);
+            for (byte b : digest) sb.append(Character.forDigit((b >> 4) & 0xF, 16))
+                    .append(Character.forDigit(b & 0xF, 16));
+            return sb.toString();
+        } catch (Exception e) {
+            return Integer.toHexString(k.hashCode());
+        }
+    }
+
+    private static java.io.File lyricCacheFile(android.content.Context ctx, String title,
+                                               String artist) {
+        return new java.io.File(new java.io.File(ctx.getFilesDir(), "lyrics"),
+                lyricCacheKey(title, artist) + ".json");
+    }
+
+    /** Null when absent or unreadable; never throws. */
+    static LyricData readLyricCache(android.content.Context ctx, String title, String artist) {
+        java.io.File f = lyricCacheFile(ctx, title, artist);
+        if (!f.isFile() || f.length() <= 0 || f.length() > 400000L) return null;
+        try {
+            java.io.FileInputStream in = new java.io.FileInputStream(f);
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            in.close();
+            org.json.JSONObject root = new org.json.JSONObject(
+                    new String(bos.toByteArray(), "UTF-8"));
+            org.json.JSONArray la = root.optJSONArray("l");
+            org.json.JSONArray ta = root.optJSONArray("t");
+            if (la == null || ta == null || la.length() == 0
+                    || la.length() != ta.length()) return null;
+            List<String> lines = new ArrayList<>();
+            List<Long> times = new ArrayList<>();
+            for (int i = 0; i < la.length(); i++) {
+                String line = la.optString(i, "");
+                if (line == null || line.isEmpty()) continue;
+                lines.add(line);
+                times.add(ta.optLong(i, -1L));
+            }
+            if (lines.isEmpty()) return null;
+            return new LyricData(times, lines);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void writeLyricCache(android.content.Context ctx, String title,
+                                        String artist, List<Long> times, List<String> lines) {
+        if (lines == null || lines.isEmpty()) return;
+        try {
+            java.io.File dir = new java.io.File(ctx.getFilesDir(), "lyrics");
+            if (!dir.isDirectory() && !dir.mkdirs()) return;
+            org.json.JSONObject root = new org.json.JSONObject();
+            org.json.JSONArray la = new org.json.JSONArray();
+            org.json.JSONArray ta = new org.json.JSONArray();
+            for (int i = 0; i < lines.size(); i++) {
+                la.put(lines.get(i));
+                ta.put(i < times.size() ? times.get(i) : -1L);
+            }
+            root.put("l", la);
+            root.put("t", ta);
+            java.io.File f = lyricCacheFile(ctx, title, artist);
+            java.io.File tmp = new java.io.File(f.getPath() + ".part");
+            java.io.FileOutputStream out = new java.io.FileOutputStream(tmp);
+            out.write(root.toString().getBytes("UTF-8"));
+            out.close();
+            if (!tmp.renameTo(f)) tmp.delete();
+        } catch (Exception ignored) { }
+    }
+
+    /** Hands a lyric block to the UI (and to the island) on the main thread,
+     *  dropping it if the track changed while it was loading. */
+    private void applyLyrics(String wantedKey, String title, String artist,
+                             List<Long> times, List<String> lines) {
+        final List<Long> fTimes = new ArrayList<>(times);
+        final List<String> fLines = new ArrayList<>(lines);
+        final String fKey = lyricCacheKey(title, artist);
+        main.post(() -> {
+            if (!isAttachedToWindow()) return;
+            Track nowTrack = currentTrack();
+            if (nowTrack == null || !trackKey(nowTrack).equals(wantedKey)) return;
+            lyricTimes.clear();
+            lyricTimes.addAll(fTimes);
+            lyricLines.clear();
+            lyricLines.addAll(fLines);
+            islandLyricLines = new ArrayList<>(fLines);
+            islandLyricTimes = new ArrayList<>(fTimes);
+            islandLyricKey = fKey;
+            lyricHighlighted = -1; lyricShownIdx = -2;
+            lyricsScroll.setVisibility(VISIBLE);
+            if (listScrollLp != null) listScrollLp.weight = 0.55f;
+            if (lyricsLp != null) lyricsLp.weight = 0f;
+            if (lyricsScroll.getParent() != null) {
+                lyricsScroll.getParent().requestLayout();
+            }
+            if (lyricsView != null) lyricsView.setVisibility(VISIBLE);
+            renderLyricsHighlight();
+            updateLyricsHighlight(embedActive ? lastEmbedPosMs
+                    : (player != null ? player.getCurrentPosition() : 0));
         });
     }
 
