@@ -792,6 +792,7 @@ final class NovaMusicPane extends NovaToolPane {
         }
         actions.add(new SheetAction("Radio", () -> startRadio()));
         actions.add(new SheetAction(speedLabel(), () -> cycleSpeed()));
+        actions.add(new SheetAction("Share card", () -> shareCurrentCard()));
         String artist = artistOf(t);
         if (!artist.isEmpty()) {
             actions.add(new SheetAction("Go to artist", () -> openArtistSheet(artist)));
@@ -835,6 +836,164 @@ final class NovaMusicPane extends NovaToolPane {
             npLyricPreview.setText(line);
         }
         npLyricPreview.setVisibility(VISIBLE);
+    }
+
+    /** The lyric line at the playhead, or "" — read on the main thread only. */
+    private String currentLyricLine() {
+        if (lyricLines.isEmpty()) return "";
+        long ms;
+        if (embedActive) {
+            ms = lastEmbedPosMs;
+        } else if (player != null) {
+            try { ms = player.getCurrentPosition(); } catch (RuntimeException e) { ms = 0; }
+        } else {
+            ms = 0;
+        }
+        int idx = -1;
+        for (int i = 0; i < lyricTimes.size(); i++) {
+            if (lyricTimes.get(i) <= ms) idx = i;
+            else break;
+        }
+        if (idx < 0) idx = 0;
+        if (idx >= lyricLines.size()) idx = lyricLines.size() - 1;
+        return lyricLines.get(idx);
+    }
+
+    /** Shares a square card: blurred cover, cover, title, artist, one line. */
+    private void shareCurrentCard() {
+        final Track t = currentTrack();
+        if (t == null) return;
+        final String title = t.title == null ? "" : t.title;
+        final String artist = artistOf(t);
+        final String lyric = currentLyricLine();
+        IO.execute(() -> {
+            String key = trackKey(t);
+            android.graphics.Bitmap cover = ART_CACHE.get(key + "|L");
+            if (cover == null) cover = ART_CACHE.get(key + "|S");
+            if (cover == null) {
+                cover = fetchArtBitmap(t, true, 1080);
+                if (cover != null) ART_CACHE.put(key + "|L", cover);
+            }
+            android.graphics.Bitmap card = renderShareCard(cover, title, artist, lyric);
+            if (card == null) return;
+            try {
+                java.io.File dir = new java.io.File(context.getFilesDir(), "share");
+                if (!dir.isDirectory() && !dir.mkdirs()) return;
+                java.io.File out = new java.io.File(dir, "nova-card.png");
+                java.io.FileOutputStream fos = new java.io.FileOutputStream(out);
+                card.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, fos);
+                fos.close();
+                card.recycle();
+                final java.io.File file = out;
+                main.post(() -> {
+                    Uri uri = NovaFileProvider.uriFor(context, file);
+                    if (uri == null) return;
+                    Intent send = new Intent(Intent.ACTION_SEND);
+                    send.setType("image/png");
+                    send.putExtra(Intent.EXTRA_STREAM, uri);
+                    send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    try {
+                        Intent chooser = Intent.createChooser(send, null);
+                        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        context.startActivity(chooser);
+                    } catch (RuntimeException ignored) { }
+                });
+            } catch (Exception ignored) { }
+        });
+    }
+
+    private android.graphics.Bitmap renderShareCard(android.graphics.Bitmap cover, String title,
+                                                    String artist, String lyric) {
+        try {
+            final int W = 1080;
+            final int H = 1080;
+            android.graphics.Bitmap out = android.graphics.Bitmap.createBitmap(W, H,
+                    android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas c = new android.graphics.Canvas(out);
+            android.graphics.Paint p = new android.graphics.Paint(
+                    android.graphics.Paint.ANTI_ALIAS_FLAG);
+            c.drawColor(MUSIC_BG);
+            if (cover != null && !cover.isRecycled()) {
+                android.graphics.Bitmap blur = makeBlur(cover);
+                if (blur != null && !blur.isRecycled()) {
+                    float scale = Math.max(W / (float) blur.getWidth(),
+                            H / (float) blur.getHeight());
+                    android.graphics.Matrix m = new android.graphics.Matrix();
+                    m.setScale(scale, scale);
+                    m.postTranslate((W - blur.getWidth() * scale) / 2f,
+                            (H - blur.getHeight() * scale) / 2f);
+                    c.drawBitmap(blur, m, p);
+                    blur.recycle();
+                }
+                p.setColor(0xB3121212);
+                c.drawRect(0, 0, W, H, p);
+            }
+
+            float maxW = W - dp(96);
+            int art = 620;
+            int ax = (W - art) / 2;
+            int ay = dp(120);
+            if (cover != null && !cover.isRecycled()) {
+                android.graphics.RectF r = new android.graphics.RectF(ax, ay, ax + art, ay + art);
+                c.save();
+                android.graphics.Path path = new android.graphics.Path();
+                path.addRoundRect(r, dp(30), dp(30), android.graphics.Path.Direction.CW);
+                c.clipPath(path);
+                float scale = Math.max(art / (float) cover.getWidth(),
+                        art / (float) cover.getHeight());
+                android.graphics.Matrix m = new android.graphics.Matrix();
+                m.setScale(scale, scale);
+                m.postTranslate(ax + (art - cover.getWidth() * scale) / 2f,
+                        ay + (art - cover.getHeight() * scale) / 2f);
+                c.drawBitmap(cover, m, p);
+                c.restore();
+                p.setStyle(android.graphics.Paint.Style.STROKE);
+                p.setColor(0x2EFFFFFF);
+                p.setStrokeWidth(dp(3));
+                c.drawRoundRect(r, dp(30), dp(30), p);
+                p.setStyle(android.graphics.Paint.Style.FILL);
+            }
+
+            float y = ay + art + dp(84);
+            p.setTypeface(NovaType.strong());
+            p.setColor(0xFFFFFFFF);
+            p.setTextSize(dp(44));
+            y = drawCardLine(c, p, title, y, maxW);
+            p.setTypeface(NovaType.body());
+            p.setColor(0xB3FFFFFF);
+            p.setTextSize(dp(28));
+            y = drawCardLine(c, p, artist, y + dp(40), maxW);
+
+            if (lyric != null && !lyric.isEmpty()) {
+                float lineW = dp(72);
+                p.setColor(MUSIC_GREEN);
+                c.drawRect((W - lineW) / 2f, y + dp(48), (W + lineW) / 2f, y + dp(53), p);
+                p.setTypeface(NovaType.medium());
+                p.setColor(0xE6FFFFFF);
+                p.setTextSize(dp(30));
+                drawCardLine(c, p, "\u201c" + lyric + "\u201d", y + dp(112), maxW);
+            }
+
+            p.setTypeface(NovaType.medium());
+            p.setColor(0x80FFFFFF);
+            p.setTextSize(dp(22));
+            drawCardLine(c, p, "NOVA", H - dp(56), maxW);
+            return out;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** Draws one centered, ellipsized line; returns the next baseline. */
+    private float drawCardLine(android.graphics.Canvas c, android.graphics.Paint p, String text,
+                               float y, float maxW) {
+        if (text == null || text.isEmpty()) return y;
+        android.text.TextPaint tp = new android.text.TextPaint(p);
+        CharSequence shown = android.text.TextUtils.ellipsize(text, tp, (int) maxW,
+                android.text.TextUtils.TruncateAt.END);
+        float w = p.measureText(shown, 0, shown.length());
+        c.drawText(shown, 0, shown.length(), (1080 - w) / 2f, y, p);
+        return y;
     }
 
     private static final float[] SPEED_STEPS = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f};
