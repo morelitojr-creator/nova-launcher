@@ -1074,6 +1074,11 @@ public final class IslandOverlayService extends Service {
 
     private void cancelHeroRoll() {
         heroRollGen++;
+        if (islandHeroLyrics != null) {
+            islandHeroLyrics.animate().cancel();
+            islandHeroLyrics.setTranslationY(0f);
+            islandHeroLyrics.setAlpha(1f);
+        }
         if (islandHeroPrev != null) {
             islandHeroPrev.animate().cancel();
             resetHeroView(islandHeroPrev);
@@ -1094,40 +1099,38 @@ public final class IslandOverlayService extends Service {
      *  fading to dim style; texts swap at the end with transforms reset. */
     private void rollHeroLyrics(boolean forward, String prev, String cur, String next) {
         final int gen = ++heroRollGen;
-        if (islandHeroPrev == null || islandHeroLine == null
+        final LinearLayout box = islandHeroLyrics;
+        if (box == null || islandHeroPrev == null || islandHeroLine == null
                 || islandHeroNext == null) return;
-        TextView rising = forward ? islandHeroNext : islandHeroPrev;
-        TextView sinking = islandHeroLine;
-        TextView exiting = forward ? islandHeroPrev : islandHeroNext;
-        float riseDist = forward
+        float step = forward
                 ? islandHeroNext.getTop() - islandHeroLine.getTop()
                 : islandHeroLine.getTop() - islandHeroPrev.getTop();
-        float sinkDist = forward
-                ? islandHeroLine.getTop() - islandHeroPrev.getTop()
-                : islandHeroNext.getTop() - islandHeroLine.getTop();
-        float dir = forward ? -1f : 1f;
-        for (TextView v : new TextView[]{islandHeroPrev, islandHeroLine,
-                islandHeroNext}) {
-            v.animate().cancel();
-            resetHeroView(v);
-            v.setPivotX(0f);
-            v.setPivotY(v.getHeight() / 2f);
+        if (step <= 0) {
+            setHeroText(islandHeroPrev, prev);
+            setHeroText(islandHeroLine, cur);
+            setHeroText(islandHeroNext, next);
+            return;
         }
-        android.view.animation.Interpolator interp =
-                new android.view.animation.DecelerateInterpolator(1.6f);
-        exiting.animate().alpha(0f).setDuration(280L).setInterpolator(interp).start();
-        sinking.animate().translationY(dir * sinkDist).scaleX(0.74f).scaleY(0.74f)
-                .alpha(0.38f).setDuration(280L).setInterpolator(interp).start();
-        rising.animate().translationY(dir * riseDist).scaleX(1.36f).scaleY(1.36f)
-                .alpha(1f).setDuration(280L).setInterpolator(interp)
+        // Dip-and-drift: stack drifts toward the incoming side fading out,
+        // texts swap at low alpha (hiding the font-size change), then it
+        // drifts back in. No per-line scaling (that read as an expand-pop).
+        float dir = forward ? -1f : 1f;
+        float drift = step * 0.4f;
+        box.animate().cancel();
+        box.setTranslationY(0f);
+        box.setAlpha(1f);
+        box.animate().translationY(dir * drift).alpha(0.12f).setDuration(170L)
+                .setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator())
                 .withEndAction(() -> {
                     if (gen != heroRollGen) return;
                     setHeroText(islandHeroPrev, prev);
                     setHeroText(islandHeroLine, cur);
                     setHeroText(islandHeroNext, next);
-                    resetHeroView(islandHeroPrev);
-                    resetHeroView(islandHeroLine);
-                    resetHeroView(islandHeroNext);
+                    box.setTranslationY(-dir * drift);
+                    box.setAlpha(0.12f);
+                    box.animate().translationY(0f).alpha(1f).setDuration(320L)
+                            .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                            .start();
                 }).start();
     }
 
@@ -1910,9 +1913,15 @@ public final class IslandOverlayService extends Service {
             setTextIfChanged(islandHeroTitle, state.musicTitle);
             String oldPrev = tagText(islandHeroPrev);
             String oldNext = tagText(islandHeroNext);
+            String oldCur = tagText(islandHeroLine);
+            boolean unchanged = oldCur.equals(heroLine)
+                    && oldPrev.equals(state.musicPrevLyrics)
+                    && oldNext.equals(state.musicNextLyrics);
             boolean forward = !TextUtils.isEmpty(oldNext) && heroLine.equals(oldNext);
             boolean backward = !TextUtils.isEmpty(oldPrev) && heroLine.equals(oldPrev);
-            if ((forward || backward)
+            if (unchanged) {
+                // Same lines (routine poll render): leave any roll running.
+            } else if ((forward || backward)
                     && android.animation.ValueAnimator.areAnimatorsEnabled()
                     && islandHeroLine.getHeight() > 0) {
                 rollHeroLyrics(forward, state.musicPrevLyrics, heroLine, state.musicNextLyrics);

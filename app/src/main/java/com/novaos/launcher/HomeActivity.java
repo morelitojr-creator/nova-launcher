@@ -2386,6 +2386,11 @@ public class HomeActivity extends Activity {
 
     private void cancelHeroRoll() {
         heroRollGen++;
+        if (dynamicIslandHeroLyrics != null) {
+            dynamicIslandHeroLyrics.animate().cancel();
+            dynamicIslandHeroLyrics.setTranslationY(0f);
+            dynamicIslandHeroLyrics.setAlpha(1f);
+        }
         if (dynamicIslandHeroPrev != null) {
             dynamicIslandHeroPrev.animate().cancel();
             resetHeroView(dynamicIslandHeroPrev);
@@ -2406,40 +2411,38 @@ public class HomeActivity extends Activity {
      *  fading to dim style; texts swap at the end with transforms reset. */
     private void rollHeroLyrics(boolean forward, String prev, String cur, String next) {
         final int gen = ++heroRollGen;
-        if (dynamicIslandHeroPrev == null || dynamicIslandHeroLine == null
+        final LinearLayout box = dynamicIslandHeroLyrics;
+        if (box == null || dynamicIslandHeroPrev == null || dynamicIslandHeroLine == null
                 || dynamicIslandHeroNext == null) return;
-        TextView rising = forward ? dynamicIslandHeroNext : dynamicIslandHeroPrev;
-        TextView sinking = dynamicIslandHeroLine;
-        TextView exiting = forward ? dynamicIslandHeroPrev : dynamicIslandHeroNext;
-        float riseDist = forward
+        float step = forward
                 ? dynamicIslandHeroNext.getTop() - dynamicIslandHeroLine.getTop()
                 : dynamicIslandHeroLine.getTop() - dynamicIslandHeroPrev.getTop();
-        float sinkDist = forward
-                ? dynamicIslandHeroLine.getTop() - dynamicIslandHeroPrev.getTop()
-                : dynamicIslandHeroNext.getTop() - dynamicIslandHeroLine.getTop();
-        float dir = forward ? -1f : 1f;
-        for (TextView v : new TextView[]{dynamicIslandHeroPrev, dynamicIslandHeroLine,
-                dynamicIslandHeroNext}) {
-            v.animate().cancel();
-            resetHeroView(v);
-            v.setPivotX(0f);
-            v.setPivotY(v.getHeight() / 2f);
+        if (step <= 0) {
+            setHeroText(dynamicIslandHeroPrev, prev);
+            setHeroText(dynamicIslandHeroLine, cur);
+            setHeroText(dynamicIslandHeroNext, next);
+            return;
         }
-        android.view.animation.Interpolator interp =
-                new android.view.animation.DecelerateInterpolator(1.6f);
-        exiting.animate().alpha(0f).setDuration(280L).setInterpolator(interp).start();
-        sinking.animate().translationY(dir * sinkDist).scaleX(0.74f).scaleY(0.74f)
-                .alpha(0.38f).setDuration(280L).setInterpolator(interp).start();
-        rising.animate().translationY(dir * riseDist).scaleX(1.36f).scaleY(1.36f)
-                .alpha(1f).setDuration(280L).setInterpolator(interp)
+        // Dip-and-drift: stack drifts toward the incoming side fading out,
+        // texts swap at low alpha (hiding the font-size change), then it
+        // drifts back in. No per-line scaling (that read as an expand-pop).
+        float dir = forward ? -1f : 1f;
+        float drift = step * 0.4f;
+        box.animate().cancel();
+        box.setTranslationY(0f);
+        box.setAlpha(1f);
+        box.animate().translationY(dir * drift).alpha(0.12f).setDuration(170L)
+                .setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator())
                 .withEndAction(() -> {
                     if (gen != heroRollGen) return;
                     setHeroText(dynamicIslandHeroPrev, prev);
                     setHeroText(dynamicIslandHeroLine, cur);
                     setHeroText(dynamicIslandHeroNext, next);
-                    resetHeroView(dynamicIslandHeroPrev);
-                    resetHeroView(dynamicIslandHeroLine);
-                    resetHeroView(dynamicIslandHeroNext);
+                    box.setTranslationY(-dir * drift);
+                    box.setAlpha(0.12f);
+                    box.animate().translationY(0f).alpha(1f).setDuration(320L)
+                            .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                            .start();
                 }).start();
     }
 
@@ -2936,9 +2939,15 @@ public class HomeActivity extends Activity {
             setTextIfChanged(dynamicIslandHeroTitle, state.musicTitle);
             String oldPrev = tagText(dynamicIslandHeroPrev);
             String oldNext = tagText(dynamicIslandHeroNext);
+            String oldCur = tagText(dynamicIslandHeroLine);
+            boolean unchanged = oldCur.equals(heroLine)
+                    && oldPrev.equals(state.musicPrevLyrics)
+                    && oldNext.equals(state.musicNextLyrics);
             boolean forward = !TextUtils.isEmpty(oldNext) && heroLine.equals(oldNext);
             boolean backward = !TextUtils.isEmpty(oldPrev) && heroLine.equals(oldPrev);
-            if ((forward || backward)
+            if (unchanged) {
+                // Same lines (routine poll render): leave any roll running.
+            } else if ((forward || backward)
                     && android.animation.ValueAnimator.areAnimatorsEnabled()
                     && dynamicIslandHeroLine.getHeight() > 0) {
                 rollHeroLyrics(forward, state.musicPrevLyrics, heroLine, state.musicNextLyrics);
