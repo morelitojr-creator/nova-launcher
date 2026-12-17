@@ -790,14 +790,23 @@ public final class DynamicIslandService extends NotificationListenerService {
         final String artist = media.detail;
         LYRIC_IO.execute(() -> {
             NovaMusicPane.LyricData data = NovaMusicPane.readLyricCache(this, title, artist);
+            if (data == null) {
+                data = NovaMusicPane.fetchLyricsFromNetwork(title, artist);
+                if (data != null && !data.lines.isEmpty()) {
+                    NovaMusicPane.writeLyricCache(this, title, artist, data.times, data.lines);
+                    NovaMusicPane.dbg("island lyrics fetched title=" + title
+                            + " lines=" + data.lines.size());
+                }
+            }
             if (data == null || data.lines.isEmpty()) return;
+            final NovaMusicPane.LyricData ready = data;
             handler.post(() -> {
                 if (!key.equals(lyricWantedKey)) return; // track changed meanwhile
-                NovaMusicPane.islandLyricLines = new ArrayList<>(data.lines);
-                NovaMusicPane.islandLyricTimes = new ArrayList<>(data.times);
+                NovaMusicPane.islandLyricLines = new ArrayList<>(ready.lines);
+                NovaMusicPane.islandLyricTimes = new ArrayList<>(ready.times);
                 NovaMusicPane.islandLyricKey = key;
                 NovaMusicPane.dbg("island lyrics from cache title=" + title
-                        + " lines=" + data.lines.size());
+                        + " lines=" + ready.lines.size());
                 publish();
             });
         });

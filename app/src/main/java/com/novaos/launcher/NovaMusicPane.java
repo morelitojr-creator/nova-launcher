@@ -6849,7 +6849,7 @@ final class NovaMusicPane extends NovaToolPane {
         }
     }
 
-    private String getH(String url, java.util.Map<String, String> headers) {
+    private static String getH(String url, java.util.Map<String, String> headers) {
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(url).openConnection();
@@ -6921,6 +6921,17 @@ final class NovaMusicPane extends NovaToolPane {
                 applyLyrics(wantedKey, title, artistName, cached.times, cached.lines);
                 return;
             }
+            LyricData fetched = fetchLyricsFromNetwork(title, artistName);
+            if (fetched == null || fetched.lines.isEmpty()) return;
+            writeLyricCache(context, title, artistName, fetched.times, fetched.lines);
+            applyLyrics(wantedKey, title, artistName, fetched.times, fetched.lines);
+        });
+    }
+
+    /** LRCLib fetch + parse shared by the pane and the dynamic island
+     *  (the island needs it when a track advances in the background to a
+     *  song never opened in the pane). Null when nothing was found. */
+    static LyricData fetchLyricsFromNetwork(String title, String artistName) {
             String json = artistName.isEmpty() ? null
                     : getH("https://lrclib.net/api/get?track_name=" + enc(title)
                             + "&artist_name=" + enc(artistName), null);
@@ -6959,7 +6970,7 @@ final class NovaMusicPane extends NovaToolPane {
                 }
             }
             if ((syncedLyricsText == null || syncedLyricsText.isEmpty())
-                    && (plainLyricsText == null || plainLyricsText.isEmpty())) return;
+                    && (plainLyricsText == null || plainLyricsText.isEmpty())) return null;
             List<Long> times = new ArrayList<>();
             List<String> lines = new ArrayList<>();
             boolean synced = false;
@@ -6986,10 +6997,8 @@ final class NovaMusicPane extends NovaToolPane {
                 }
             } catch (Exception ignored) { }
             dbg("lyrics result lines=" + lines.size() + " synced=" + synced);
-            if (lines.isEmpty()) return;
-            writeLyricCache(context, title, artistName, times, lines);
-            applyLyrics(wantedKey, title, artistName, times, lines);
-        });
+            if (lines.isEmpty()) return null;
+            return new LyricData(times, lines);
     }
 
     // ---- offline lyric cache (also read by the dynamic island) ----
@@ -7071,7 +7080,7 @@ final class NovaMusicPane extends NovaToolPane {
         }
     }
 
-    private static void writeLyricCache(android.content.Context ctx, String title,
+    static void writeLyricCache(android.content.Context ctx, String title,
                                         String artist, List<Long> times, List<String> lines) {
         if (lines == null || lines.isEmpty()) return;
         try {
