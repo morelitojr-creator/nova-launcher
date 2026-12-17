@@ -32,6 +32,8 @@ public final class MusicPlaybackService extends Service {
     static final String ACTION_TAKEOVER = "com.novaos.launcher.MUSIC_TAKEOVER";
     static final String ACTION_TOGGLE = "com.novaos.launcher.MUSIC_TOGGLE";
     static final String ACTION_STOP = "com.novaos.launcher.MUSIC_STOP";
+    static final String ACTION_NEXT = "com.novaos.launcher.MUSIC_NEXT";
+    static final String ACTION_PREV = "com.novaos.launcher.MUSIC_PREV";
     private static final String CHANNEL_ID = "nova_music";
     private static final int NOTIFICATION_ID = 9103;
 
@@ -170,6 +172,14 @@ public final class MusicPlaybackService extends Service {
             togglePlayback();
             return START_STICKY;
         }
+        if (ACTION_NEXT.equals(action)) {
+            skipToNext();
+            return START_STICKY;
+        }
+        if (ACTION_PREV.equals(action)) {
+            skipToPrevious();
+            return START_STICKY;
+        }
         // TAKEOVER (or bare start with held playback)
         attachEmbedIfNeeded();
         ensureSession();
@@ -213,6 +223,8 @@ public final class MusicPlaybackService extends Service {
                 @Override public void onPlay() { setPlaying(true); }
                 @Override public void onPause() { setPlaying(false); }
                 @Override public void onStop() { clearHeldAndRelease(); }
+                @Override public void onSkipToNext() { skipToNext(); }
+                @Override public void onSkipToPrevious() { skipToPrevious(); }
             });
             return;
         }
@@ -221,6 +233,8 @@ public final class MusicPlaybackService extends Service {
             @Override public void onPlay() { setPlaying(true); }
             @Override public void onPause() { setPlaying(false); }
             @Override public void onStop() { clearHeldAndRelease(); }
+            @Override public void onSkipToNext() { skipToNext(); }
+            @Override public void onSkipToPrevious() { skipToPrevious(); }
         });
         heldSession.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS
                 | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
@@ -401,6 +415,31 @@ public final class MusicPlaybackService extends Service {
         NovaMusicPane.dbg("bg advance -> " + heldTitle);
     }
 
+    /** Skip from the notification / headset while the pane is detached.
+     *  Only the embed queue can be advanced from here. */
+    private void skipToNext() {
+        if (!heldEmbedActive || heldEmbedView == null) return;
+        if (heldQueue == null || heldQueue.isEmpty()) return;
+        int next = -1;
+        if (heldShuffle && heldQueue.size() > 1) {
+            next = (int) (Math.random() * heldQueue.size());
+            if (next == heldIndex) next = (next + 1) % heldQueue.size();
+        } else if (heldIndex + 1 < heldQueue.size()) {
+            next = heldIndex + 1;
+        } else if (heldRepeatMode == 1) {
+            next = 0;
+        }
+        if (next >= 0) loadHeldTrack(next);
+    }
+
+    private void skipToPrevious() {
+        if (!heldEmbedActive || heldEmbedView == null) return;
+        if (heldQueue == null || heldQueue.isEmpty()) return;
+        int idx = embedPosMs > 3000 ? heldIndex : heldIndex - 1;
+        if (idx < 0) idx = 0;
+        loadHeldTrack(idx);
+    }
+
     /** The page auto-advanced (YouTube autoplay) to a video our statics do
      *  not know: adopt what is actually playing so island/notification and
      *  a reopened pane show the heard song, not the previous one. */
@@ -486,7 +525,9 @@ public final class MusicPlaybackService extends Service {
             session.setMetadata(meta.build());
             session.setPlaybackState(new PlaybackState.Builder()
                     .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
-                            | PlaybackState.ACTION_STOP)
+                            | PlaybackState.ACTION_STOP
+                            | PlaybackState.ACTION_SKIP_TO_NEXT
+                            | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
                     .setState(playing ? PlaybackState.STATE_PLAYING
                                     : PlaybackState.STATE_PAUSED,
                             position, playing ? 1f : 0f,
@@ -515,7 +556,13 @@ public final class MusicPlaybackService extends Service {
         Intent stopIntent = new Intent(this, MusicPlaybackService.class).setAction(ACTION_STOP);
         PendingIntent stopPi = PendingIntent.getService(
                 this, 2, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT);
-        return new Notification.Builder(this, CHANNEL_ID)
+        Intent nextIntent = new Intent(this, MusicPlaybackService.class).setAction(ACTION_NEXT);
+        PendingIntent nextPi = PendingIntent.getService(
+                this, 4, nextIntent, PendingIntent.FLAG_UPDATE_CURRENT);
+        Intent prevIntent = new Intent(this, MusicPlaybackService.class).setAction(ACTION_PREV);
+        PendingIntent prevPi = PendingIntent.getService(
+                this, 3, prevIntent, PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification.Builder b = new Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(playing ? android.R.drawable.ic_media_pause
                         : android.R.drawable.ic_media_play)
                 .setContentTitle(heldTitle == null || heldTitle.isEmpty()
@@ -523,12 +570,27 @@ public final class MusicPlaybackService extends Service {
                 .setContentText(heldSubtitle == null ? "" : heldSubtitle)
                 .setContentIntent(content)
                 .setOngoing(true)
-                .setVisibility(Notification.VISIBILITY_PUBLIC)
-                .addAction(playing ? android.R.drawable.ic_media_pause
-                                : android.R.drawable.ic_media_play,
-                        playing ? "Pause" : "Play", togglePi)
-                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopPi)
-                .build();
+                .setVisibility(Notification.VISIBILITY_PUBLIC);
+        if (heldArt != null && !heldArt.isRecycled()) b.setLargeIcon(heldArt);
+        boolean canSkip = heldEmbedActive && heldQueue != null && heldQueue.size() > 1;
+        if (canSkip) {
+            b.addAction(android.R.drawable.ic_media_previous, "Previous", prevPi);
+        }
+        b.addAction(playing ? android.R.drawable.ic_media_pause
+                        : android.R.drawable.ic_media_play,
+                playing ? "Pause" : "Play", togglePi);
+        if (canSkip) {
+            b.addAction(android.R.drawable.ic_media_next, "Next", nextPi);
+        }
+        b.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopPi);
+        if (canSkip && heldSession != null) {
+            try {
+                b.setStyle(new Notification.MediaStyle()
+                        .setMediaSession(heldSession.getSessionToken())
+                        .setShowActionsInCompactView(0, 1, 2));
+            } catch (RuntimeException ignored) { }
+        }
+        return b.build();
     }
 
     private void refreshNotification(boolean playing) {
