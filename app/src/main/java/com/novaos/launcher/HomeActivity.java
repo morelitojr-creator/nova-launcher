@@ -147,6 +147,7 @@ public class HomeActivity extends Activity {
     private LinearLayout dynamicIslandControls;
     private LinearLayout dynamicIslandNavRow;
     private ImageView dynamicIslandPlayPause, dynamicIslandPrev, dynamicIslandNext, dynamicIslandStop;
+    private ImageView dynamicIslandOpenBtn, dynamicIslandCycleBtn, dynamicIslandQuickBtn;
     private ImageView dynamicIslandReply, dynamicIslandDismiss;
     private LinearLayout dynamicIslandReplyRow;
     private EditText dynamicIslandReplyText;
@@ -1861,9 +1862,15 @@ public class HomeActivity extends Activity {
         dynamicIsland.addView(row);
 
         dynamicIslandMusicRow = new LinearLayout(this);
-        dynamicIslandMusicRow.setOrientation(LinearLayout.VERTICAL);
-        dynamicIslandMusicRow.setGravity(Gravity.CENTER_HORIZONTAL);
+        dynamicIslandMusicRow.setOrientation(LinearLayout.HORIZONTAL);
+        dynamicIslandMusicRow.setGravity(Gravity.CENTER_VERTICAL);
         dynamicIslandMusicRow.setPadding(0, dp(4), 0, dp(2));
+
+        // Song block on the left (art, title, EQ); the lyric takes the rest.
+        LinearLayout heroLeft = new LinearLayout(this);
+        heroLeft.setOrientation(LinearLayout.VERTICAL);
+        dynamicIslandMusicRow.addView(heroLeft, new LinearLayout.LayoutParams(
+                dp(124), ViewGroup.LayoutParams.WRAP_CONTENT));
         dynamicIslandMusicRow.setVisibility(View.GONE);
 
         FrameLayout heroTile = new FrameLayout(this);
@@ -1871,10 +1878,9 @@ public class HomeActivity extends Activity {
         heroTile.setClickable(true);
         heroTile.setContentDescription("Open music app");
         heroTile.setOnClickListener(v -> openDynamicIslandTarget());
-        LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(dp(34), dp(34));
-        tileLp.gravity = Gravity.CENTER_HORIZONTAL;
-        tileLp.bottomMargin = dp(2);
-        dynamicIslandMusicRow.addView(heroTile, tileLp);
+        LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(dp(52), dp(52));
+        tileLp.bottomMargin = dp(4);
+        heroLeft.addView(heroTile, tileLp);
 
         dynamicIslandHeroArt = new ImageView(this);
         dynamicIslandHeroArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -1899,23 +1905,23 @@ public class HomeActivity extends Activity {
         dynamicIslandHeroTitle.setTextColor(TEXT);
         dynamicIslandHeroTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         dynamicIslandHeroTitle.setTypeface(NovaType.strong());
-        dynamicIslandHeroTitle.setGravity(Gravity.CENTER);
+        dynamicIslandHeroTitle.setGravity(Gravity.START);
         dynamicIslandHeroTitle.setMaxLines(1);
         dynamicIslandHeroTitle.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams heroTitleLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        heroTitleLp.gravity = Gravity.CENTER_HORIZONTAL;
-        dynamicIslandMusicRow.addView(dynamicIslandHeroTitle, heroTitleLp);
+        heroLeft.addView(dynamicIslandHeroTitle, heroTitleLp);
 
         dynamicIslandHeroLine = new TextView(this);
-        dynamicIslandHeroLine.setTextColor(DIM);
-        dynamicIslandHeroLine.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
-        dynamicIslandHeroLine.setGravity(Gravity.CENTER);
-        dynamicIslandHeroLine.setMaxLines(1);
+        dynamicIslandHeroLine.setTextColor(TEXT);
+        dynamicIslandHeroLine.setTypeface(NovaType.strong());
+        dynamicIslandHeroLine.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        dynamicIslandHeroLine.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        dynamicIslandHeroLine.setMaxLines(2);
         dynamicIslandHeroLine.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams heroLineLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        heroLineLp.gravity = Gravity.CENTER_HORIZONTAL;
+        LinearLayout.LayoutParams heroLineLp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        heroLineLp.leftMargin = dp(14);
         dynamicIslandMusicRow.addView(dynamicIslandHeroLine, heroLineLp);
 
         LinearLayout eq = new LinearLayout(this);
@@ -1923,7 +1929,6 @@ public class HomeActivity extends Activity {
         eq.setGravity(Gravity.BOTTOM);
         LinearLayout.LayoutParams eqLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(10));
-        eqLp.gravity = Gravity.CENTER_HORIZONTAL;
         eqLp.topMargin = dp(2);
         dynamicIslandEqBars = new View[4];
         for (int i = 0; i < dynamicIslandEqBars.length; i++) {
@@ -1938,7 +1943,7 @@ public class HomeActivity extends Activity {
             eq.addView(bar);
             dynamicIslandEqBars[i] = bar;
         }
-        dynamicIslandMusicRow.addView(eq, eqLp);
+        heroLeft.addView(eq, eqLp);
 
         LinearLayout.LayoutParams musicRowLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -2018,19 +2023,22 @@ public class HomeActivity extends Activity {
         ((LinearLayout) dynamicIslandControls).addView(dynamicIslandPlayPause);
         ((LinearLayout) dynamicIslandControls).addView(dynamicIslandStop);
         ((LinearLayout) dynamicIslandControls).addView(dynamicIslandNext);
-        ((LinearLayout) dynamicIslandControls).addView(islandControlButton(R.drawable.ic_open, "Open app", () -> {
+        dynamicIslandOpenBtn = islandControlButton(R.drawable.ic_open, "Open app", () -> {
             restartIslandCollapse();
             openDynamicIslandTarget();
-        }));
-        ((LinearLayout) dynamicIslandControls).addView(islandControlButton(R.drawable.ic_sparkle, "Show next update", () -> {
+        });
+        ((LinearLayout) dynamicIslandControls).addView(dynamicIslandOpenBtn);
+        dynamicIslandCycleBtn = islandControlButton(R.drawable.ic_sparkle, "Show next update", () -> {
             islandCycle++;
             restartIslandCollapse();
             renderDynamicIsland();
-        }));
-        ((LinearLayout) dynamicIslandControls).addView(islandControlButton(R.drawable.ic_nav_controls, "Quick Controls", () -> {
+        });
+        ((LinearLayout) dynamicIslandControls).addView(dynamicIslandCycleBtn);
+        dynamicIslandQuickBtn = islandControlButton(R.drawable.ic_nav_controls, "Quick Controls", () -> {
             restartIslandCollapse();
             openPanel();
-        }));
+        });
+        ((LinearLayout) dynamicIslandControls).addView(dynamicIslandQuickBtn);
         dynamicIslandReply = islandControlButton(R.drawable.ic_reply, "Reply", () -> showIslandReply());
         dynamicIslandDismiss = islandControlButton(R.drawable.ic_win_close, "Dismiss notification", () -> {
             DynamicIslandService.dismissLatestNotification();
@@ -2854,6 +2862,10 @@ public class HomeActivity extends Activity {
             dynamicIslandControls.setVisibility(islandExpanded ? View.VISIBLE : View.GONE);
             if (dynamicIslandPrev != null) dynamicIslandPrev.setVisibility(music ? View.VISIBLE : View.GONE);
             if (dynamicIslandNext != null) dynamicIslandNext.setVisibility(music ? View.VISIBLE : View.GONE);
+            int extraVis = music ? View.GONE : View.VISIBLE;
+            if (dynamicIslandOpenBtn != null) dynamicIslandOpenBtn.setVisibility(extraVis);
+            if (dynamicIslandCycleBtn != null) dynamicIslandCycleBtn.setVisibility(extraVis);
+            if (dynamicIslandQuickBtn != null) dynamicIslandQuickBtn.setVisibility(extraVis);
             boolean timer = "timer".equals(islandKind);
             if (dynamicIslandPlayPause != null) {
                 dynamicIslandPlayPause.setVisibility(music || timer ? View.VISIBLE : View.GONE);

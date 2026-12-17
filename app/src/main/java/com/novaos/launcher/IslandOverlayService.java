@@ -64,6 +64,7 @@ public final class IslandOverlayService extends Service {
     private LinearLayout islandControls;
     private LinearLayout islandNavRow;
     private ImageView islandPlayPause, islandPrev, islandNext, islandStop;
+    private ImageView islandOpenBtn, islandCycleBtn, islandQuickBtn;
     private ImageView islandReply, islandDismiss;
     private LinearLayout islandReplyRow;
     private EditText islandReplyText;
@@ -482,9 +483,15 @@ public final class IslandOverlayService extends Service {
         island.addView(row);
 
         islandMusicRow = new LinearLayout(this);
-        islandMusicRow.setOrientation(LinearLayout.VERTICAL);
-        islandMusicRow.setGravity(Gravity.CENTER_HORIZONTAL);
+        islandMusicRow.setOrientation(LinearLayout.HORIZONTAL);
+        islandMusicRow.setGravity(Gravity.CENTER_VERTICAL);
         islandMusicRow.setPadding(0, dp(4), 0, dp(2));
+
+        // Song block on the left (art, title, EQ); the lyric takes the rest.
+        LinearLayout heroLeft = new LinearLayout(this);
+        heroLeft.setOrientation(LinearLayout.VERTICAL);
+        islandMusicRow.addView(heroLeft, new LinearLayout.LayoutParams(
+                dp(124), ViewGroup.LayoutParams.WRAP_CONTENT));
         islandMusicRow.setVisibility(View.GONE);
 
         FrameLayout heroTile = new FrameLayout(this);
@@ -492,10 +499,9 @@ public final class IslandOverlayService extends Service {
         heroTile.setClickable(true);
         heroTile.setContentDescription("Open music app");
         heroTile.setOnClickListener(v -> openTarget());
-        LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(dp(34), dp(34));
-        tileLp.gravity = Gravity.CENTER_HORIZONTAL;
-        tileLp.bottomMargin = dp(2);
-        islandMusicRow.addView(heroTile, tileLp);
+        LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(dp(52), dp(52));
+        tileLp.bottomMargin = dp(4);
+        heroLeft.addView(heroTile, tileLp);
 
         islandHeroArt = new ImageView(this);
         islandHeroArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -520,23 +526,23 @@ public final class IslandOverlayService extends Service {
         islandHeroTitle.setTextColor(0xFFFFFFFF);
         islandHeroTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         islandHeroTitle.setTypeface(NovaType.strong());
-        islandHeroTitle.setGravity(Gravity.CENTER);
+        islandHeroTitle.setGravity(Gravity.START);
         islandHeroTitle.setMaxLines(1);
         islandHeroTitle.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams heroTitleLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        heroTitleLp.gravity = Gravity.CENTER_HORIZONTAL;
-        islandMusicRow.addView(islandHeroTitle, heroTitleLp);
+        heroLeft.addView(islandHeroTitle, heroTitleLp);
 
         islandHeroLine = new TextView(this);
-        islandHeroLine.setTextColor(0xFF9A9FA8);
-        islandHeroLine.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
-        islandHeroLine.setGravity(Gravity.CENTER);
-        islandHeroLine.setMaxLines(1);
+        islandHeroLine.setTextColor(0xFFFFFFFF);
+        islandHeroLine.setTypeface(NovaType.strong());
+        islandHeroLine.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        islandHeroLine.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        islandHeroLine.setMaxLines(2);
         islandHeroLine.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams heroLineLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        heroLineLp.gravity = Gravity.CENTER_HORIZONTAL;
+        LinearLayout.LayoutParams heroLineLp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        heroLineLp.leftMargin = dp(14);
         islandMusicRow.addView(islandHeroLine, heroLineLp);
 
         LinearLayout eq = new LinearLayout(this);
@@ -544,7 +550,6 @@ public final class IslandOverlayService extends Service {
         eq.setGravity(Gravity.BOTTOM);
         LinearLayout.LayoutParams eqLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(10));
-        eqLp.gravity = Gravity.CENTER_HORIZONTAL;
         eqLp.topMargin = dp(2);
         islandEqBars = new View[4];
         for (int i = 0; i < islandEqBars.length; i++) {
@@ -559,7 +564,7 @@ public final class IslandOverlayService extends Service {
             eq.addView(bar);
             islandEqBars[i] = bar;
         }
-        islandMusicRow.addView(eq, eqLp);
+        heroLeft.addView(eq, eqLp);
 
         LinearLayout.LayoutParams musicRowLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -639,19 +644,22 @@ public final class IslandOverlayService extends Service {
         ((LinearLayout) islandControls).addView(islandPlayPause);
         ((LinearLayout) islandControls).addView(islandStop);
         ((LinearLayout) islandControls).addView(islandNext);
-        ((LinearLayout) islandControls).addView(islandControlButton(R.drawable.ic_open, "Open app", () -> {
+        islandOpenBtn = islandControlButton(R.drawable.ic_open, "Open app", () -> {
             restartIslandCollapse();
             openTarget();
-        }));
-        ((LinearLayout) islandControls).addView(islandControlButton(R.drawable.ic_sparkle, "Show next update", () -> {
+        });
+        ((LinearLayout) islandControls).addView(islandOpenBtn);
+        islandCycleBtn = islandControlButton(R.drawable.ic_sparkle, "Show next update", () -> {
             islandCycle++;
             restartIslandCollapse();
             render();
-        }));
-        ((LinearLayout) islandControls).addView(islandControlButton(R.drawable.ic_nav_controls, "Quick Controls", () -> {
+        });
+        ((LinearLayout) islandControls).addView(islandCycleBtn);
+        islandQuickBtn = islandControlButton(R.drawable.ic_nav_controls, "Quick Controls", () -> {
             restartIslandCollapse();
             openQuickControls();
-        }));
+        });
+        ((LinearLayout) islandControls).addView(islandQuickBtn);
         islandReply = islandControlButton(R.drawable.ic_reply, "Reply", () -> showIslandReply());
         islandDismiss = islandControlButton(R.drawable.ic_win_close, "Dismiss notification", () -> {
             DynamicIslandService.dismissLatestNotification();
@@ -1829,6 +1837,10 @@ public final class IslandOverlayService extends Service {
             islandControls.setVisibility(islandExpanded ? View.VISIBLE : View.GONE);
             if (islandPrev != null) islandPrev.setVisibility(music ? View.VISIBLE : View.GONE);
             if (islandNext != null) islandNext.setVisibility(music ? View.VISIBLE : View.GONE);
+            int extraVis = music ? View.GONE : View.VISIBLE;
+            if (islandOpenBtn != null) islandOpenBtn.setVisibility(extraVis);
+            if (islandCycleBtn != null) islandCycleBtn.setVisibility(extraVis);
+            if (islandQuickBtn != null) islandQuickBtn.setVisibility(extraVis);
             boolean timer = "timer".equals(islandKind);
             if (islandPlayPause != null) {
                 islandPlayPause.setVisibility(music || timer ? View.VISIBLE : View.GONE);
