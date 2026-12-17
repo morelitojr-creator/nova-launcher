@@ -79,6 +79,7 @@ public final class IslandOverlayService extends Service {
     private TextView islandHeroTitle, islandHeroLine;
     private TextView islandHeroPrev, islandHeroNext;
     private LinearLayout islandHeroLyrics;
+    private int heroRollGen;
     private View[] islandEqBars;
     private ValueAnimator islandEqAnimator;
     private boolean islandEqRunning;
@@ -1059,6 +1060,84 @@ public final class IslandOverlayService extends Service {
 
     /** Sets the text and fades it in (used for the lyric line in the
      *  expanded island). Same text = no animation. */
+    private String tagText(TextView view) {
+        Object t = view == null ? null : view.getTag();
+        return t instanceof String ? (String) t : "";
+    }
+
+    private void resetHeroView(View view) {
+        view.setTranslationY(0f);
+        view.setScaleX(1f);
+        view.setScaleY(1f);
+        view.setAlpha(1f);
+    }
+
+    private void cancelHeroRoll() {
+        heroRollGen++;
+        if (islandHeroPrev != null) {
+            islandHeroPrev.animate().cancel();
+            resetHeroView(islandHeroPrev);
+        }
+        if (islandHeroLine != null) {
+            islandHeroLine.animate().cancel();
+            resetHeroView(islandHeroLine);
+        }
+        if (islandHeroNext != null) {
+            islandHeroNext.animate().cancel();
+            resetHeroView(islandHeroNext);
+        }
+    }
+
+    /** Rolls the lyric stack one slot: the incoming line rises from below
+     *  (or above, going backward) growing into the current slot while the
+     *  current line slides into the previous/next slot shrinking and
+     *  fading to dim style; texts swap at the end with transforms reset. */
+    private void rollHeroLyrics(boolean forward, String prev, String cur, String next) {
+        final int gen = ++heroRollGen;
+        if (islandHeroPrev == null || islandHeroLine == null
+                || islandHeroNext == null) return;
+        TextView rising = forward ? islandHeroNext : islandHeroPrev;
+        TextView sinking = islandHeroLine;
+        TextView exiting = forward ? islandHeroPrev : islandHeroNext;
+        float riseDist = forward
+                ? islandHeroNext.getTop() - islandHeroLine.getTop()
+                : islandHeroLine.getTop() - islandHeroPrev.getTop();
+        float sinkDist = forward
+                ? islandHeroLine.getTop() - islandHeroPrev.getTop()
+                : islandHeroNext.getTop() - islandHeroLine.getTop();
+        float dir = forward ? -1f : 1f;
+        for (TextView v : new TextView[]{islandHeroPrev, islandHeroLine,
+                islandHeroNext}) {
+            v.animate().cancel();
+            resetHeroView(v);
+            v.setPivotX(0f);
+            v.setPivotY(v.getHeight() / 2f);
+        }
+        android.view.animation.Interpolator interp =
+                new android.view.animation.DecelerateInterpolator(1.6f);
+        exiting.animate().alpha(0f).setDuration(280L).setInterpolator(interp).start();
+        sinking.animate().translationY(dir * sinkDist).scaleX(0.74f).scaleY(0.74f)
+                .alpha(0.38f).setDuration(280L).setInterpolator(interp).start();
+        rising.animate().translationY(dir * riseDist).scaleX(1.36f).scaleY(1.36f)
+                .alpha(1f).setDuration(280L).setInterpolator(interp)
+                .withEndAction(() -> {
+                    if (gen != heroRollGen) return;
+                    setHeroText(islandHeroPrev, prev);
+                    setHeroText(islandHeroLine, cur);
+                    setHeroText(islandHeroNext, next);
+                    resetHeroView(islandHeroPrev);
+                    resetHeroView(islandHeroLine);
+                    resetHeroView(islandHeroNext);
+                }).start();
+    }
+
+
+    private void setHeroText(TextView view, String text) {
+        String t = text == null ? "" : text;
+        view.setTag(t);
+        view.setText(t);
+    }
+
     private void setTextWithFade(TextView view, String text) {
         if (view == null) return;
         if (text == null) text = "";
@@ -1829,18 +1908,19 @@ public final class IslandOverlayService extends Service {
             String heroLine = !TextUtils.isEmpty(state.musicLyrics) ? state.musicLyrics
                     : !TextUtils.isEmpty(state.musicMeta) ? state.musicMeta : state.musicDetail;
             setTextIfChanged(islandHeroTitle, state.musicTitle);
-            boolean lyricChanged = islandHeroLine.getTag() == null
-                    || !heroLine.equals(islandHeroLine.getTag());
-            setTextWithFade(islandHeroPrev, state.musicPrevLyrics);
-            setTextWithFade(islandHeroLine, heroLine);
-            setTextWithFade(islandHeroNext, state.musicNextLyrics);
-            if (lyricChanged && islandHeroLyrics != null) {
-                islandHeroLyrics.animate().cancel();
-                islandHeroLyrics.setTranslationY(dp(6));
-                islandHeroLyrics.animate().translationY(0f)
-                        .setDuration(260L)
-                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
-                        .start();
+            String oldPrev = tagText(islandHeroPrev);
+            String oldNext = tagText(islandHeroNext);
+            boolean forward = !TextUtils.isEmpty(oldNext) && heroLine.equals(oldNext);
+            boolean backward = !TextUtils.isEmpty(oldPrev) && heroLine.equals(oldPrev);
+            if ((forward || backward)
+                    && android.animation.ValueAnimator.areAnimatorsEnabled()
+                    && islandHeroLine.getHeight() > 0) {
+                rollHeroLyrics(forward, state.musicPrevLyrics, heroLine, state.musicNextLyrics);
+            } else {
+                cancelHeroRoll();
+                setTextWithFade(islandHeroPrev, state.musicPrevLyrics);
+                setTextWithFade(islandHeroLine, heroLine);
+                setTextWithFade(islandHeroNext, state.musicNextLyrics);
             }
         } else if ("charging".equals(islandKind)) {
             setIconIfChanged(islandIcon, R.drawable.ic_bolt);
