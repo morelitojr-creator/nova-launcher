@@ -78,6 +78,9 @@ public final class IslandOverlayService extends Service {
     private ImageView islandHeroArt, islandHeroIcon;
     private TextView islandHeroTitle, islandHeroLine;
     private TextView islandHeroPrev, islandHeroNext;
+    private View islandHeroDot;
+    private android.animation.ObjectAnimator heroSpinAnimator;
+    private boolean heroSpinning;
     private LinearLayout islandHeroLyrics;
     private int heroRollGen;
     private View[] islandEqBars;
@@ -498,11 +501,11 @@ public final class IslandOverlayService extends Service {
         islandMusicRow.setVisibility(View.GONE);
 
         FrameLayout heroTile = new FrameLayout(this);
-        heroTile.setBackground(NovaTheme.pill(this, 16, 0x26FFFFFF, 0x2AFFFFFF));
+        heroTile.setBackground(NovaTheme.pill(this, 38, 0x26FFFFFF, 0x2AFFFFFF));
         heroTile.setClickable(true);
         heroTile.setContentDescription("Open music app");
         heroTile.setOnClickListener(v -> openTarget());
-        LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(dp(52), dp(52));
+        LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(dp(76), dp(76));
         tileLp.bottomMargin = dp(4);
         heroLeft.addView(heroTile, tileLp);
 
@@ -512,6 +515,12 @@ public final class IslandOverlayService extends Service {
         heroArtBg.setColor(0x00000000);
         heroArtBg.setCornerRadius(dp(10));
         islandHeroArt.setBackground(heroArtBg);
+        islandHeroArt.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(android.view.View v,
+                                             android.graphics.Outline o) {
+                o.setOval(0, 0, v.getWidth(), v.getHeight());
+            }
+        });
         islandHeroArt.setClipToOutline(true);
         islandHeroArt.setVisibility(View.GONE);
         heroTile.addView(islandHeroArt, new FrameLayout.LayoutParams(
@@ -521,9 +530,20 @@ public final class IslandOverlayService extends Service {
         islandHeroIcon.setImageResource(R.drawable.ic_note);
         islandHeroIcon.setColorFilter(0xFFFFCB66);
         islandHeroIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        islandHeroIcon.setPadding(dp(6), dp(6), dp(6), dp(6));
+        islandHeroIcon.setPadding(dp(20), dp(20), dp(20), dp(20));
         heroTile.addView(islandHeroIcon, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        islandHeroDot = new View(this);
+        GradientDrawable dotBg = new GradientDrawable();
+        dotBg.setShape(GradientDrawable.OVAL);
+        dotBg.setColor(0xFF05070C);
+        dotBg.setStroke(dp(2), 0x33FFFFFF);
+        islandHeroDot.setBackground(dotBg);
+        islandHeroDot.setVisibility(View.GONE);
+        FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(dp(14), dp(14));
+        dotLp.gravity = Gravity.CENTER;
+        heroTile.addView(islandHeroDot, dotLp);
 
         islandHeroTitle = new TextView(this);
         islandHeroTitle.setTextColor(0xFFFFFFFF);
@@ -1161,6 +1181,28 @@ public final class IslandOverlayService extends Service {
     }
 
     /** Tiny equalizer by the cover: bars breathe while playing, rest flat while paused. */
+    /** Spins the hero disc while music plays expanded; pauses in place. */
+    private void syncHeroSpin(boolean spinning) {
+        if (islandHeroArt == null) return;
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) spinning = false;
+        if (spinning && !heroSpinning) {
+            heroSpinning = true;
+            if (heroSpinAnimator == null) {
+                heroSpinAnimator = android.animation.ObjectAnimator.ofFloat(
+                        islandHeroArt, "rotation", 0f, 360f);
+                heroSpinAnimator.setDuration(9000L);
+                heroSpinAnimator.setInterpolator(
+                        new android.view.animation.LinearInterpolator());
+                heroSpinAnimator.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+                heroSpinAnimator.setRepeatMode(android.animation.ValueAnimator.RESTART);
+            }
+            heroSpinAnimator.start();
+        } else if (!spinning && heroSpinning) {
+            heroSpinning = false;
+            if (heroSpinAnimator != null) heroSpinAnimator.pause();
+        }
+    }
+
     private void syncEqualizer(boolean playing) {
         if (islandEqBars == null) return;
         if (playing && QuickControls.batterySaver(this)) playing = false;
@@ -2014,6 +2056,7 @@ public final class IslandOverlayService extends Service {
             }
         }
         syncEqualizer(islandExpanded && "music".equals(islandKind) && shownPlaying);
+        syncHeroSpin(islandExpanded && "music".equals(islandKind) && shownPlaying);
         scheduleIslandMerge();
     }
 
@@ -2037,9 +2080,15 @@ public final class IslandOverlayService extends Service {
                 islandHeroArt.setImageBitmap(art);
                 islandHeroArt.setVisibility(View.VISIBLE);
                 islandHeroIcon.setVisibility(View.GONE);
+                if (islandHeroDot != null) {
+                    islandHeroDot.setVisibility(View.VISIBLE);
+                }
             } else {
                 islandHeroArt.setVisibility(View.GONE);
                 islandHeroIcon.setVisibility(View.VISIBLE);
+                if (islandHeroDot != null) {
+                    islandHeroDot.setVisibility(View.GONE);
+                }
             }
         }
     }

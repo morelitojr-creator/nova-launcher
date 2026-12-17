@@ -161,6 +161,9 @@ public class HomeActivity extends Activity {
     private ImageView dynamicIslandHeroArt, dynamicIslandHeroIcon;
     private TextView dynamicIslandHeroTitle, dynamicIslandHeroLine;
     private TextView dynamicIslandHeroPrev, dynamicIslandHeroNext;
+    private View dynamicIslandHeroDot;
+    private android.animation.ObjectAnimator heroSpinAnimator;
+    private boolean heroSpinning;
     private LinearLayout dynamicIslandHeroLyrics;
     private int heroRollGen;
     private View[] dynamicIslandEqBars;
@@ -1877,11 +1880,11 @@ public class HomeActivity extends Activity {
         dynamicIslandMusicRow.setVisibility(View.GONE);
 
         FrameLayout heroTile = new FrameLayout(this);
-        heroTile.setBackground(NovaTheme.pill(this, 16, 0x26FFFFFF, 0x2AFFFFFF));
+        heroTile.setBackground(NovaTheme.pill(this, 38, 0x26FFFFFF, 0x2AFFFFFF));
         heroTile.setClickable(true);
         heroTile.setContentDescription("Open music app");
         heroTile.setOnClickListener(v -> openDynamicIslandTarget());
-        LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(dp(52), dp(52));
+        LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(dp(76), dp(76));
         tileLp.bottomMargin = dp(4);
         heroLeft.addView(heroTile, tileLp);
 
@@ -1891,6 +1894,12 @@ public class HomeActivity extends Activity {
         heroArtBg.setColor(0x00000000);
         heroArtBg.setCornerRadius(dp(10));
         dynamicIslandHeroArt.setBackground(heroArtBg);
+        dynamicIslandHeroArt.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(android.view.View v,
+                                             android.graphics.Outline o) {
+                o.setOval(0, 0, v.getWidth(), v.getHeight());
+            }
+        });
         dynamicIslandHeroArt.setClipToOutline(true);
         dynamicIslandHeroArt.setVisibility(View.GONE);
         heroTile.addView(dynamicIslandHeroArt, new FrameLayout.LayoutParams(
@@ -1900,9 +1909,20 @@ public class HomeActivity extends Activity {
         dynamicIslandHeroIcon.setImageResource(R.drawable.ic_note);
         dynamicIslandHeroIcon.setColorFilter(0xFFFFCB66);
         dynamicIslandHeroIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        dynamicIslandHeroIcon.setPadding(dp(6), dp(6), dp(6), dp(6));
+        dynamicIslandHeroIcon.setPadding(dp(20), dp(20), dp(20), dp(20));
         heroTile.addView(dynamicIslandHeroIcon, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        dynamicIslandHeroDot = new View(this);
+        GradientDrawable dotBg = new GradientDrawable();
+        dotBg.setShape(GradientDrawable.OVAL);
+        dotBg.setColor(NovaTheme.BG);
+        dotBg.setStroke(dp(2), 0x33FFFFFF);
+        dynamicIslandHeroDot.setBackground(dotBg);
+        dynamicIslandHeroDot.setVisibility(View.GONE);
+        FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(dp(14), dp(14));
+        dotLp.gravity = Gravity.CENTER;
+        heroTile.addView(dynamicIslandHeroDot, dotLp);
 
         dynamicIslandHeroTitle = new TextView(this);
         dynamicIslandHeroTitle.setTextColor(TEXT);
@@ -2472,6 +2492,28 @@ public class HomeActivity extends Activity {
     }
 
     /** Tiny equalizer by the cover: bars breathe while playing, rest flat while paused. */
+    /** Spins the hero disc while music plays expanded; pauses in place. */
+    private void syncHeroSpin(boolean spinning) {
+        if (dynamicIslandHeroArt == null) return;
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) spinning = false;
+        if (spinning && !heroSpinning) {
+            heroSpinning = true;
+            if (heroSpinAnimator == null) {
+                heroSpinAnimator = android.animation.ObjectAnimator.ofFloat(
+                        dynamicIslandHeroArt, "rotation", 0f, 360f);
+                heroSpinAnimator.setDuration(9000L);
+                heroSpinAnimator.setInterpolator(
+                        new android.view.animation.LinearInterpolator());
+                heroSpinAnimator.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+                heroSpinAnimator.setRepeatMode(android.animation.ValueAnimator.RESTART);
+            }
+            heroSpinAnimator.start();
+        } else if (!spinning && heroSpinning) {
+            heroSpinning = false;
+            if (heroSpinAnimator != null) heroSpinAnimator.pause();
+        }
+    }
+
     private void syncEqualizer(boolean playing) {
         if (dynamicIslandEqBars == null) return;
         if (playing && QuickControls.batterySaver(this)) playing = false;
@@ -3037,6 +3079,7 @@ public class HomeActivity extends Activity {
             }
         }
         syncEqualizer(islandExpanded && "music".equals(islandKind) && shownPlaying);
+        syncHeroSpin(islandExpanded && "music".equals(islandKind) && shownPlaying);
         scheduleIslandMerge();
     }
 
@@ -3060,9 +3103,15 @@ public class HomeActivity extends Activity {
                 dynamicIslandHeroArt.setImageBitmap(art);
                 dynamicIslandHeroArt.setVisibility(View.VISIBLE);
                 dynamicIslandHeroIcon.setVisibility(View.GONE);
+                if (dynamicIslandHeroDot != null) {
+                    dynamicIslandHeroDot.setVisibility(View.VISIBLE);
+                }
             } else {
                 dynamicIslandHeroArt.setVisibility(View.GONE);
                 dynamicIslandHeroIcon.setVisibility(View.VISIBLE);
+                if (dynamicIslandHeroDot != null) {
+                    dynamicIslandHeroDot.setVisibility(View.GONE);
+                }
             }
         }
     }
