@@ -214,6 +214,7 @@ final class NovaMusicPane extends NovaToolPane {
     private boolean shuffleMode;
     private int repeatMode;
     private int sleepIdx;
+    private long sleepDeadlineMs;
     private float playSpeed = 1f;
     private Runnable sleepTimerTask;
     private TextView downloadBtn;
@@ -627,7 +628,10 @@ final class NovaMusicPane extends NovaToolPane {
             publishSession(false);
         }
         sleepIdx = 0;
+        sleepDeadlineMs = 0;
+        stopSleepFade();
         if (sleepBtn != null) sleepBtn.setText("Sleep off");
+        refreshTransportLabels();
         toast("Sleep timer \u2014 paused");
     };
         if (!localMode && !spotifyMode && !likedMode && player == null && !embedActive
@@ -5180,15 +5184,77 @@ final class NovaMusicPane extends NovaToolPane {
         toast(message);
     }
 
+    /** off -> 15m -> 30m -> 60m -> stop after this song -> off */
     private void cycleSleep() {
-        sleepIdx = (sleepIdx + 1) % 4;
-        long[] minutes = {0, 15, 30, 60};
+        sleepIdx = (sleepIdx + 1) % 5;
+        long[] minutes = {0, 15, 30, 60, 0};
         main.removeCallbacks(sleepTimerTask);
-        if (sleepIdx > 0) {
+        if (sleepIdx == 4) {
+            sleepDeadlineMs = 0;
+            sleepBtn.setText("Sleep end");
+            startSleepFade();
+        } else if (sleepIdx > 0) {
+            sleepDeadlineMs = android.os.SystemClock.uptimeMillis()
+                    + minutes[sleepIdx] * 60000L;
             main.postDelayed(sleepTimerTask, minutes[sleepIdx] * 60000L);
             sleepBtn.setText("Sleep " + minutes[sleepIdx] + "m");
+            startSleepFade();
         } else {
+            sleepDeadlineMs = 0;
             sleepBtn.setText("Sleep off");
+            stopSleepFade();
+        }
+    }
+
+    /** Last six seconds of whatever the sleep is waiting for: the timer, or
+     *  the current song when sleeping "end". Runs while armed, cheap. */
+    private final Runnable sleepFadeTick = new Runnable() {
+        @Override public void run() {
+            if (sleepIdx == 0) {
+                setPlaybackVolume(1f);
+                return;
+            }
+            long remaining = -1;
+            if (sleepIdx == 4) {
+                long dur = embedActive ? lastEmbedDurMs : safePlayerDuration();
+                long pos = embedActive ? lastEmbedPosMs : safePlayerPosition();
+                remaining = dur > 0 ? dur - pos : -1;
+            } else {
+                remaining = sleepDeadlineMs - android.os.SystemClock.uptimeMillis();
+            }
+            setPlaybackVolume(remaining < 0 ? 1f
+                    : Math.max(0f, Math.min(1f, remaining / 6000f)));
+            main.postDelayed(this, 400L);
+        }
+    };
+
+    private void startSleepFade() {
+        main.removeCallbacks(sleepFadeTick);
+        main.post(sleepFadeTick);
+    }
+
+    private void stopSleepFade() {
+        main.removeCallbacks(sleepFadeTick);
+        setPlaybackVolume(1f);
+    }
+
+    private int safePlayerDuration() {
+        try { return player != null ? player.getDuration() : 0; }
+        catch (RuntimeException ignored) { return 0; }
+    }
+
+    private int safePlayerPosition() {
+        try { return player != null ? player.getCurrentPosition() : 0; }
+        catch (RuntimeException ignored) { return 0; }
+    }
+
+    private void setPlaybackVolume(float v) {
+        if (embedActive && embedView != null) {
+            embedView.evaluateJavascript(
+                    "(function(){var v=document.querySelector('video');"
+                            + "if(v){try{v.volume=" + v + ";}catch(e){}}})()", null);
+        } else if (player != null) {
+            try { player.setVolume(v, v); } catch (RuntimeException ignored) { }
         }
     }
 
@@ -5247,6 +5313,10 @@ final class NovaMusicPane extends NovaToolPane {
     }
 
     private void handleTrackEnded() {
+        if (sleepIdx == 4) {
+            sleepStopAfterSong();
+            return;
+        }
         if (!markEndedOnce(playingTrack == null || playingTrack.videoId == null
                 ? null : playingTrack.videoId)) return;
         syncQueueToPlaying();
@@ -5281,6 +5351,22 @@ final class NovaMusicPane extends NovaToolPane {
             playPause.setText("Play");
             publishSession(false);
         }
+    }
+
+    /** Sleep mode 4: let the current song finish, then stop. */
+    private void sleepStopAfterSong() {
+        sleepIdx = 0;
+        sleepDeadlineMs = 0;
+        stopSleepFade();
+        if (sleepBtn != null) sleepBtn.setText("Sleep off");
+        if (embedActive && embedView != null) {
+            embedView.evaluateJavascript(EMBED_PAUSE_JS, null);
+        } else if (player != null) {
+            try { player.pause(); } catch (RuntimeException ignored) { }
+        }
+        playPause.setText("Play");
+        publishSession(false);
+        refreshTransportLabels();
     }
 
     private void togglePlay() {
