@@ -1,0 +1,45 @@
+TabCast Audio - Chrome extension (goes on your COMPUTER)
+
+Install
+1. Unzip tabcast-extension.zip into a folder you will keep.
+2. Open chrome://extensions
+3. Turn on "Developer mode" (top right).
+4. Click "Load unpacked" and pick the "extension" folder (the one containing manifest.json).
+5. Click the puzzle-piece icon and pin "TabCast Audio".
+
+Use
+1. Open the receiver on the Vivo and note the 8-character code.
+2. On the computer, open the tab that has the audio.
+3. Click the TabCast icon, type the code, click "Stream this tab".
+4. Tap Accept on the Vivo.
+You can close the popup; streaming continues. A green/ON badge means it is live.
+
+Auto-reconnect (v1.3)
+- If the connection is suddenly cut (network blip, phone app restart), the
+  extension keeps the capture and re-dials the phone with a backoff. The
+  phone receiver (launcher TabCast or PWA) stays armed after a cut and
+  accepts the next hello automatically - no tap needed on either side.
+- Before the first ever connection there is still a 60s no-answer limit.
+- Stop streaming (popup), Disconnect on the phone, or closing the streamed
+  tab still ends it for good.
+
+Troubleshooting
+- "No phone found": the PWA must be open, and the code must match.
+- "WebRTC failed": same Wi-Fi on both devices, VPN off. Guest/school/office Wi-Fi
+  often blocks device-to-device traffic. There is no TURN server in this build.
+- chrome:// pages and the Chrome Web Store cannot be captured. Try YouTube.
+- After editing any file, press the reload arrow on chrome://extensions.
+
+Screen on the phone (v1.1)
+- Tick "Show screen on phone", or tap "Show computer screen" on the phone.
+- Source "This tab" shows only the streamed tab. "Entire screen" shows the whole
+  display; Chrome may ask you on the computer to pick/confirm the screen.
+- While connected, the phone can turn video of the selected source on and off.
+
+Control from the phone (v1.2)
+- While streaming "This tab" with the screen on, tick "Allow control from phone".
+- Phone: tap = click, drag = scroll, hold = right-click. Use the box and keys to type.
+- Keep the streamed tab in front on the computer.
+- Chrome shows a "started debugging this browser" bar. That is normal; pressing
+  Cancel on it turns control off. Control also turns off when streaming stops.
+- Close DevTools on that tab if control won't switch on.

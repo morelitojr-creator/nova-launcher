@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<style>
+  body{width:280px;margin:0;padding:16px;background:#101418;color:#e8edf2;font:14px system-ui}
+  h1{font-size:15px;margin:0 0 14px}
+  label{display:block;color:#9aa8b5;margin-bottom:6px}
+  input[type=text]{box-sizing:border-box;width:100%;padding:10px;border-radius:8px;border:1px solid #34404b;background:#182029;color:#fff;font:600 20px ui-monospace,monospace;letter-spacing:4px;text-align:center;text-transform:uppercase}
+  .row{display:flex;gap:8px;align-items:center;color:#e8edf2;margin:14px 0}
+  button{width:100%;padding:10px;border:0;border-radius:8px;font-weight:600;cursor:pointer;background:#3ddc97;color:#062015}
+  button.stop{background:#ff6b6b;color:#2b0707}
+  select{flex:1;padding:8px;border-radius:8px;border:1px solid #34404b;background:#182029;color:#fff}
+  #status{margin-top:12px;color:#9aa8b5;line-height:1.4}
+</style>
+<h1>TabCast Audio</h1>
+<label for="code">Code shown on your phone</label>
+<input type="text" id="code" maxlength="8" autocomplete="off" spellcheck="false">
+<label class="row"><input type="checkbox" id="local"> Also play on this computer</label>
+<label class="row"><input type="checkbox" id="video"> Show screen on phone</label>
+<label class="row">Source
+  <select id="source"><option value="tab">This tab</option><option value="screen">Entire screen</option></select>
+</label>
+<label class="row"><input type="checkbox" id="control" disabled> Allow control from phone (this tab)</label>
+<button id="btn">Stream this tab</button>
+<div id="status">Not streaming</div>
+<script src="popup.js"></script>

@@ -466,7 +466,8 @@ These are NOVA's own panes — the "no floating windows" rule applies to *Androi
 
 TabCast (`NovaTabCastPane`, id `tabcast`): receiver for the user's TabCast Chrome extension. A WebView
 serving `assets/tabcast/` from the private origin `https://tabcast.nova.invalid/` (no hosted page);
-PeerJS signaling + WebRTC. The WebView lives in `TabCastService` (foreground service, like the music
+PeerJS signaling + WebRTC. The sender extension lives in `tabcast-extension/` (v1.3+: keeps capture and re-dials with backoff after a sudden cut).
+The WebView lives in `TabCastService` (foreground service, like the music
 embed): sized over the pane while visible, parked offscreen at full size otherwise (never load it at
 1x1 - Chromium locks in that viewport scale and renders super-zoomed), so minimizing,
 closing the window, or leaving NOVA keeps the stream playing in the background. Only the in-page
