@@ -545,7 +545,7 @@ public final class MusicPlaybackService extends Service {
                     .setState(playing ? PlaybackState.STATE_PLAYING
                                     : PlaybackState.STATE_PAUSED,
                             position, playing ? 1f : 0f,
-                            android.os.SystemClock.uptimeMillis())
+                            android.os.SystemClock.elapsedRealtime())
                     .build());
             session.setActive(true);
         } catch (RuntimeException ignored) { }

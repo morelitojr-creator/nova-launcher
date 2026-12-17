@@ -3680,7 +3680,7 @@ final class NovaMusicPane extends NovaToolPane {
                     .setState(playing ? android.media.session.PlaybackState.STATE_PLAYING
                                     : android.media.session.PlaybackState.STATE_PAUSED,
                             position, playing ? 1f : 0f,
-                            android.os.SystemClock.uptimeMillis())
+                            android.os.SystemClock.elapsedRealtime())
                     .build());
             mediaSession.setActive(true);
         } catch (RuntimeException ignored) { }
@@ -4763,6 +4763,8 @@ final class NovaMusicPane extends NovaToolPane {
         lastEmbedPlaying = false;
     }
 
+    private long lastSessionPublishMs;
+
     private final Runnable seekTick = new Runnable() {
         @Override public void run() {
             if (!embedActive && player == null) return;
@@ -4855,6 +4857,22 @@ final class NovaMusicPane extends NovaToolPane {
                         }
                     } catch (RuntimeException ignored) { }
                 }
+            }
+            // Keep the session (island / lock screen / Bluetooth) fresh while
+            // playing: without this its position stayed frozen at the
+            // track-start publish. The background service already does this
+            // every second; the foreground pane never did.
+            long publishNowMs = android.os.SystemClock.uptimeMillis();
+            if (publishNowMs - lastSessionPublishMs >= 4000L) {
+                lastSessionPublishMs = publishNowMs;
+                boolean playingNow;
+                try {
+                    playingNow = embedActive ? lastEmbedPlaying
+                            : (player != null && player.isPlaying());
+                } catch (RuntimeException ignored) {
+                    playingNow = false;
+                }
+                publishSession(playingNow);
             }
             main.postDelayed(this, 500L);
         }
