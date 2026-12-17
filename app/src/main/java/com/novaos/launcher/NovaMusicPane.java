@@ -793,6 +793,9 @@ final class NovaMusicPane extends NovaToolPane {
         actions.add(new SheetAction("Radio", () -> startRadio()));
         actions.add(new SheetAction(speedLabel(), () -> cycleSpeed()));
         actions.add(new SheetAction("Share card", () -> shareCurrentCard()));
+        if (!lyricLines.isEmpty()) {
+            actions.add(new SheetAction("Karaoke", () -> toggleKaraoke()));
+        }
         String artist = artistOf(t);
         if (!artist.isEmpty()) {
             actions.add(new SheetAction("Go to artist", () -> openArtistSheet(artist)));
@@ -1727,6 +1730,134 @@ final class NovaMusicPane extends NovaToolPane {
             rebuildQueueList();
             if (sheetLyricsShown) toggleSheetLyrics();
         }
+    }
+
+    // ---- full-screen karaoke ----
+
+    private void toggleKaraoke() {
+        if (karaokeView == null) buildKaraoke();
+        if (karaokeView == null) return;
+        if (karaokeView.getVisibility() == VISIBLE) {
+            karaokeView.animate().cancel();
+            karaokeView.animate().alpha(0f).setDuration(160L)
+                    .withEndAction(() -> karaokeView.setVisibility(GONE)).start();
+            return;
+        }
+        if (lyricLines.isEmpty()) fetchLyricsForCurrent();
+        karaokeIdx = -2;
+        karaokeView.setVisibility(VISIBLE);
+        karaokeView.setAlpha(0f);
+        karaokeView.animate().alpha(1f).setDuration(200L).start();
+        updateKaraoke(currentPosMs());
+    }
+
+    private long currentPosMs() {
+        if (embedActive) return lastEmbedPosMs;
+        if (player != null) {
+            try { return player.getCurrentPosition(); } catch (RuntimeException e) { return 0; }
+        }
+        return 0;
+    }
+
+    private void buildKaraoke() {
+        karaokeView = new FrameLayout(context);
+        karaokeView.setBackgroundColor(MUSIC_BG);
+        karaokeView.setVisibility(GONE);
+        karaokeView.setOnClickListener(v -> toggleKaraoke());
+
+        ImageView close = iconButton(R.drawable.ic_collapse, "Close lyrics");
+        close.setColorFilter(NovaTheme.DIM);
+        FrameLayout.LayoutParams closeLp = new FrameLayout.LayoutParams(dp(44), dp(44));
+        closeLp.gravity = Gravity.TOP | Gravity.END;
+        closeLp.topMargin = dp(14);
+        closeLp.rightMargin = dp(14);
+        close.setOnClickListener(v -> toggleKaraoke());
+        karaokeView.addView(close, closeLp);
+
+        LinearLayout box = new LinearLayout(context);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(28), dp(28), dp(28), dp(28));
+
+        karaokeTitle = text("", 12f, NovaTheme.DIM);
+        karaokeTitle.setGravity(Gravity.CENTER);
+        karaokeTitle.setSingleLine(true);
+        karaokeTitle.setEllipsize(TextUtils.TruncateAt.END);
+        box.addView(karaokeTitle, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        karaokeCurrent = text("", 32f, NovaTheme.TEXT);
+        karaokeCurrent.setTypeface(NovaType.strong());
+        karaokeCurrent.setGravity(Gravity.CENTER);
+        karaokeCurrent.setLineSpacing(dp(6), 1.1f);
+        karaokeCurrent.setPadding(0, dp(48), 0, dp(16));
+        LinearLayout.LayoutParams curLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        curLp.topMargin = dp(40);
+        box.addView(karaokeCurrent, curLp);
+
+        karaokeNext = text("", 17f, NovaTheme.DIM);
+        karaokeNext.setGravity(Gravity.CENTER);
+        karaokeNext.setLineSpacing(dp(4), 1.1f);
+        box.addView(karaokeNext, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        karaokeCurrent.setOnClickListener(v -> seekKaraokeLine(karaokeCurrent));
+        karaokeNext.setOnClickListener(v -> seekKaraokeLine(karaokeNext));
+
+        FrameLayout.LayoutParams boxLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        boxLp.gravity = Gravity.CENTER;
+        karaokeView.addView(box, boxLp);
+        addView(karaokeView, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void seekKaraokeLine(TextView line) {
+        int idx = line == karaokeNext ? karaokeNextIdx : karaokeCurIdx;
+        if (idx < 0 || idx >= lyricTimes.size()) return;
+        long at = lyricTimes.get(idx);
+        if (at < 0) return;
+        seekToPosition((int) at);
+        updateLyricsHighlight(at);
+        updateLyricPreview(at / 1000.0);
+    }
+
+    /** Current line large, next line dim below; both fade when they change. */
+    private void updateKaraoke(long posMs) {
+        if (karaokeView == null || karaokeView.getVisibility() != VISIBLE) return;
+        if (lyricLines.isEmpty()) {
+            karaokeView.setVisibility(GONE);
+            return;
+        }
+        Track ct = currentTrack();
+        String title = ct != null ? ct.title : currentTitle;
+        String sub = ct != null ? artistOf(ct) : "";
+        setTextFading(karaokeTitle, TextUtils.isEmpty(sub) || TextUtils.isEmpty(title)
+                ? (title == null ? "" : title) : title + "  \u00b7  " + sub);
+        int idx = -1;
+        for (int i = 0; i < lyricTimes.size(); i++) {
+            if (lyricTimes.get(i) <= posMs) idx = i;
+            else break;
+        }
+        if (idx < 0) idx = 0;
+        if (idx >= lyricLines.size()) idx = lyricLines.size() - 1;
+        if (idx == karaokeIdx) return;
+        karaokeIdx = idx;
+        karaokeCurIdx = idx;
+        karaokeNextIdx = idx + 1 < lyricLines.size() ? idx + 1 : -1;
+        setTextFading(karaokeCurrent, lyricLines.get(idx));
+        setTextFading(karaokeNext, idx + 1 < lyricLines.size() ? lyricLines.get(idx + 1) : "");
+    }
+
+    private void setTextFading(TextView view, String text) {
+        if (view == null) return;
+        if (text == null) text = "";
+        if (view.getText() != null && text.contentEquals(view.getText())) return;
+        view.setText(text);
+        view.animate().cancel();
+        view.setAlpha(0f);
+        view.animate().alpha(1f).setDuration(300L).start();
     }
 
     private void toggleSheetLyrics() {
@@ -3454,6 +3585,7 @@ final class NovaMusicPane extends NovaToolPane {
     }
 
     private void updateLyricsHighlight(long posMs) {
+        updateKaraoke(posMs);
         if (lyricLines.isEmpty()) return;
         int idx = -1;
         for (int i = 0; i < lyricTimes.size(); i++) {
@@ -6735,6 +6867,10 @@ final class NovaMusicPane extends NovaToolPane {
         islandLyricTimes = new ArrayList<>();
         islandLyricKey = "";
         lyricHighlighted = -1; lyricShownIdx = -2;
+        karaokeIdx = -2;
+        if (karaokeView != null && karaokeView.getVisibility() == VISIBLE) {
+            karaokeView.setVisibility(GONE);
+        }
         if (lyricsView != null) {
             lyricsView.setText("");
             lyricsView.setVisibility(GONE);
@@ -6960,6 +7096,10 @@ final class NovaMusicPane extends NovaToolPane {
     private android.animation.ValueAnimator lyricFade;
     private float lyricTouchY;
     private long lyricTouchAt;
+    private FrameLayout karaokeView;
+    private TextView karaokeTitle, karaokeCurrent, karaokeNext;
+    private int karaokeIdx = -2;
+    private int karaokeCurIdx = -1, karaokeNextIdx = -1;
 
     /** Tap a synced line to jump playback to its timestamp. */
     private void seekLyricLine(float y) {
