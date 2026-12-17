@@ -332,48 +332,11 @@ final class NovaMusicPane extends NovaToolPane {
         status.setPadding(dp(4), dp(8), dp(4), dp(4));
         setStatus("");
 
-        LinearLayout tabs = row();
-        tabs.setPadding(0, 0, 0, 0);
-        LinearLayout.LayoutParams tabsLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
-        tabsLp.topMargin = dp(8);
-        android.widget.HorizontalScrollView tabsScroll =
-                new android.widget.HorizontalScrollView(context);
-        tabsScroll.setHorizontalScrollBarEnabled(false);
-        tabsScroll.addView(tabs, new android.widget.HorizontalScrollView.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        page.addView(tabsScroll, tabsLp);
-        TextView ytTab = deskButton("YouTube", true);
-        TextView localTab = deskButton("On device", false);
-        TextView likedTab = deskButton("Liked", false);
-        TextView spotTab = deskButton("Spotify", false);
-        LinearLayout.LayoutParams ytLp = new LinearLayout.LayoutParams(dp(96), -1);
-        ytLp.rightMargin = 0;
-        tabs.addView(ytTab, ytLp);
-        LinearLayout.LayoutParams localLp = new LinearLayout.LayoutParams(dp(96), -1);
-        localLp.leftMargin = dp(6);
-        tabs.addView(localTab, localLp);
-        LinearLayout.LayoutParams likedLp = new LinearLayout.LayoutParams(dp(96), -1);
-        likedLp.leftMargin = dp(6);
-        tabs.addView(likedTab, likedLp);
-        TextView spotTabRef = spotTab;
-        LinearLayout.LayoutParams spotLp = new LinearLayout.LayoutParams(dp(96), -1);
-        spotLp.leftMargin = dp(6);
-        tabs.addView(spotTab, spotLp);
-        TextView libraryTab = deskButton("Library", false);
-        LinearLayout.LayoutParams libraryLp = new LinearLayout.LayoutParams(dp(96), -1);
-        libraryLp.leftMargin = dp(6);
-        tabs.addView(libraryTab, libraryLp);
-        tabBtns[0] = ytTab;
-        tabBtns[1] = localTab;
-        tabBtns[2] = likedTab;
-        tabBtns[3] = spotTabRef;
-        tabBtns[4] = libraryTab;
-        ytTab.setOnClickListener(v -> selectTab(0));
-        localTab.setOnClickListener(v -> selectTab(1));
-        spotTab.setOnClickListener(v -> selectTab(3));
-        likedTab.setOnClickListener(v -> selectTab(2));
-        libraryTab.setOnClickListener(v -> selectTab(4));
+        TextView topMusic = text("Music", 13f, NovaTheme.TEXT);
+        topMusic.setTypeface(NovaType.strong());
+        topMusic.setPadding(dp(4), dp(8), dp(4), dp(6));
+        page.addView(topMusic, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
 
         page.addView(status);
 
@@ -576,6 +539,32 @@ final class NovaMusicPane extends NovaToolPane {
         playerBarLp.topMargin = dp(8);
         playerBarLp.bottomMargin = dp(2);
         page.addView(playerBar, playerBarLp);
+        LinearLayout bottomBar = row();
+        bottomBar.setPadding(0, 0, 0, 0);
+        TextView bottomHome = deskButton("Home", false);
+        TextView bottomSearch = deskButton("Search", false);
+        TextView bottomLibrary = deskButton("Library", false);
+        TextView bottomLiked = deskButton("Liked", false);
+        LinearLayout.LayoutParams bottomHomeLp = new LinearLayout.LayoutParams(dp(64), -1);
+        bottomHomeLp.rightMargin = dp(6);
+        bottomBar.addView(bottomHome, bottomHomeLp);
+        LinearLayout.LayoutParams bottomSearchLp = new LinearLayout.LayoutParams(dp(64), -1);
+        bottomSearchLp.leftMargin = dp(6);
+        bottomBar.addView(bottomSearch, bottomSearchLp);
+        LinearLayout.LayoutParams bottomLibraryLp = new LinearLayout.LayoutParams(dp(64), -1);
+        bottomLibraryLp.leftMargin = dp(6);
+        bottomBar.addView(bottomLibrary, bottomLibraryLp);
+        LinearLayout.LayoutParams bottomLikedLp = new LinearLayout.LayoutParams(dp(64), -1);
+        bottomLikedLp.leftMargin = dp(6);
+        bottomBar.addView(bottomLiked, bottomLikedLp);
+        bottomHome.setOnClickListener(v -> selectTab(0));
+        bottomSearch.setOnClickListener(v -> search());
+        bottomLibrary.setOnClickListener(v -> selectTab(4));
+        bottomLiked.setOnClickListener(v -> selectTab(2));
+        LinearLayout.LayoutParams bottomBarLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
+        bottomBarLp.topMargin = dp(4);
+        page.addView(bottomBar, bottomBarLp);
 
         mediaSession = new android.media.session.MediaSession(context, "NovaMusic");
         sessionCallback = new android.media.session.MediaSession.Callback() {
@@ -3373,6 +3362,7 @@ final class NovaMusicPane extends NovaToolPane {
 
     private void restyleTabs(TextView active, TextView... all) {
         for (TextView tab : all) {
+            if (tab == null) continue;
             boolean on = tab == active;
             tab.setBackground(on ? accent(18) : cell(18));
             tab.setTextColor(on ? NovaTheme.BG : NovaTheme.TEXT);
