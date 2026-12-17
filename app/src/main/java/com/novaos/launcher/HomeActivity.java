@@ -162,6 +162,10 @@ public class HomeActivity extends Activity {
     private TextView dynamicIslandHeroTitle, dynamicIslandHeroLine;
     private TextView dynamicIslandHeroPrev, dynamicIslandHeroNext;
     private View dynamicIslandHeroDot;
+    private GradientDrawable adaptiveTint;
+    private ValueAnimator adaptiveAnimator;
+    private int adaptiveTop;
+    private int adaptiveBottom;
     private android.animation.ObjectAnimator heroSpinAnimator;
     private boolean heroSpinning;
     private LinearLayout dynamicIslandHeroLyrics;
@@ -1869,8 +1873,19 @@ public class HomeActivity extends Activity {
         dynamicIsland = new LinearLayout(this);
         dynamicIsland.setOrientation(LinearLayout.VERTICAL);
         dynamicIsland.setPadding(dp(12), dp(6), dp(12), dp(6));
-        dynamicIsland.setBackground(NovaTheme.glassStrong(this, 26));
+        adaptiveTint = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0, 0});
+        adaptiveTint.setCornerRadius(dp(26));
+        dynamicIsland.setBackground(new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{
+                        NovaTheme.glassStrong(this, 26), adaptiveTint}));
         NovaTheme.elevate(dynamicIsland, this, 16);
+        dynamicIsland.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(android.view.View v,
+                                             android.graphics.Outline o) {
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(26));
+            }
+        });
         dynamicIsland.setClickable(true);
         dynamicIsland.setContentDescription("NOVA Dynamic Island. Tap to expand controls; long press to hide it.");
 
@@ -3198,9 +3213,85 @@ public class HomeActivity extends Activity {
     }
 
     /** Applies cover art exactly once per change (no per-render visibility churn). */
+
+    /** Dominant colour of the art (saturation-weighted 4-bit histogram). */
+    private int dominantColor(android.graphics.Bitmap art) {
+        try {
+            android.graphics.Bitmap small = android.graphics.Bitmap.createScaledBitmap(
+                    art, 24, 24, true);
+            int w = small.getWidth();
+            int h = small.getHeight();
+            int[] px = new int[w * h];
+            small.getPixels(px, 0, w, 0, 0, w, h);
+            if (small != art) small.recycle();
+            java.util.HashMap<Integer, long[]> buckets = new java.util.HashMap<>();
+            for (int p : px) {
+                int r = (p >> 16) & 0xFF;
+                int g = (p >> 8) & 0xFF;
+                int b = p & 0xFF;
+                int mx = Math.max(r, Math.max(g, b));
+                int mn = Math.min(r, Math.min(g, b));
+                float sat = mx == 0 ? 0f : (mx - mn) / (float) mx;
+                float lum = (0.299f * r + 0.587f * g + 0.114f * b) / 255f;
+                if (lum < 0.04f) continue;
+                int key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
+                long[] acc = buckets.get(key);
+                if (acc == null) {
+                    acc = new long[4];
+                    buckets.put(key, acc);
+                }
+                int weight = (int) (30 + sat * 170);
+                acc[0] += (long) r * weight;
+                acc[1] += (long) g * weight;
+                acc[2] += (long) b * weight;
+                acc[3] += weight;
+            }
+            long[] best = null;
+            for (long[] acc : buckets.values()) {
+                if (best == null || acc[3] > best[3]) best = acc;
+            }
+            if (best == null || best[3] == 0) return 0xFF808080;
+            int r = (int) (best[0] / best[3]);
+            int g = (int) (best[1] / best[3]);
+            int b = (int) (best[2] / best[3]);
+            return 0xFF000000 | (r << 16) | (g << 8) | b;
+        } catch (RuntimeException ignored) {
+            return 0xFF808080;
+        }
+    }
+
+    /** Fades the island tint layer to the art's dominant colour (or clear). */
+    private void applyAdaptiveTint(android.graphics.Bitmap art) {
+        int top = 0;
+        int bottom = 0;
+        if (art != null) {
+            int dom = dominantColor(art);
+            top = (dom & 0x00FFFFFF) | 0x59000000;
+            bottom = (dom & 0x00FFFFFF) | 0x33000000;
+        }
+        if (top == adaptiveTop && bottom == adaptiveBottom) return;
+        if (adaptiveAnimator != null) adaptiveAnimator.cancel();
+        final int fromTop = adaptiveTop;
+        final int fromBottom = adaptiveBottom;
+        final int toTop = top;
+        final int toBottom = bottom;
+        adaptiveAnimator = ValueAnimator.ofFloat(0f, 1f);
+        adaptiveAnimator.setDuration(600L);
+        adaptiveAnimator.addUpdateListener(a -> {
+            float f = (Float) a.getAnimatedValue();
+            adaptiveTop = (Integer) new android.animation.ArgbEvaluator().evaluate(f, fromTop, toTop);
+            adaptiveBottom = (Integer) new android.animation.ArgbEvaluator().evaluate(
+                    f, fromBottom, toBottom);
+            if (adaptiveTint != null) {
+                adaptiveTint.setColors(new int[]{adaptiveTop, adaptiveBottom});
+            }
+        });
+        adaptiveAnimator.start();
+    }
     private void applyIslandArt(android.graphics.Bitmap art) {
         if (art == lastShownArt) return;
         lastShownArt = art;
+        applyAdaptiveTint(art);
         if (dynamicIslandArt != null) {
             if (art != null) {
                 dynamicIslandArt.setImageBitmap(art);
