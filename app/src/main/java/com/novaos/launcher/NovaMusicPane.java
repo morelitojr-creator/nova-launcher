@@ -622,6 +622,10 @@ final class NovaMusicPane extends NovaToolPane {
                 syncQueueToPlaying();
                 if (queueIndex > 0) playAt(queueIndex - 1);
             }
+            @Override public void onSeekTo(long pos) {
+                lastEmbedPosMs = pos;
+                seekToPosition((int) pos);
+            }
             @Override public void onStop() {
                 stopPlayer();
                 playPause.setText("Play");
@@ -3676,6 +3680,7 @@ final class NovaMusicPane extends NovaToolPane {
                             | android.media.session.PlaybackState.ACTION_PAUSE
                             | android.media.session.PlaybackState.ACTION_SKIP_TO_NEXT
                             | android.media.session.PlaybackState.ACTION_SKIP_TO_PREVIOUS
+                            | android.media.session.PlaybackState.ACTION_SEEK_TO
                             | android.media.session.PlaybackState.ACTION_STOP)
                     .setState(playing ? android.media.session.PlaybackState.STATE_PLAYING
                                     : android.media.session.PlaybackState.STATE_PAUSED,

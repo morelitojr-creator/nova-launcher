@@ -225,6 +225,7 @@ public final class MusicPlaybackService extends Service {
                 @Override public void onStop() { clearHeldAndRelease(); }
                 @Override public void onSkipToNext() { skipToNext(); }
                 @Override public void onSkipToPrevious() { skipToPrevious(); }
+                @Override public void onSeekTo(long pos) { seekHeldTo(pos); }
             });
             return;
         }
@@ -235,6 +236,7 @@ public final class MusicPlaybackService extends Service {
             @Override public void onStop() { clearHeldAndRelease(); }
             @Override public void onSkipToNext() { skipToNext(); }
             @Override public void onSkipToPrevious() { skipToPrevious(); }
+            @Override public void onSeekTo(long pos) { seekHeldTo(pos); }
         });
         heldSession.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS
                 | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
@@ -415,6 +417,20 @@ public final class MusicPlaybackService extends Service {
         NovaMusicPane.dbg("bg advance -> " + heldTitle);
     }
 
+    /** Seek from the island bar / lock screen while the pane may be detached. */
+    private void seekHeldTo(long posMs) {
+        if (posMs < 0) posMs = 0;
+        if (heldEmbedActive && heldEmbedView != null) {
+            embedPosMs = posMs;
+            heldEmbedView.evaluateJavascript(
+                    "(function(){var v=document.querySelector('video');"
+                            + "if(v){try{v.currentTime=" + (posMs / 1000d) + ";}catch(e){}}})()", null);
+        } else if (heldPlayer != null) {
+            try { heldPlayer.seekTo((int) posMs); } catch (RuntimeException ignored) { }
+        }
+        updateSession(heldPlaying);
+    }
+
     /** Skip from the notification / headset while the pane is detached.
      *  Only the embed queue can be advanced from here. */
     private void skipToNext() {
@@ -541,7 +557,8 @@ public final class MusicPlaybackService extends Service {
                     .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
                             | PlaybackState.ACTION_STOP
                             | PlaybackState.ACTION_SKIP_TO_NEXT
-                            | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
+                            | PlaybackState.ACTION_SKIP_TO_PREVIOUS
+                            | PlaybackState.ACTION_SEEK_TO)
                     .setState(playing ? PlaybackState.STATE_PLAYING
                                     : PlaybackState.STATE_PAUSED,
                             position, playing ? 1f : 0f,
