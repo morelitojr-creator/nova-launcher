@@ -103,6 +103,7 @@ public final class IslandOverlayService extends Service {
     };
     private TextView islandSeekCur, islandSeekDur;
     private android.graphics.Bitmap lastShownArt;
+    private int artMorphGen;
     private boolean lastShownPlaying;
     private boolean hasShownPlaying;
     private long lastSeekDurationMs;
@@ -1507,7 +1508,13 @@ public final class IslandOverlayService extends Service {
                 && !state.customActionLabels.isEmpty();
         if (islandControls != null) islandControls.setVisibility(expanded ? View.VISIBLE : View.GONE);
         if (islandNavRow != null) islandNavRow.setVisibility(expanded && navSurfaceHidden() ? View.VISIBLE : View.GONE);
-        if (islandMusicRow != null) islandMusicRow.setVisibility(expanded && music ? View.VISIBLE : View.GONE);
+        if (islandMusicRow != null) {
+            int musicRowBefore = islandMusicRow.getVisibility();
+            islandMusicRow.setVisibility(expanded && music ? View.VISIBLE : View.GONE);
+            if (expanded && music && musicRowBefore != View.VISIBLE) {
+                fadeInRow(islandHeroTitle, musicRowBefore);
+            }
+        }
         if (islandSeekRow != null) islandSeekRow.setVisibility(expanded && musicSeek ? View.VISIBLE : View.GONE);
         if (islandCustomWrap != null) islandCustomWrap.setVisibility(expanded && showCustom ? View.VISIBLE : View.GONE);
     }
@@ -2075,8 +2082,8 @@ public final class IslandOverlayService extends Service {
             setTextIfChanged(islandTitle, state.musicTitle);
             String line = (shownPlaying ? "Now playing" : "Paused")
                     + (TextUtils.isEmpty(state.musicDetail) ? "" : " · " + state.musicDetail);
-            setTextIfChanged(islandDetail, islandExpanded
-                    ? appendStatus(line, batteryStatus) : line);
+            // Music detail: no battery/charging suffix (per scope decision).
+            setTextIfChanged(islandDetail, line);
             islandPackage = state.musicPackage;
             artToShow = state.musicArt;
             String heroLine = !TextUtils.isEmpty(state.musicLyrics) ? state.musicLyrics
@@ -2269,33 +2276,84 @@ public final class IslandOverlayService extends Service {
         if (art == lastShownArt) return;
         lastShownArt = art;
         applyAdaptiveTint(art);
-        if (islandArt != null) {
-            if (art != null) {
-                islandArt.setImageBitmap(art);
-                islandArt.setVisibility(View.VISIBLE);
-            } else {
-                islandArt.setVisibility(View.GONE);
+        if (islandArt != null && art != null) {
+            islandArt.setImageBitmap(art);
+        }
+        if (islandHeroArt != null && art != null) {
+            islandHeroArt.setImageBitmap(art);
+        }
+        morphArtSwap(art != null);
+    }
+
+    /** Cross-fades the pill icon into the pill art and the hero placeholder
+     *  into the disc (the icon slides down as the replacement fades in)
+     *  instead of swapping them instantly. */
+    private void morphArtSwap(boolean showArt) {
+        int gen = ++artMorphGen;
+        View icon = islandIcon;
+        View art = islandArt;
+        View heroIcon = islandHeroIcon;
+        View heroArt = islandHeroArt;
+        View dot = islandHeroDot;
+        if (icon != null) {
+            icon.setAlpha(showArt ? 1f : 0f);
+            icon.setTranslationY(0f);
+            icon.setVisibility(View.VISIBLE);
+            icon.animate().cancel();
+        }
+        if (art != null) {
+            art.setAlpha(showArt ? 0f : 1f);
+            art.setTranslationY(0f);
+            art.setVisibility(View.VISIBLE);
+            art.animate().cancel();
+        }
+        if (heroIcon != null) {
+            heroIcon.setAlpha(showArt ? 1f : 0f);
+            heroIcon.setTranslationY(0f);
+            heroIcon.setVisibility(View.VISIBLE);
+            heroIcon.animate().cancel();
+        }
+        if (heroArt != null) {
+            heroArt.setAlpha(showArt ? 0f : 1f);
+            heroArt.setTranslationY(0f);
+            heroArt.setVisibility(View.VISIBLE);
+            heroArt.animate().cancel();
+        }
+        if (icon != null && showArt) {
+            icon.animate().alpha(0f).translationY(dp(6)).setDuration(260L).start();
+        }
+        if (icon != null && !showArt) {
+            icon.animate().alpha(1f).setDuration(260L).start();
+        }
+        if (art != null && showArt) {
+            art.animate().alpha(1f).setDuration(260L).start();
+        }
+        if (art != null && !showArt) {
+            art.animate().alpha(0f).setDuration(260L).start();
+        }
+        if (heroIcon != null && showArt) {
+            heroIcon.animate().alpha(0f).setDuration(260L).start();
+        }
+        if (heroIcon != null && !showArt) {
+            heroIcon.animate().alpha(1f).setDuration(260L).start();
+        }
+        if (heroArt != null && showArt) {
+            heroArt.animate().alpha(1f).setDuration(260L).start();
+        }
+        if (heroArt != null && !showArt) {
+            heroArt.animate().alpha(0f).setDuration(260L).start();
+        }
+        final Runnable settle = new Runnable() {
+            @Override public void run() {
+                if (gen != artMorphGen) return;
+                if (icon != null) icon.setVisibility(showArt ? View.GONE : View.VISIBLE);
+                if (art != null) art.setVisibility(showArt ? View.VISIBLE : View.GONE);
+                if (heroIcon != null) heroIcon.setVisibility(showArt ? View.GONE : View.VISIBLE);
+                if (heroArt != null) heroArt.setVisibility(showArt ? View.VISIBLE : View.GONE);
+                if (dot != null) dot.setVisibility(showArt ? View.VISIBLE : View.GONE);
             }
-        }
-        if (islandIcon != null) {
-            islandIcon.setVisibility(art != null ? View.GONE : View.VISIBLE);
-        }
-        if (islandHeroArt != null && islandHeroIcon != null) {
-            if (art != null) {
-                islandHeroArt.setImageBitmap(art);
-                islandHeroArt.setVisibility(View.VISIBLE);
-                islandHeroIcon.setVisibility(View.GONE);
-                if (islandHeroDot != null) {
-                    islandHeroDot.setVisibility(View.VISIBLE);
-                }
-            } else {
-                islandHeroArt.setVisibility(View.GONE);
-                islandHeroIcon.setVisibility(View.VISIBLE);
-                if (islandHeroDot != null) {
-                    islandHeroDot.setVisibility(View.GONE);
-                }
-            }
-        }
+        };
+        handler.postDelayed(settle, 300L);
     }
 
     private String appendStatus(String line, String status) {
