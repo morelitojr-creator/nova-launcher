@@ -119,6 +119,13 @@
             android:name=".MusicPlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+        <!-- TabCast receiver: foreground service hosting the receiver WebView in its own
+             1x1 overlay window when the pane is hidden, so casting keeps playing (and
+             auto-reconnects) while NOVA is in the background. -->
+        <service
+            android:name=".TabCastService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
         <service
             android:name=".AlarmRingService"
             android:exported="false" />

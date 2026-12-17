@@ -466,7 +466,14 @@ These are NOVA's own panes — the "no floating windows" rule applies to *Androi
 
 TabCast (`NovaTabCastPane`, id `tabcast`): receiver for the user's TabCast Chrome extension. A WebView
 serving `assets/tabcast/` from the private origin `https://tabcast.nova.invalid/` (no hosted page);
-PeerJS signaling + WebRTC. Closing the window destroys the WebView and ends the stream.
+PeerJS signaling + WebRTC. The WebView lives in `TabCastService` (foreground service, like the music
+embed): sized over the pane while visible, collapsed to a 1x1 overlay otherwise, so minimizing,
+closing the window, or leaving NOVA keeps the stream playing in the background. Only the in-page
+Disconnect or the service notification's Disconnect tears it down (no overlay permission = embedded
+foreground-only fallback in the pane). Fail-safe reconnect: `app.js` retries signaling with backoff,
+and a sudden cut (data/media close, ICE `failed`, dead ICE >8 s) keeps trust persisted in
+localStorage so the sender's next hello is auto-accepted; the service watchdog polls
+`__tabcastHealth` every 4 s and calls `__tabCastRecover` when signaling/media/audio look dead.
 
 ### NOVA Keys (`NovaImeService`)
 Glide typing (spatial dictionary decode), suggestions from bundled EN+Taglish wordlist +

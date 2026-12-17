@@ -3,6 +3,10 @@ package com.novaos.launcher;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Color;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -14,39 +18,68 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 
 /**
- * TabCast receiver: plays audio/video streamed from the TabCast Chrome extension.
- * The page ships in assets/tabcast and is served from a private https origin, so it
- * opens without a network round trip; only signaling and WebRTC use the network.
- * Closing the window detaches the pane and ends the stream; minimizing keeps it playing.
+ * TabCast receiver pane: a placeholder for the WebView owned by
+ * TabCastService. While the pane is visible the service sizes its overlay
+ * window exactly over this pane; when the pane is minimized, closed, or
+ * NOVA is backgrounded the overlay collapses to 1x1 and the stream keeps
+ * playing (the service notifies on-state). Detaching this pane never ends
+ * the stream - only the in-page Disconnect button or the notification's
+ * Disconnect action does.
+ *
+ * Without "Display over other apps" the overlay window cannot be created,
+ * so the pane embeds its own WebView as before (foreground only; the
+ * page-side auto-reconnect still applies while it is open).
+ * The page ships in assets/tabcast, served from a private https origin.
  */
 final class NovaTabCastPane extends NovaToolPane {
     private static final String HOST = "tabcast.nova.invalid";
+    private static final long WATCHER_MS = 2500L;
+
+    /** Chromium pauses/throttles hidden pages; keeping the 1x1 background
+     *  surface reporting visible is what lets audio continue in the
+     *  background (same trick as the music embed). */
+    private static final String VISIBILITY_SPOOF_JS =
+            "(function(){try{Object.defineProperty(document,'hidden',"
+                    + "{get:function(){return false;},configurable:true});}catch(e){}"
+                    + "try{Object.defineProperty(document,'visibilityState',"
+                    + "{get:function(){return 'visible';},configurable:true});}catch(e){}"
+                    + "try{document.hasFocus=function(){return true;};}catch(e){}})()";
+
     private WebView webView;
+    private boolean overlayMode;
+    private boolean fallback;
+    private android.view.ViewTreeObserver windowObserver;
+    private final Handler handler = new Handler(Looper.getMainLooper());
 
     NovaTabCastPane(Context context) {
         super(context);
         setBackgroundColor(0xFF0A0B0D);
     }
 
+    /** The shared receiver WebView: private-origin asset serving, media
+     *  autoplay, and (when bridge is given) the TabCastService state
+     *  bridge. TabCastService calls this with the application context. */
     @SuppressLint("SetJavaScriptEnabled")
-    private void start() {
-        if (webView != null) return;
-        try {
-            webView = new WebView(context);
-        } catch (RuntimeException e) {
-            addView(text("Android System WebView unavailable", 14f, NovaTheme.DIM));
-            return;
-        }
-        webView.setBackgroundColor(Color.TRANSPARENT);
-        WebSettings s = webView.getSettings();
+    static WebView createReceiverWebView(Context context, Object bridge) {
+        WebView view = new WebView(context);
+        view.setBackgroundColor(Color.TRANSPARENT);
+        WebSettings s = view.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
-        webView.setWebViewClient(new WebViewClient() {
+        if (bridge != null) view.addJavascriptInterface(bridge, "NovaTabCast");
+        view.setWebViewClient(new WebViewClient() {
             @Override
-            public WebResourceResponse shouldInterceptRequest(WebView view,
+            public void onPageStarted(WebView v, String url, android.graphics.Bitmap favicon) {
+                super.onPageStarted(v, url, favicon);
+                try { v.evaluateJavascript(VISIBILITY_SPOOF_JS, null); }
+                catch (RuntimeException ignored) { }
+            }
+
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView v,
                     WebResourceRequest request) {
                 if (!HOST.equals(request.getUrl().getHost())) return null;
                 String name = request.getUrl().getLastPathSegment();
@@ -64,13 +97,12 @@ final class NovaTabCastPane extends NovaToolPane {
             }
 
             @Override
-            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
                 return !HOST.equals(request.getUrl().getHost());
             }
         });
-        addView(webView, new LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        webView.loadUrl("https://" + HOST + "/index.html");
+        view.loadUrl("https://" + HOST + "/index.html");
+        return view;
     }
 
     private static WebResourceResponse notFound() {
@@ -78,16 +110,110 @@ final class NovaTabCastPane extends NovaToolPane {
                 new ByteArrayInputStream(new byte[0]));
     }
 
+    /** Embedded fallback WebView (no overlay permission). */
+    private void startEmbedded() {
+        if (webView != null || overlayMode) return;
+        try {
+            webView = createReceiverWebView(context, null);
+        } catch (RuntimeException e) {
+            addView(text("Android System WebView unavailable", 14f, NovaTheme.DIM));
+            return;
+        }
+        addView(webView, new LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void syncOverlay() {
+        if (!overlayMode) return;
+        boolean show = getVisibility() == View.VISIBLE && isShown()
+                && getWindowVisibility() == View.VISIBLE
+                && getWidth() > 0 && getHeight() > 0;
+        if (!show) {
+            TabCastService.collapse();
+            return;
+        }
+        int[] loc = new int[2];
+        getLocationOnScreen(loc);
+        TabCastService.showAt(context, loc[0], loc[1], getWidth(), getHeight());
+    }
+
+    /** Keeps a visible pane matched to a live service session: restarts the
+     *  session after an in-page Disconnect, and drops to the embedded
+     *  fallback if the overlay window turned out to be unavailable. */
+    private final Runnable watcher = new Runnable() {
+        @Override
+        public void run() {
+            if (!overlayMode) return;
+            if (TabCastService.overlayUnavailable()) {
+                overlayMode = false;
+                fallback = true;
+                startEmbedded();
+                return;
+            }
+            if (!TabCastService.isRunning()) {
+                // After the notification Disconnect, do not resurrect the
+                // session in the background; a shown pane (or fresh attach)
+                // re-arms it.
+                boolean shown = getVisibility() == View.VISIBLE && isShown()
+                        && getWindowVisibility() == View.VISIBLE;
+                if (!TabCastService.isExplicitlyStopped() || shown) {
+                    TabCastService.ensure(context);
+                }
+            }
+            syncOverlay();
+            handler.postDelayed(this, WATCHER_MS);
+        }
+    };
+
+    private final View.OnLayoutChangeListener layoutListener =
+            (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> syncOverlay();
+
+    // Window-wide layout passes also fire when an ancestor window is dragged
+    // (this pane's own bounds within its parent do not change then), which
+    // is when the overlay must follow. Registered on the captured observer
+    // and removed with that same reference on detach.
+    private final android.view.ViewTreeObserver.OnGlobalLayoutListener globalLayoutListener =
+            this::syncOverlay;
+
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         setKeepScreenOn(true);
-        start();
+        addOnLayoutChangeListener(layoutListener);
+        windowObserver = getViewTreeObserver();
+        if (windowObserver.isAlive()) {
+            windowObserver.addOnGlobalLayoutListener(globalLayoutListener);
+        }
+        if (!fallback && Settings.canDrawOverlays(context)) {
+            overlayMode = true;
+            TabCastService.clearUnavailable();
+            TabCastService.ensure(context);
+            handler.post(this::syncOverlay);
+            handler.removeCallbacks(watcher);
+            handler.postDelayed(watcher, WATCHER_MS);
+        } else {
+            startEmbedded();
+        }
+    }
+
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        syncOverlay();
     }
 
     @Override
     protected void onDetachedFromWindow() {
-        if (webView != null) {
+        handler.removeCallbacks(watcher);
+        removeOnLayoutChangeListener(layoutListener);
+        if (windowObserver != null && windowObserver.isAlive()) {
+            windowObserver.removeOnGlobalLayoutListener(globalLayoutListener);
+        }
+        windowObserver = null;
+        if (overlayMode) {
+            // Keep the stream alive in the background service.
+            TabCastService.collapse();
+        } else if (webView != null) {
             removeView(webView);
             webView.destroy();
             webView = null;
