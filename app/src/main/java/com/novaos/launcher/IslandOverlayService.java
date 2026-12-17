@@ -86,6 +86,17 @@ public final class IslandOverlayService extends Service {
     private View[] islandEqBars;
     private ValueAnimator islandEqAnimator;
     private boolean islandEqRunning;
+    private android.media.audiofx.Visualizer eqVisualizer;
+    private byte[] eqFftBytes;
+    private byte[] eqWaveBytes;
+    private final float[] eqLevels = {0.3f, 0.3f, 0.3f, 0.3f};
+    private final Runnable eqPoll = new Runnable() {
+        @Override public void run() {
+            if (!islandEqRunning || eqVisualizer == null) return;
+            pollEqLevels();
+            handler.postDelayed(this, 50L);
+        }
+    };
     private TextView islandSeekCur, islandSeekDur;
     private android.graphics.Bitmap lastShownArt;
     private boolean lastShownPlaying;
@@ -342,6 +353,7 @@ public final class IslandOverlayService extends Service {
         handler.removeCallbacks(collapseIsland);
         handler.removeCallbacks(mergeIsland);
         if (islandEqAnimator != null) islandEqAnimator.cancel();
+        releaseEqVisualizer();
         if (receiversRegistered) {
             try { unregisterReceiver(batteryReceiver); } catch (RuntimeException ignored) { }
             try { unregisterReceiver(islandReceiver); } catch (RuntimeException ignored) { }
@@ -1208,6 +1220,11 @@ public final class IslandOverlayService extends Service {
         if (playing && QuickControls.batterySaver(this)) playing = false;
         if (playing && !islandEqRunning) {
             islandEqRunning = true;
+            if (startEqVisualizer()) {
+                handler.removeCallbacks(eqPoll);
+                handler.post(eqPoll);
+                return;
+            }
             if (islandEqAnimator == null) {
                 islandEqAnimator = ValueAnimator.ofFloat(0f, 1f);
                 islandEqAnimator.setDuration(440L);
@@ -1224,9 +1241,106 @@ public final class IslandOverlayService extends Service {
             islandEqAnimator.start();
         } else if (!playing && islandEqRunning) {
             islandEqRunning = false;
+            handler.removeCallbacks(eqPoll);
             if (islandEqAnimator != null) islandEqAnimator.cancel();
+            if (eqVisualizer != null) {
+                try { eqVisualizer.setEnabled(false); }
+                catch (RuntimeException ignored) { }
+            }
             for (View bar : islandEqBars) bar.setScaleY(0.3f);
+            for (int i = 0; i < eqLevels.length; i++) eqLevels[i] = 0.3f;
         }
+    }
+
+    private boolean startEqVisualizer() {
+        if (eqVisualizer != null) {
+            try { eqVisualizer.setEnabled(true); return true; }
+            catch (RuntimeException ignored) { return false; }
+        }
+        try {
+            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) return false;
+            eqVisualizer = new android.media.audiofx.Visualizer(0);
+            int[] range = android.media.audiofx.Visualizer.getCaptureSizeRange();
+            int size = range != null && range.length > 1 ? range[1] : 1024;
+            eqFftBytes = new byte[size];
+            eqWaveBytes = new byte[size];
+            eqVisualizer.setCaptureSize(size);
+            eqVisualizer.setEnabled(true);
+            return true;
+        } catch (RuntimeException ignored) {
+            releaseEqVisualizer();
+            return false;
+        }
+    }
+
+    private void releaseEqVisualizer() {
+        if (eqVisualizer != null) {
+            try { eqVisualizer.setEnabled(false); } catch (RuntimeException ignored) { }
+            try { eqVisualizer.release(); } catch (RuntimeException ignored) { }
+            eqVisualizer = null;
+        }
+        handler.removeCallbacks(eqPoll);
+    }
+
+    private void pollEqLevels() {
+        float[] targets = null;
+        try {
+            if (eqFftBytes != null && eqVisualizer.getFft(eqFftBytes)
+                    == android.media.audiofx.Visualizer.SUCCESS) {
+                targets = fftBandLevels(eqFftBytes);
+            }
+        } catch (RuntimeException ignored) { }
+        if (targets == null) {
+            try {
+                if (eqWaveBytes != null && eqVisualizer.getWaveForm(eqWaveBytes)
+                        == android.media.audiofx.Visualizer.SUCCESS) {
+                    targets = waveLevels(eqWaveBytes);
+                }
+            } catch (RuntimeException ignored) { }
+        }
+        if (targets == null) targets = new float[]{0.3f, 0.3f, 0.3f, 0.3f};
+        for (int i = 0; i < islandEqBars.length && i < eqLevels.length; i++) {
+            eqLevels[i] += (targets[i] - eqLevels[i]) * 0.45f;
+            islandEqBars[i].setScaleY(eqLevels[i]);
+        }
+    }
+
+    private float[] fftBandLevels(byte[] fft) {
+        int bins = fft.length / 2;
+        float[] fracs = {0.02f, 0.08f, 0.25f, 1.0f};
+        float[] out = new float[4];
+        int prev = 1;
+        for (int b = 0; b < 4; b++) {
+            int end = Math.max(prev + 1, (int) (bins * fracs[b]));
+            if (end > bins) end = bins;
+            float sum = 0f;
+            for (int k = prev; k < end; k++) {
+                float re = fft[2 * k];
+                float im = fft[2 * k + 1];
+                sum += (float) Math.sqrt(re * re + im * im);
+            }
+            float avg = end > prev ? sum / (end - prev) : 0f;
+            float level = Math.min(1f, avg * 0.018f);
+            out[b] = 0.3f + 0.7f * level;
+            prev = end;
+        }
+        return out;
+    }
+
+    private float[] waveLevels(byte[] wave) {
+        float[] out = new float[4];
+        int seg = Math.max(1, wave.length / 4);
+        for (int b = 0; b < 4; b++) {
+            int start = b * seg;
+            int end = Math.min(wave.length, start + seg);
+            float sum = 0f;
+            for (int i = start; i < end; i++) sum += Math.abs(wave[i] - 128);
+            float avg = end > start ? sum / (end - start) : 0f;
+            float level = Math.min(1f, (avg / 128f) * 2.4f);
+            out[b] = 0.3f + 0.7f * level;
+        }
+        return out;
     }
 
     /** Edge fade for the custom-action row: pills dissolve into the glass at the edges. */
