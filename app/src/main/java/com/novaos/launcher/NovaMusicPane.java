@@ -5629,8 +5629,12 @@ final class NovaMusicPane extends NovaToolPane {
         playingTrack = found;
         playIndex = foundIdx;
         embedTrack = found;
-        embedReadyFor = vid;
-        queueIndex = queue.indexOf(found);
+        // Reconcile the browsed queue with the playing queue so
+        // queueIndex/playIndex/playingTrack agree and the adopted
+        // track (even one only known from the autoplay) is present
+        // in the list. Do not pre-set embedReadyFor: the embed
+        // page-finished for this video still has to run its block.
+        syncQueueToPlaying();
         currentTitle = found.title == null ? "" : found.title;
         if (nowPlaying != null) nowPlaying.setText(currentTitle);
         if (miniArt != null) loadArtInto(miniArt, found, false);

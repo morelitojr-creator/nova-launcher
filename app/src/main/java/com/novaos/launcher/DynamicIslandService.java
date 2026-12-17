@@ -98,9 +98,22 @@ public final class DynamicIslandService extends NotificationListenerService {
         return latest;
     }
 
+    /** Re-resolves the active controller from live sessions before control dispatch. */
+    private static MediaController resolveActiveController() {
+        DynamicIslandService service = instance;
+        if (service != null && isConnected()) {
+            MediaController before = activeController;
+            try { service.findMedia(); } catch (RuntimeException ignored) { }
+            if (activeController == null && before != null) {
+                activeController = before;
+            }
+        }
+        return activeController;
+    }
+
     /** Transport controls for the expanded island; false when no session is active. */
     public static boolean playPause() {
-        MediaController controller = activeController;
+        MediaController controller = resolveActiveController();
         if (controller == null) return false;
         try {
             PlaybackState playback = controller.getPlaybackState();
@@ -114,7 +127,7 @@ public final class DynamicIslandService extends NotificationListenerService {
     }
 
     public static boolean skipNext() {
-        MediaController controller = activeController;
+        MediaController controller = resolveActiveController();
         if (controller == null) return false;
         try {
             controller.getTransportControls().skipToNext();
@@ -178,7 +191,7 @@ public final class DynamicIslandService extends NotificationListenerService {
 
     /** Seeks the active session to a 0..1 fraction of its duration. */
     public static boolean seekToFraction(float fraction) {
-        MediaController controller = activeController;
+        MediaController controller = resolveActiveController();
         if (controller == null || activeDurationMs <= 0) return false;
         float clamped = Math.max(0f, Math.min(1f, fraction));
         lastSeekAtMs = SystemClock.elapsedRealtime();
@@ -195,7 +208,7 @@ public final class DynamicIslandService extends NotificationListenerService {
 
     /** Invokes one of the active session's custom actions (Like, Shuffle, ...) by index. */
     public static boolean invokeCustomAction(int index) {
-        MediaController controller = activeController;
+        MediaController controller = resolveActiveController();
         java.util.List<PlaybackState.CustomAction> actions = activeCustomActions;
         if (controller == null || actions == null || index < 0 || index >= actions.size()) return false;
         try {
@@ -237,7 +250,7 @@ public final class DynamicIslandService extends NotificationListenerService {
     }
 
     public static boolean skipPrevious() {
-        MediaController controller = activeController;
+        MediaController controller = resolveActiveController();
         if (controller == null) return false;
         try {
             controller.getTransportControls().skipToPrevious();
@@ -617,8 +630,10 @@ public final class DynamicIslandService extends NotificationListenerService {
                                 duration, position, customs);
                     }
                     // Same track as the stable one: hold it while scanning
-                    // for a track change.
-                    if (heldSessionKey == null) {
+                    // for a track change. Adopt a newer controller
+                    // instance for the same track so control dispatch
+                    // reaches the live session.
+                    if (heldSessionKey == null || heldController != controller) {
                         heldSessionKey = sessionKey;
                         heldController = controller;
                         heldMetadata = metadata;
