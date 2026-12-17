@@ -405,6 +405,29 @@ public final class IslandOverlayService extends Service {
         return lp;
     }
 
+    /** Re-adds the island windows so they stack above same-type overlay
+     *  windows added later (e.g. the TabCast receiver covering its pane).
+     *  The host window is touch-transparent except over the pill, so this
+     *  does not steal touches from the window below. */
+    static void raiseWindows() {
+        IslandOverlayService s = instance;
+        if (s == null || s.wm == null) return;
+        try {
+            if (s.islandHost != null && s.islandHost.getParent() != null) {
+                s.wm.removeView(s.islandHost);
+                s.wm.addView(s.islandHost,
+                        s.islandLp != null ? s.islandLp : s.islandParams());
+            }
+        } catch (RuntimeException ignored) { }
+        try {
+            if (s.islandTouch != null && s.islandTouch.getParent() != null) {
+                s.wm.removeView(s.islandTouch);
+                s.wm.addView(s.islandTouch,
+                        s.islandTouchLp != null ? s.islandTouchLp : s.touchParams());
+            }
+        } catch (RuntimeException ignored) { }
+    }
+
     /** Adds the drawing window first and the touch window on top of it. */
     private void addIslandWindows() {
         if (wm == null || islandHost == null) return;

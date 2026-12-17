@@ -66,6 +66,8 @@ final class NovaTabCastPane extends NovaToolPane {
         WebSettings s = view.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
@@ -101,8 +103,15 @@ final class NovaTabCastPane extends NovaToolPane {
                 return !HOST.equals(request.getUrl().getHost());
             }
         });
-        view.loadUrl("https://" + HOST + "/index.html");
         return view;
+    }
+
+    /** Loads the receiver page. Split from creation so the service can put
+     *  the WebView in a full-size (offscreen) window first: loading while
+     *  the window is 1x1 makes Chromium lock in that tiny viewport scale
+     *  and the page stays super-zoomed after the window grows. */
+    static void loadReceiverPage(WebView view) {
+        view.loadUrl("https://" + HOST + "/index.html");
     }
 
     private static WebResourceResponse notFound() {
@@ -121,6 +130,7 @@ final class NovaTabCastPane extends NovaToolPane {
         }
         addView(webView, new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        loadReceiverPage(webView);
     }
 
     private void syncOverlay() {

@@ -20,11 +20,13 @@ import android.webkit.WebView;
 
 /**
  * Keeps the TabCast receiver alive in the background. The receiver WebView
- * lives in this foreground service's own 1x1 overlay window (never
+ * lives in this foreground service's own overlay window (never
  * reparented, like the music embed), sized over the pane while it is
- * visible and collapsed while backgrounded so the page keeps reporting
- * "visible" and audio/WebRTC keep running after NOVA is left, the pane is
- * minimized or closed, or the screen locks. Closing/minimizing the pane is
+ * visible and parked offscreen at the same full size while backgrounded,
+ * so the page keeps reporting "visible" and audio/WebRTC keep running
+ * after NOVA is left, the pane is minimized or closed, or the screen
+ * locks. (Full-size offscreen instead of 1x1: a page loaded at 1x1 locks
+ * in that viewport scale and renders super-zoomed.) Closing/minimizing the pane is
  * not a stop; only the in-page Disconnect button or the notification's
  * Disconnect action tears the session down.
  *
@@ -42,6 +44,7 @@ public final class TabCastService extends Service {
     private static final String PREFS = "nova_launcher";
     private static final String KEY_WANT_LIVE = "tabcast_want_live";
     private static final long WATCHDOG_MS = 4000L;
+    private static final int OFFSCREEN_X = -10000;
 
     static volatile TabCastService instance;
     static WebView heldView;
@@ -111,10 +114,15 @@ public final class TabCastService extends Service {
         s.applyWindow(x, y, Math.max(1, w), Math.max(1, h), true);
     }
 
-    /** Collapses the receiver to a 1x1 background window (page stays visible). */
+    /** Parks the receiver offscreen at its last shown size (page stays
+     *  visible; keeping the size avoids viewport-scale thrash/zoom). */
     static void collapse() {
         TabCastService s = instance;
-        if (s != null) s.applyWindow(0, 0, 1, 1, false);
+        if (s != null) {
+            int w = s.winW > 1 ? s.winW : 1;
+            int h = s.winH > 1 ? s.winH : 1;
+            s.applyWindow(OFFSCREEN_X, 0, w, h, false);
+        }
     }
 
     // ------------------------------------------------------------------ service lifecycle
@@ -163,14 +171,18 @@ public final class TabCastService extends Service {
     private boolean ensureView() {
         if (heldView != null && heldView.getParent() != null) return true;
         if (wm == null || lp == null) {
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
             lp = new WindowManager.LayoutParams(
-                    1, 1,
+                    Math.max(1, dm.widthPixels), Math.max(1, dm.heightPixels),
                     WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                             | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                     android.graphics.PixelFormat.TRANSLUCENT);
             lp.gravity = Gravity.TOP | Gravity.LEFT;
+            lp.x = OFFSCREEN_X;
+            lp.y = 0;
         }
         WebView view;
         try {
@@ -188,13 +200,22 @@ public final class TabCastService extends Service {
         heldView = view;
         running = true;
         winX = Integer.MIN_VALUE;
-        applyWindow(0, 0, 1, 1, false);
+        // Load only now that the window has a sane full size (offscreen):
+        // loading at 1x1 locks Chromium into that viewport scale.
+        NovaTabCastPane.loadReceiverPage(view);
+        applyWindow(OFFSCREEN_X, 0, lp.width, lp.height, false);
         return true;
     }
 
     private void applyWindow(int x, int y, int w, int h, boolean touchable) {
         if (heldView == null || wm == null || lp == null) return;
         if (x == winX && y == winY && w == winW && h == winH && touchable == winTouchable) return;
+        boolean comingFront = touchable && !winTouchable;
+        if (comingFront) {
+            // Same overlay type as the island: keep the island pill above
+            // this window while the pane is showing.
+            IslandOverlayService.raiseWindows();
+        }
         winX = x;
         winY = y;
         winW = w;
