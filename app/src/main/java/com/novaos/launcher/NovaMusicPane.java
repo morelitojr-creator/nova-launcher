@@ -214,6 +214,7 @@ final class NovaMusicPane extends NovaToolPane {
     private boolean shuffleMode;
     private int repeatMode;
     private int sleepIdx;
+    private float playSpeed = 1f;
     private Runnable sleepTimerTask;
     private TextView downloadBtn;
     private volatile boolean downloading;
@@ -771,6 +772,7 @@ final class NovaMusicPane extends NovaToolPane {
             actions.add(new SheetAction("Download", () -> downloadTrack(t)));
         }
         actions.add(new SheetAction("Radio", () -> startRadio()));
+        actions.add(new SheetAction(speedLabel(), () -> cycleSpeed()));
         String artist = artistOf(t);
         if (!artist.isEmpty()) {
             actions.add(new SheetAction("Go to artist", () -> openArtistSheet(artist)));
@@ -816,6 +818,46 @@ final class NovaMusicPane extends NovaToolPane {
         npLyricPreview.setVisibility(VISIBLE);
     }
 
+    private static final float[] SPEED_STEPS = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f};
+
+    private String speedLabel() {
+        return "Speed " + (playSpeed == (int) playSpeed
+                ? String.valueOf((int) playSpeed) : String.valueOf(playSpeed)) + "\u00d7";
+    }
+
+    private void cycleSpeed() {
+        int at = 0;
+        for (int i = 0; i < SPEED_STEPS.length; i++) {
+            if (Math.abs(SPEED_STEPS[i] - playSpeed) < 0.01f) at = i;
+        }
+        playSpeed = SPEED_STEPS[(at + 1) % SPEED_STEPS.length];
+        musicPrefs().edit().putFloat("play_speed", playSpeed).apply();
+        MusicPlaybackService.heldSpeed = playSpeed;
+        applySpeed();
+        dbg("playback speed=" + playSpeed);
+    }
+
+    /** JS injected into the embed poll so a recreated <video> keeps the rate. */
+    private String embedSpeedJs() {
+        return "try{if(v.playbackRate!==" + playSpeed + ")v.playbackRate=" + playSpeed
+                + ";}catch(e){}";
+    }
+
+    private void applySpeed() {
+        if (embedActive && embedView != null) {
+            embedView.evaluateJavascript(
+                    "(function(){var v=document.querySelector('video'); if(v){" +
+                            embedSpeedJs() + "}})()", null);
+        } else if (player != null) {
+            try {
+                if (player.isPlaying()) {
+                    player.setPlaybackParams(
+                            new android.media.PlaybackParams().setSpeed(playSpeed));
+                }
+            } catch (RuntimeException ignored) { }
+        }
+    }
+
     private static final int MUSIC_GREEN = 0xFF1ED760;
     private static final int MUSIC_BG = 0xFF121212;
 
@@ -855,6 +897,8 @@ final class NovaMusicPane extends NovaToolPane {
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
         canvasVideoMode = musicPrefs().getBoolean("canvas_video", false);
+        playSpeed = musicPrefs().getFloat("play_speed", 1f);
+        if (playSpeed < 0.25f || playSpeed > 3f) playSpeed = 1f;
         sheetArtBg = new android.widget.ImageView(context);
         sheetArtBg.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
         sheetArtBg.setImageAlpha(190);
@@ -3260,6 +3304,7 @@ final class NovaMusicPane extends NovaToolPane {
         }
         MusicPlaybackService.heldRepeatMode = repeatMode;
         MusicPlaybackService.heldShuffle = shuffleMode;
+        MusicPlaybackService.heldSpeed = playSpeed;
     }
 
     private static String decJs(String s) {
@@ -4411,6 +4456,7 @@ final class NovaMusicPane extends NovaToolPane {
                 if (embedActive && embedView != null) {
                     embedView.evaluateJavascript(
                             "(function(){var v=document.querySelector('video'); if(!v) return '';"
+                                    + embedSpeedJs()
                                     + "var id='',ti='',au=''; try{var mp=document.getElementById('movie_player');"
                                     + " if(mp&&mp.getVideoData){var d=mp.getVideoData(); if(d){id=d.video_id||'';ti=d.title||'';au=d.author||'';}}}catch(e){}"
                                     + " if(!id){var m=location.href.match(/[?&]v=([A-Za-z0-9_-]{11})/); if(m)id=m[1];}"
@@ -5007,6 +5053,7 @@ final class NovaMusicPane extends NovaToolPane {
         player = new MediaPlayer();
         player.setOnPreparedListener(mp -> {
             mp.start();
+            applySpeed();
             playPause.setText("Pause");
             publishSession(true);
             fetchLyricsForCurrent();
@@ -5261,6 +5308,7 @@ final class NovaMusicPane extends NovaToolPane {
                 publishSession(false);
             } else {
                 player.start();
+                applySpeed();
                 playPause.setText("Pause");
                 publishSession(true);
             }

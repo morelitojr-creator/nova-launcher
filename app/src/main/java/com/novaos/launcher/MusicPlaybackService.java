@@ -46,6 +46,8 @@ public final class MusicPlaybackService extends Service {
                     + "else{var b3=document.querySelector('.ytp-play-button'); if(b3)b3.click();}})()";
     private static final String EMBED_QUERY_JS =
             "(function(){var v=document.querySelector('video'); if(!v) return 'none';"
+                    + "try{if(v.playbackRate!==__NOVA_SPEED__)v.playbackRate=__NOVA_SPEED__;}"
+                    + "catch(e){}"
                     + "var id='',ti='',au=''; try{var mp=document.getElementById('movie_player');"
                     + " if(mp&&mp.getVideoData){var d=mp.getVideoData(); if(d){id=d.video_id||'';ti=d.title||'';au=d.author||'';}}}catch(e){}"
                     + " if(!id){var m=location.href.match(/[?&]v=([A-Za-z0-9_-]{11})/); if(m)id=m[1];}"
@@ -64,6 +66,7 @@ public final class MusicPlaybackService extends Service {
     static android.graphics.Bitmap heldArt;
     static boolean heldEmbedActive;
     static boolean heldPlaying;
+    static float heldSpeed = 1f;
     static String heldTitle = "";
     static String heldSubtitle = "";
     static int heldIndex = -1;
@@ -265,7 +268,9 @@ public final class MusicPlaybackService extends Service {
     private final Runnable embedTick = new Runnable() {
         @Override public void run() {
             if (!heldEmbedActive || heldEmbedView == null) return;
-            heldEmbedView.evaluateJavascript(EMBED_QUERY_JS, value -> {
+            String query = EMBED_QUERY_JS.replace("__NOVA_SPEED__",
+                    String.valueOf(heldSpeed));
+            heldEmbedView.evaluateJavascript(query, value -> {
                 if (value == null || heldEmbedView == null) return;
                 String result = value.replace("\"", "").trim();
                 if (result.isEmpty() || "none".equals(result)) return;
