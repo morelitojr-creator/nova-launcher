@@ -496,6 +496,20 @@ public final class MusicPlaybackService extends Service {
         handler.removeCallbacks(embedTick);
     }
 
+    /** Same trim the pane applies (artistOf): "Artist \u2022 Title \u2022 3:43" -> "Artist". */
+    private static String artistOfSubtitle(String subtitle) {
+        if (subtitle == null) return "";
+        int cut = subtitle.indexOf(" \u00b7 ");
+        int cut2 = subtitle.indexOf(" \u2022 ");
+        int use = cut < 0 ? cut2 : cut2 < 0 ? cut : Math.min(cut, cut2);
+        String r = (use > 0 ? subtitle.substring(0, use) : subtitle).trim();
+        while (!r.isEmpty() && (r.charAt(0) == '\u00b7' || r.charAt(0) == '\u2022')) {
+            r = r.substring(1).trim();
+        }
+        if (r.matches("\\d+:\\d{2}(:\\d{2})?")) return "";
+        return r;
+    }
+
     private void updateSession(boolean playing) {
         MediaSession session = heldSession;
         if (session == null) return;
@@ -515,7 +529,7 @@ public final class MusicPlaybackService extends Service {
                     .putString(android.media.MediaMetadata.METADATA_KEY_TITLE,
                             heldTitle == null ? "" : heldTitle)
                     .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST,
-                            heldSubtitle == null ? "" : heldSubtitle);
+                            artistOfSubtitle(heldSubtitle));
             if (heldArt != null) {
                 meta.putBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART, heldArt);
             }

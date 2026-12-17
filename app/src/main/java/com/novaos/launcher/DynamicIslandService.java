@@ -786,6 +786,8 @@ public final class DynamicIslandService extends NotificationListenerService {
                 NovaMusicPane.islandLyricLines = new ArrayList<>(data.lines);
                 NovaMusicPane.islandLyricTimes = new ArrayList<>(data.times);
                 NovaMusicPane.islandLyricKey = key;
+                NovaMusicPane.dbg("island lyrics from cache title=" + title
+                        + " lines=" + data.lines.size());
                 publish();
             });
         });

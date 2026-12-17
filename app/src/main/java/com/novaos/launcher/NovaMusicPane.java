@@ -6984,8 +6984,20 @@ final class NovaMusicPane extends NovaToolPane {
     /** Stable per-title/artist id used for both the cache file and the
      *  island's "whose lyrics are these" check. */
     static String lyricCacheKey(String title, String artist) {
+        // Canonicalise the artist: the background service publishes the raw
+        // subtitle ("Artist \u2022 Title \u2022 3:43") where the pane publishes
+        // just the artist, and the two must hash to the same lyric block.
+        String a = artist == null ? "" : artist.trim();
+        int cut = a.indexOf(" \u00b7 ");
+        int cut2 = a.indexOf(" \u2022 ");
+        int use = cut < 0 ? cut2 : cut2 < 0 ? cut : Math.min(cut, cut2);
+        if (use > 0) a = a.substring(0, use).trim();
+        while (!a.isEmpty() && (a.charAt(0) == '\u00b7' || a.charAt(0) == '\u2022')) {
+            a = a.substring(1).trim();
+        }
+        if (a.matches("\\d+:\\d{2}(:\\d{2})?")) a = "";
         String k = (title == null ? "" : title).trim().toLowerCase(java.util.Locale.US)
-                + "|" + (artist == null ? "" : artist).trim().toLowerCase(java.util.Locale.US);
+                + "|" + a.toLowerCase(java.util.Locale.US);
         try {
             java.security.MessageDigest md = java.security.MessageDigest.getInstance("MD5");
             byte[] digest = md.digest(k.getBytes("UTF-8"));
