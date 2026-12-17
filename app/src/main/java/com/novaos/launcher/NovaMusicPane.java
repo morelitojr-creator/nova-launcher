@@ -7117,9 +7117,36 @@ final class NovaMusicPane extends NovaToolPane {
             }
             if (lyricsView != null) lyricsView.setVisibility(VISIBLE);
             renderLyricsHighlight();
-            updateLyricsHighlight(embedActive ? lastEmbedPosMs
-                    : (player != null ? player.getCurrentPosition() : 0));
+            if (embedActive && embedView != null) {
+                queryEmbedPositionForLyrics(wantedKey);
+            } else {
+                long pos = 0;
+                try { pos = player != null ? player.getCurrentPosition() : 0; }
+                catch (RuntimeException ignored) { }
+                updateLyricsHighlight(pos);
+            }
         });
+    }
+
+    /** The embed's position field is frozen while backgrounded (and 0 in a
+     *  fresh pane), so a re-applied lyric block must ask the page where it
+     *  actually is before highlighting/scrolling; the 500 ms tick would
+     *  fix it anyway, this just avoids the jump to the top first. */
+    private void queryEmbedPositionForLyrics(String wantedKey) {
+        if (!embedActive || embedView == null) return;
+        embedView.evaluateJavascript(
+                "(function(){var v=document.querySelector('video');"
+                        + " return v? String(v.currentTime):''})()",
+                value -> {
+                    if (value == null) return;
+                    Track nowTrack = currentTrack();
+                    if (nowTrack == null || !trackKey(nowTrack).equals(wantedKey)) return;
+                    try {
+                        lastEmbedPosMs = (long) (Double.parseDouble(
+                                value.replace("\"", "").trim()) * 1000);
+                    } catch (Exception ignored) { return; }
+                    updateLyricsHighlight(lastEmbedPosMs);
+                });
     }
 
     private int lyricShownIdx = -2;
@@ -7173,15 +7200,43 @@ final class NovaMusicPane extends NovaToolPane {
             lyricFade.addUpdateListener(a -> paintLyrics(from, to, (float) a.getAnimatedValue()));
             lyricFade.start();
         }
-        if (to >= 0 && lyricsView.getLayout() != null) {
-            final int idx = to;
-            lyricsScroll.post(() -> {
-                if (lyricsView.getLayout() == null) return;
-                int line = Math.min(idx, lyricsView.getLineCount() - 1);
-                int top = lyricsView.getLayout().getLineTop(line);
-                lyricsScroll.smoothScrollTo(0, Math.max(0, top - lyricsScroll.getHeight() / 3));
-            });
+        if (to >= 0) {
+            scheduleLyricsScroll(to, 0);
         }
+    }
+
+    /** Scrolls the lyric block so line {@code idx} sits a third down. Waits
+     *  for a layout (re-applying/reparenting lyrics invalidates it, and the
+     *  old getLayout() gate silently dropped the jump — the sheet stayed
+     *  at the top after reopening the pane). Big jumps land instantly
+     *  instead of travelling through the whole block. */
+    private void scheduleLyricsScroll(int idx, int attempt) {
+        if (lyricsScroll == null || lyricsView == null) return;
+        lyricsScroll.post(() -> {
+            if (lyricsScroll == null || lyricsView == null) return;
+            android.text.Layout layout = lyricsView.getLayout();
+            if (layout == null || layout.getLineCount() == 0) {
+                if (attempt < 90 && isAttachedToWindow()) {
+                    scheduleLyricsScroll(idx, attempt + 1);
+                }
+                return;
+            }
+            // Map the lyric index to a layout line via its char offset, so
+            // wrapped lines above it don't skew the target.
+            int offset = 0;
+            for (int i = 0; i < idx && i < lyricLines.size(); i++) {
+                offset += lyricLines.get(i).length() + 1;
+            }
+            if (offset > lyricsView.length()) offset = lyricsView.length();
+            int top = layout.getLineTop(layout.getLineForOffset(offset));
+            int target = Math.max(0, top - lyricsScroll.getHeight() / 3);
+            if (Math.abs(target - lyricsScroll.getScrollY())
+                    > Math.max(1, lyricsScroll.getHeight())) {
+                lyricsScroll.scrollTo(0, target);
+            } else {
+                lyricsScroll.smoothScrollTo(0, target);
+            }
+        });
     }
 
     private static int mixAlpha(int a0, int a1, float t) {
