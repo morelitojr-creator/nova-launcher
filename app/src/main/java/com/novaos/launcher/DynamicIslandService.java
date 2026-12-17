@@ -563,6 +563,14 @@ public final class DynamicIslandService extends NotificationListenerService {
         long fallbackDuration = 0;
         long fallbackPosition = -1;
         java.util.List<PlaybackState.CustomAction> fallbackCustoms = null;
+        MediaController heldController = null;
+        MediaMetadata heldMetadata = null;
+        String heldTitle = "";
+        String heldArtist = "";
+        long heldDuration = 0;
+        long heldPosition = -1;
+        java.util.List<PlaybackState.CustomAction> heldCustoms = null;
+        String heldSessionKey = null;
         try {
             List<MediaController> sessions = mediaSessionManager.getActiveSessions(
                     new ComponentName(this, DynamicIslandService.class));
@@ -597,9 +605,27 @@ public final class DynamicIslandService extends NotificationListenerService {
                 if (duration > 0 && position > duration) position = duration;
 
                 if (playing) {
-                    chooseController(controller, duration, customs, sessionKey, true);
-                    return buildInfo(controller, metadata, title, artist, true,
-                            duration, position, customs);
+                    // A session with a different track key is the new track:
+                    // adopt it right away instead of waiting for the old
+                    // session to stop, so the island does not show the
+                    // previous song while the next one plays.
+                    if (stableSessionKey == null || !sessionKey.equals(stableSessionKey)) {
+                        chooseController(controller, duration, customs, sessionKey, true);
+                        return buildInfo(controller, metadata, title, artist, true,
+                                duration, position, customs);
+                    }
+                    // Same track as the stable one: hold it while scanning
+                    // for a track change.
+                    if (heldSessionKey == null) {
+                        heldSessionKey = sessionKey;
+                        heldController = controller;
+                        heldMetadata = metadata;
+                        heldTitle = title;
+                        heldArtist = artist;
+                        heldDuration = duration;
+                        heldPosition = position;
+                        heldCustoms = customs;
+                    }
                 }
                 if (fallbackController == null) {
                     fallbackController = controller;
@@ -613,6 +639,12 @@ public final class DynamicIslandService extends NotificationListenerService {
                 }
             }
         } catch (RuntimeException ignored) { }
+        if (heldController != null) {
+            chooseController(heldController, heldDuration, heldCustoms,
+                    heldSessionKey, true);
+            return buildInfo(heldController, heldMetadata, heldTitle, heldArtist,
+                    true, heldDuration, heldPosition, heldCustoms);
+        }
         if (fallbackController != null) {
             chooseController(fallbackController, fallbackDuration, fallbackCustoms,
                     fallbackController.getPackageName() + "|" + fallbackTitle, fallbackPlaying);
