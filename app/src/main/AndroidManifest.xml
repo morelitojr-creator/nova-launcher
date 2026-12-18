@@ -45,9 +45,9 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Only NOVA's own signed components may ask NavService for Back/Home/Recents. -->
     <permission
-        android:name="com.novaos.launcher.permission.NAV_COMMAND"
+        android:name="com.novaos.lite.permission.NAV_COMMAND"
         android:protectionLevel="signature" />
-    <uses-permission android:name="com.novaos.launcher.permission.NAV_COMMAND" />
+    <uses-permission android:name="com.novaos.lite.permission.NAV_COMMAND" />
     <application
         android:name=".NovaApp"
         android:allowBackup="false"
@@ -55,26 +55,11 @@
         android:label="@string/app_name"
         android:theme="@style/Theme.Nova">
 
-        <provider
-            android:name=".UpdateApkProvider"
-            android:authorities="com.novaos.launcher.updates"
-            android:exported="true"
-            android:grantUriPermissions="true" />
-
         <activity
-            android:name=".HomeActivity"
+            android:name=".LiteActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:resizeableActivity="true"
-            android:stateNotNeeded="true"
-            android:windowSoftInputMode="adjustResize|stateHidden">
-            <!-- Lets Android offer NOVA Launcher as a home app. -->
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.HOME" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-            <!-- Lets you also open it like a normal app from your current launcher. -->
+            android:theme="@style/Theme.Nova">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -166,18 +151,7 @@
         <!-- NOVA Keys: the docked glass keyboard. Suggestions come from a bundled
              English+Taglish word list plus words learned on-device; password fields
              are never learned from. Voice typing uses the system recognizer. -->
-        <service
-            android:name=".NovaImeService"
-            android:label="@string/ime_label"
-            android:permission="android.permission.BIND_INPUT_METHOD"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.view.InputMethod" />
-            </intent-filter>
-            <meta-data
-                android:name="android.view.im"
-                android:resource="@xml/method" />
-        </service>
+        
 
         <!-- Auto-starts the over-apps island after reboot when its toggle is on. On Vivo this
              also needs NOVA allowed under Auto-start in i Manager, or Funtouch blocks it. -->

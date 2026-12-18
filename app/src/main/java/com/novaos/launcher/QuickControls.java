@@ -80,6 +80,8 @@ final class QuickControls {
         void openSettings(String action);
         void requestWriteSettings();
         void openNovaSettings();
+        /** Opens the Optimizer as a floating window. */
+        void openOptimizer();
         /** Let the activity react to the NOVA battery-saver profile changing. */
         void powerStateChanged();
         /** Starts a screen recording; the activity asks for mic access and projection consent. */
@@ -112,6 +114,7 @@ final class QuickControls {
     static final String T_NOTIFICATIONS = "notifications";
     static final String T_ISLAND = "island";
     static final String T_SETTINGS = "settings";
+    static final String T_OPTIMIZER = "optimizer";
     static final String T_CLOCK = "clock";
 
     private static final int COMPACT_TILES = 8;
@@ -135,6 +138,7 @@ final class QuickControls {
             new Tile(T_AIRPLANE, "Airplane", R.drawable.ic_airplane),
             new Tile(T_DARK, "Dark mode", R.drawable.ic_moon),
             new Tile(T_DND, "Do not disturb", R.drawable.ic_bell),
+            new Tile(T_OPTIMIZER, "Optimizer", R.drawable.ic_app_optimizer),
             new Tile(T_BATTERY, "Battery saver", R.drawable.ic_battery),
             new Tile(T_ROTATE, "Auto-rotate", R.drawable.ic_rotate),
             new Tile(T_AUTO_BRIGHTNESS, "Auto brightness", R.drawable.ic_sun),
@@ -1117,6 +1121,7 @@ final class QuickControls {
             case T_NOTIFICATIONS: runNavAction(NavService.NAV_NOTIFICATIONS); break;
             case T_ISLAND: toggleIsland(); break;
             case T_SETTINGS: actions.openNovaSettings(); break;
+            case T_OPTIMIZER: actions.openOptimizer(); break;
             case T_CLOCK: actions.openSettings(Settings.ACTION_DATE_SETTINGS); break;
             default: break;
         }
@@ -1443,7 +1448,9 @@ final class QuickControls {
             case T_ISLAND:
                 return islandHidden() ? "Hidden" : "Visible";
             case T_SETTINGS:
-                return "Launcher";
+                return Lite.ON ? "Setup" : "Launcher";
+            case T_OPTIMIZER:
+                return "Open";
             case T_CLOCK:
                 return "Open";
             default:

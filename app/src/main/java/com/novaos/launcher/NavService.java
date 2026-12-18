@@ -65,7 +65,7 @@ public class NavService extends AccessibilityService {
     public static final String NAV_POWER = "power";
     public static final String NAV_QUICK_CONTROLS = "quick_controls";
     private static final String PERMISSION_NAV_COMMAND =
-            "com.novaos.launcher.permission.NAV_COMMAND";
+            "com.novaos.lite.permission.NAV_COMMAND";
 
     private static final int BG = NovaTheme.BG;
     private static final int SURFACE = NovaTheme.SURFACE;
@@ -849,6 +849,11 @@ public class NavService extends AccessibilityService {
     }
 
     private void toggleRecents() {
+        if (Lite.ON) {
+            // Lite has no NOVA app history, so use the system app switcher.
+            performGlobalAction(GLOBAL_ACTION_RECENTS);
+            return;
+        }
         if (recentsOverlay != null) {
             removeRecents();
             return;

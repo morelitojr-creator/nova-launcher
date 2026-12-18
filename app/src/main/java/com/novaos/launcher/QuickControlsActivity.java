@@ -43,10 +43,17 @@ public final class QuickControlsActivity extends Activity {
                 }
             }
             @Override public void openNovaSettings() {
-                Intent intent = new Intent(QuickControlsActivity.this, HomeActivity.class);
+                Intent intent = new Intent(QuickControlsActivity.this, LiteActivity.class);
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                intent.putExtra(HomeActivity.EXTRA_OPEN_SETTINGS, true);
                 startActivity(intent);
+            }
+            @Override public void openOptimizer() {
+                if (android.provider.Settings.canDrawOverlays(QuickControlsActivity.this)) {
+                    FloatToolsService.openTool(QuickControlsActivity.this, "optimizer");
+                    quickControls.close();
+                } else {
+                    openNovaSettings();
+                }
             }
             @Override public void powerStateChanged() {
                 Motion.setPowerSaver(QuickControls.batterySaver(QuickControlsActivity.this));

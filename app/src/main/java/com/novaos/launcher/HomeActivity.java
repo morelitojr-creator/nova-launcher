@@ -465,6 +465,7 @@ public class HomeActivity extends Activity {
         frame.addView(novaWorkspace, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         quickControls = new QuickControls(this, frame, new QuickControls.Actions() {
             @Override public void openSettings(String action) { HomeActivity.this.openSettings(action); }
+            @Override public void openOptimizer() { launchNovaTool("optimizer", false); }
             @Override public void requestWriteSettings() { HomeActivity.this.requestWriteSettings(); }
             @Override public void openNovaSettings() { HomeActivity.this.openHomeSettings(); }
             @Override public void powerStateChanged() { applyPowerState(); }

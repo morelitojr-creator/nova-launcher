@@ -9,12 +9,12 @@ android {
     compileSdk 34
 
     defaultConfig {
-        applicationId 'com.novaos.launcher'
+        applicationId 'com.novaos.lite'
         minSdk 26
         targetSdk 30      // matches the target phone (Android 11); package-visibility rules are handled by <queries>
         // Each cloud build gets a higher number, so a new APK always counts as an update.
         versionCode runNumber
-        versionName '0.3.0'
+        versionName '0.3.0-lite'
     }
 
     // One fixed signing key, kept in the repo, so every build can update the one before it without uninstalling.
