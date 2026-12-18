@@ -346,6 +346,7 @@ public class NavService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
+        try { SmartFreeze.sweep(this); } catch (RuntimeException ignored) { }
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         if (wm == null) return;
         android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
@@ -1291,7 +1292,12 @@ public class NavService extends AccessibilityService {
         super.onDestroy();
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event == null || recentsOverlay != null) return;
+        if (event == null) return;
+        if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                && event.getPackageName() != null) {
+            SmartFreeze.onForeground(this, event.getPackageName().toString());
+        }
+        if (recentsOverlay != null) return;
         // Accessibility callbacks are activity signals only; event text/content is not inspected.
         scheduleImmersiveReapply();
         resetAutoHideTimer();
