@@ -108,6 +108,24 @@ public final class LiteActivity extends Activity {
                     .putBoolean("island_solid", !solid).apply();
             build();
         });
+        final boolean circle = getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE)
+                .getBoolean("island_circle", false);
+        row("Circle island", circle ? "On" : "Off", circle, () -> {
+            getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE).edit()
+                    .putBoolean("island_circle", !circle).apply();
+            previewIsland();
+            build();
+        });
+        final int islandX = getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE)
+                .getInt("island_x", 0);
+        row("Island position", islandX < 0 ? "Left" : islandX > 0 ? "Right" : "Center",
+                islandX != 0, () -> {
+            int next = islandX >= 1 ? -1 : islandX + 1;
+            getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE).edit()
+                    .putInt("island_x", next).apply();
+            previewIsland();
+            build();
+        });
         row("Drawer open swipe", LauncherPrefs.swipeOpen(this) + "%", false,
                 () -> cycleSwipe("swipe_open"));
         row("Drawer close swipe", LauncherPrefs.swipeClose(this) + "%", false,
@@ -179,6 +197,13 @@ public final class LiteActivity extends Activity {
         }
         getSharedPreferences("nova_home", MODE_PRIVATE).edit().putInt(key, next).apply();
         build();
+    }
+
+    /** Re-render the island now so circle/position changes preview live over setup. */
+    private void previewIsland() {
+        try {
+            sendBroadcast(new Intent(DynamicIslandService.ACTION_UPDATED));
+        } catch (RuntimeException ignored) { }
     }
 
     private void setStyle(String style) {

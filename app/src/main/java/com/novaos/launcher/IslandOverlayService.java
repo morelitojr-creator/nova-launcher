@@ -386,6 +386,7 @@ public final class IslandOverlayService extends Service {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        lp.x = islandXOffset();
         lp.y = 0;
         islandLp = lp;
         return lp;
@@ -442,9 +443,25 @@ public final class IslandOverlayService extends Service {
         handler.post(syncTouch);
     }
 
+    private boolean islandCircle() {
+        return getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("island_circle", false);
+    }
+
+    /** Horizontal island offset in px: pref island_x -1 (left), 0 (center), 1 (right). */
+    private int islandXOffset() {
+        int step = getSharedPreferences(PREFS, MODE_PRIVATE).getInt("island_x", 0);
+        if (step < -1) step = -1;
+        if (step > 1) step = 1;
+        return dp(step * 72);
+    }
+
+    private int mergedIslandSize() {
+        return dp(islandCircle() ? 38 : 34);
+    }
+
     /** Resting top margin of the island inside its window: below the camera, or up in the bezel. */
     private int restingTop(boolean merged) {
-        return merged ? Math.max(0, (cutoutTop() - dp(34)) / 2) : cutoutTop() + dp(18);
+        return merged ? Math.max(0, (cutoutTop() - mergedIslandSize()) / 2) : cutoutTop() + dp(18);
     }
 
     /**
@@ -494,10 +511,12 @@ public final class IslandOverlayService extends Service {
         int flags = touchable
                 ? lp.flags & ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                 : lp.flags | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-        if (lp.width == w && lp.height == h && lp.y == y && lp.flags == flags) return;
+        int x = islandXOffset();
+        if (lp.width == w && lp.height == h && lp.y == y && lp.x == x && lp.flags == flags) return;
         lp.width = w;
         lp.height = h;
         lp.y = y;
+        lp.x = x;
         lp.flags = flags;
         try { wm.updateViewLayout(islandTouch, lp); } catch (RuntimeException ignored) { }
     }
@@ -1600,6 +1619,13 @@ public final class IslandOverlayService extends Service {
      */
     private void animateIslandLayout() {
         if (island == null || islandHost == null || islandChildLp == null || wm == null) return;
+        if (islandLp != null && islandHost.getParent() != null) {
+            int x = islandXOffset();
+            if (islandLp.x != x) {
+                islandLp.x = x;
+                try { wm.updateViewLayout(islandHost, islandLp); } catch (RuntimeException ignored) { }
+            }
+        }
         final int generation = ++islandAnimGeneration;
         if (islandLayoutAnimator != null) {
             islandLayoutAnimator.cancel();
@@ -1628,8 +1654,8 @@ public final class IslandOverlayService extends Service {
             islandLabels.setVisibility(View.GONE);
             island.measure(View.MeasureSpec.makeMeasureSpec(screenWidth, View.MeasureSpec.AT_MOST),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-            endWidth = island.getMeasuredWidth();
-            endHeight = dp(34);
+            endWidth = islandCircle() ? dp(38) : island.getMeasuredWidth();
+            endHeight = mergedIslandSize();
             islandLabels.setVisibility(View.VISIBLE);
         } else {
             islandLabels.setVisibility(View.VISIBLE);
@@ -1725,9 +1751,9 @@ public final class IslandOverlayService extends Service {
             islandLabels.setAlpha(endAlpha);
             islandLabels.setVisibility(merged ? View.GONE : View.VISIBLE);
         }
-        islandChildLp.width = expanded && !merged
-                ? endWidth : ViewGroup.LayoutParams.WRAP_CONTENT;
-        islandChildLp.height = merged ? dp(34)
+        islandChildLp.width = merged && islandCircle() ? dp(38)
+                : expanded && !merged ? endWidth : ViewGroup.LayoutParams.WRAP_CONTENT;
+        islandChildLp.height = merged ? mergedIslandSize()
                 : expanded ? endHeight : ViewGroup.LayoutParams.WRAP_CONTENT;
         islandChildLp.topMargin = endTop;
         island.setLayoutParams(islandChildLp);
