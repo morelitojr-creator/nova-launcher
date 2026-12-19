@@ -6,6 +6,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
 import android.provider.Settings;
@@ -19,15 +20,37 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
 /**
- * NOVA Lite setup screen. Lite has no launcher and no keyboard: it only runs the navigation
- * bar, the Dynamic Island, Quick Controls and the Optimizer over whatever app is in front.
- * This page turns those on and holds their settings.
+ * NOVA Lite setup screen. Lite is the full launcher + keyboard build installed
+ * side-by-side as com.novaos.lite; this page turns on navigation, the Dynamic
+ * Island, Quick Controls and the keyboard, holds their settings, and carries the
+ * TEST version switcher (download/install any listed test build; test-only,
+ * not part of shipped updates).
  */
 public final class LiteActivity extends Activity {
     private static final String NAV = "nova-navigation";
+    // Test version switcher: served by the dev machine over adb reverse
+    // (adb reverse tcp:8765 tcp:8765 + http.server on ~/nova-versions).
+    private static final String VERSIONS_URL = "http://127.0.0.1:8765/versions.json";
+    private static final String VERSIONS_BASE = "http://127.0.0.1:8765/";
+    private static final ExecutorService VERSION_IO = Executors.newSingleThreadExecutor();
 
     private LinearLayout list;
+    private final ArrayList<String[]> versions = new ArrayList<>();
+    private String versionStatus = "Not loaded";
+    private boolean versionBusy;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -151,6 +174,153 @@ public final class LiteActivity extends Activity {
                     .putString("nav_side", "right".equals(side) ? "left" : "right").apply();
             build();
         });
+
+        section("VERSIONS");
+        row("Refresh versions", versionStatus, !versions.isEmpty(), this::refreshVersions);
+        for (final String[] version : versions) {
+            row(version[0], version[2], false, () -> downloadVersion(version[0], version[1]));
+        }
+    }
+
+    // ------------------------------------------------- test version switcher
+
+    private void refreshVersions() {
+        if (versionBusy) return;
+        versionBusy = true;
+        versionStatus = "Loading...";
+        build();
+        VERSION_IO.execute(() -> {
+            ArrayList<String[]> parsed = null;
+            String error = null;
+            try {
+                HttpURLConnection connection =
+                        (HttpURLConnection) new URL(VERSIONS_URL).openConnection();
+                connection.setConnectTimeout(5000);
+                connection.setReadTimeout(10000);
+                if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) {
+                    throw new IllegalStateException("HTTP " + connection.getResponseCode());
+                }
+                StringBuilder text = new StringBuilder();
+                try (InputStream in = connection.getInputStream()) {
+                    byte[] buffer = new byte[8192];
+                    int read;
+                    while ((read = in.read(buffer)) >= 0) {
+                        if (read > 0) text.append(new String(buffer, 0, read, "UTF-8"));
+                    }
+                }
+                JSONArray array = new JSONArray(text.toString());
+                parsed = new ArrayList<>();
+                for (int i = 0; i < array.length(); i++) {
+                    JSONObject item = array.getJSONObject(i);
+                    String label = item.optString("label", item.optString("file", "version"));
+                    String file = item.optString("file", "");
+                    if (file.isEmpty()) continue;
+                    long size = item.optLong("size", 0L);
+                    String state = item.optString("package", "") + " " + item.optString("versionName", "");
+                    if (size > 0) state += " " + (size / (1024 * 1024)) + "." + ((size / 102400) % 10) + " MB";
+                    parsed.add(new String[]{label.trim(), file.trim(), state.trim()});
+                }
+            } catch (Exception e) {
+                error = "Not connected";
+            }
+            final ArrayList<String[]> fetched = parsed;
+            final String fetchError = error;
+            runOnUiThread(() -> {
+                versionBusy = false;
+                if (fetched != null) {
+                    versions.clear();
+                    versions.addAll(fetched);
+                    versionStatus = versions.size() + " versions";
+                } else {
+                    versionStatus = fetchError;
+                }
+                build();
+            });
+        });
+    }
+
+    private void downloadVersion(final String label, final String fileName) {
+        if (versionBusy) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && !getPackageManager().canRequestPackageInstalls()) {
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (ActivityNotFoundException | SecurityException ignored) { }
+            return;
+        }
+        versionBusy = true;
+        versionStatus = "Downloading " + label;
+        build();
+        VERSION_IO.execute(() -> {
+            File outFile = null;
+            try {
+                File dir = new File(getFilesDir(), "versions");
+                dir.mkdirs();
+                outFile = new File(dir, fileName);
+                HttpURLConnection connection =
+                        (HttpURLConnection) new URL(VERSIONS_BASE + fileName).openConnection();
+                connection.setConnectTimeout(5000);
+                connection.setReadTimeout(30000);
+                if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) {
+                    throw new IllegalStateException("HTTP " + connection.getResponseCode());
+                }
+                long total = connection.getContentLengthLong();
+                long done = 0;
+                int lastPercent = -1;
+                try (InputStream in = connection.getInputStream();
+                     FileOutputStream out = new FileOutputStream(outFile)) {
+                    byte[] buffer = new byte[16384];
+                    int read;
+                    while ((read = in.read(buffer)) >= 0) {
+                        if (read <= 0) continue;
+                        out.write(buffer, 0, read);
+                        done += read;
+                        if (total > 0) {
+                            int percent = (int) (done * 100 / total);
+                            if (percent >= lastPercent + 10) {
+                                lastPercent = percent;
+                                final String status = "Downloading " + percent + "%";
+                                runOnUiThread(() -> { versionStatus = status; build(); });
+                            }
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                final File failed = outFile;
+                runOnUiThread(() -> {
+                    versionBusy = false;
+                    versionStatus = "Download failed";
+                    if (failed != null) failed.delete();
+                    build();
+                    toast("Can't download " + label);
+                });
+                return;
+            }
+            final File downloaded = outFile;
+            runOnUiThread(() -> {
+                versionBusy = false;
+                versionStatus = "Downloaded";
+                build();
+                openVersionInstaller(downloaded);
+            });
+        });
+    }
+
+    private void openVersionInstaller(File apk) {
+        Uri uri = NovaFileProvider.uriFor(this, apk);
+        if (uri == null) {
+            toast("Can't install this version");
+            return;
+        }
+        Intent install = new Intent(Intent.ACTION_VIEW);
+        install.setDataAndType(uri, "application/vnd.android.package-archive");
+        install.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivity(install);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            toast("Can't open installer");
+        }
     }
 
     private void setStyle(String style) {
