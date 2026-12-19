@@ -1495,13 +1495,13 @@ public final class IslandOverlayService extends Service {
         button.setImageResource(iconRes);
         button.setColorFilter(0xFFFFFFFF);
         button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        button.setPadding(dp(7), dp(7), dp(7), dp(7));
+        button.setPadding(dp(9), dp(9), dp(9), dp(9));
         button.setContentDescription(description);
-        button.setBackground(NovaTheme.pill(this, 16, 0x24FFFFFF, 0x1FFFFFFF));
+        button.setBackground(NovaTheme.pill(this, 16, 0x1AFFFFFF, 0x1FFFFFFF));
         button.setClickable(true);
         Motion.applyPress(button);
         button.setOnClickListener(v -> action.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(32), dp(32));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(36), dp(36));
         lp.leftMargin = dp(2);
         lp.rightMargin = dp(2);
         button.setLayoutParams(lp);
