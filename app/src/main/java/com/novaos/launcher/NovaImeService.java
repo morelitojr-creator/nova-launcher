@@ -102,7 +102,7 @@ public final class NovaImeService extends InputMethodService {
         return thread;
     });
     private final StringBuilder composing = new StringBuilder();
-    private boolean composingSupported = true;
+    private boolean composingSupported = false;
     private boolean gliding;
     private final StringBuilder glidePath = new StringBuilder(48);
     private int glidePrefixLen;
@@ -632,8 +632,104 @@ public final class NovaImeService extends InputMethodService {
         return container;
     }
 
+    /** Owns every touch on the keys so several fingers can type at once, gaps included. */
+    private final class KeysLayout extends LinearLayout {
+        KeysLayout(Context c) { super(c); }
+        @Override public boolean onInterceptTouchEvent(MotionEvent ev) { return true; }
+        @Override public boolean onTouchEvent(MotionEvent ev) { return handleKeysTouch(ev); }
+    }
+
+    private static final int MAX_POINTERS = 10;
+    private final View[] pointerKey = new View[MAX_POINTERS];
+    private final int[] pointerKeyId = new int[MAX_POINTERS];
+    private int primaryPointer = -1;
+    private int previewPointer = -1;
+
+    private View hitAnyKey(float rawX, float rawY) {
+        View best = null;
+        float bestScore = Float.MAX_VALUE;
+        for (View key : normalBg.keySet()) {
+            if (key.getWidth() == 0 || key.getVisibility() != View.VISIBLE) continue;
+            key.getLocationOnScreen(locationBuffer);
+            float halfW = key.getWidth() * 0.5f;
+            float halfH = key.getHeight() * 0.5f;
+            float dx = Math.abs(rawX - (locationBuffer[0] + halfW)) / (halfW + dp(3));
+            float dy = Math.abs(rawY - (locationBuffer[1] + halfH)) / (halfH + dp(4));
+            if (dx > 1f || dy > 1f) continue;
+            float score = dx * dx + dy * dy;
+            if (score < bestScore) { bestScore = score; best = key; }
+        }
+        return best;
+    }
+
+    private boolean handleKeysTouch(MotionEvent ev) {
+        int action = ev.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
+            int index = ev.getActionIndex();
+            int pid = ev.getPointerId(index);
+            if (pid >= MAX_POINTERS) return true;
+            View key = hitAnyKey(ev.getRawX(index), ev.getRawY(index));
+            if (key == null || !(key.getTag() instanceof Integer)) return true;
+            int id = (Integer) key.getTag();
+            pointerKey[pid] = key;
+            pointerKeyId[pid] = id;
+            pressVisual(key, true);
+            if (id != ID_BACK) haptic();
+            showPreview(key, id);
+            previewPointer = pid;
+            if (id == ID_SPACE) handler.postDelayed(spaceLongPress, 550L);
+            char lc = letterForId(id);
+            boolean first = action == MotionEvent.ACTION_DOWN || primaryPointer < 0;
+            if (first) {
+                primaryPointer = pid;
+                if (lc != 0 && !symbolsMode) {
+                    glidePath.setLength(0);
+                    glidePath.append(lc);
+                    glidePrefixLen = composing.length();
+                    glideFirstUpper = shiftState > 0;
+                    glideFirstCommitted = true;
+                    gliding = false;
+                    glideLastKey = key;
+                } else {
+                    glidePath.setLength(0);
+                    glideLastKey = null;
+                }
+            }
+            onKeyDown(id);
+        } else if (action == MotionEvent.ACTION_MOVE) {
+            if (primaryPointer >= 0 && glidePath.length() > 0) {
+                int index = ev.findPointerIndex(primaryPointer);
+                if (index >= 0) glideMoveAt(ev.getRawX(index), ev.getRawY(index));
+            }
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP
+                || action == MotionEvent.ACTION_CANCEL) {
+            if (action == MotionEvent.ACTION_CANCEL) {
+                for (int pid = 0; pid < MAX_POINTERS; pid++) releasePointer(pid, false);
+            } else {
+                int pid = ev.getPointerId(ev.getActionIndex());
+                releasePointer(pid, action == MotionEvent.ACTION_UP || pid == primaryPointer);
+            }
+        }
+        return true;
+    }
+
+    private void releasePointer(int pid, boolean endGlide) {
+        if (pid < 0 || pid >= MAX_POINTERS || pointerKey[pid] == null) return;
+        View key = pointerKey[pid];
+        int id = pointerKeyId[pid];
+        pointerKey[pid] = null;
+        if (pid == primaryPointer) {
+            glideEnd(endGlide);
+            primaryPointer = -1;
+        }
+        pressVisual(key, false);
+        if (pid == previewPointer) hidePreview();
+        if (id == ID_BACK) stopBackspaceRepeat();
+        if (id == ID_SPACE) handler.removeCallbacks(spaceLongPress);
+    }
+
     private LinearLayout buildKeysPanel() {
-        LinearLayout panel = new LinearLayout(this);
+        LinearLayout panel = new KeysLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.getViewTreeObserver().addOnGlobalLayoutListener(() -> cacheLetterGeometry());
 
@@ -695,35 +791,6 @@ public final class NovaImeService extends InputMethodService {
         enterKey = makeTextKey(ID_ENTER, extended ? 1.5f : 1.6f, kh(54), 13);
         bottom.addView(enterKey);
         panel.addView(bottom);
-
-        // Glide can also start in the gaps between keys: the panel owns the touch
-        // stream from there and tracks letters as the finger slides over them.
-        panel.setOnTouchListener((v, ev) -> {
-            int action = ev.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN && currentPanel == PANEL_KEYS && !symbolsMode) {
-                View hit = hitLetterKey(ev.getRawX(), ev.getRawY());
-                char c = hit == null ? 0 : letterForKeyView(hit);
-                if (c != 0) {
-                    glidePath.setLength(0);
-                    glidePath.append(c);
-                    glidePrefixLen = composing.length();
-                    glideFirstUpper = shiftState > 0;
-                    glideFirstCommitted = false;
-                    gliding = false;
-                    glideLastKey = hit;
-                    return true;
-                }
-            } else if (action == MotionEvent.ACTION_MOVE && glidePath.length() > 0) {
-                glideMove(ev);
-                return true;
-            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                if (glidePath.length() > 0) {
-                    glideEnd(action == MotionEvent.ACTION_UP);
-                    return true;
-                }
-            }
-            return false;
-        });
 
         return panel;
     }
@@ -902,8 +969,12 @@ public final class NovaImeService extends InputMethodService {
     }
 
     private void glideMove(MotionEvent ev) {
+        glideMoveAt(ev.getRawX(), ev.getRawY());
+    }
+
+    private void glideMoveAt(float rawX, float rawY) {
         if (glidePath.length() == 0 || symbolsMode) return;
-        View hit = hitLetterKey(ev.getRawX(), ev.getRawY());
+        View hit = hitLetterKey(rawX, rawY);
         if (hit != null && hit != glideLastKey) {
             char c = letterForKeyView(hit);
             if (c != 0) {
@@ -1299,7 +1370,7 @@ public final class NovaImeService extends InputMethodService {
                 composing.deleteCharAt(composing.length() - 1);
                 if (composingSupported) {
                     if (composing.length() == 0) {
-                        ic.finishComposingText();
+                        ic.setComposingText("", 1);
                     } else if (!ic.setComposingText(composing, 1)) {
                         composingSupported = false;
                         ic.deleteSurroundingText(1, 0);
@@ -2007,7 +2078,7 @@ public final class NovaImeService extends InputMethodService {
         learningAllowed = isLearningAllowed(attribute);
         autoCorrectAllowed = suggestionsAllowed && learningAllowed;
         composing.setLength(0);
-        composingSupported = true;
+        composingSupported = false;
         gliding = false;
         glidePath.setLength(0);
         glideLastKey = null;
@@ -2027,7 +2098,7 @@ public final class NovaImeService extends InputMethodService {
         learningAllowed = isLearningAllowed(info);
         autoCorrectAllowed = suggestionsAllowed && learningAllowed;
         composing.setLength(0);
-        composingSupported = true;
+        composingSupported = false;
         gliding = false;
         glidePath.setLength(0);
         glideLastKey = null;

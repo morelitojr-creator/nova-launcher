@@ -84,6 +84,17 @@ public final class LiteActivity extends Activity {
                 NovaShizuku.request(this, this::build));
 
         section("SETUP");
+        final boolean imeOn = imeEnabled();
+        final boolean imeDefault = imeDefault();
+        row("NOVA Keys", imeDefault ? "Active" : imeOn ? "Enabled" : "Off", imeDefault, () -> {
+            if (!imeEnabled()) {
+                openSettings(Settings.ACTION_INPUT_METHOD_SETTINGS);
+            } else {
+                android.view.inputmethod.InputMethodManager imm =
+                        (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                if (imm != null) imm.showInputMethodPicker();
+            }
+        });
         boolean nav = navEnabled();
         row("Navigation bar", nav ? "On" : "Off", nav, () -> openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS));
         boolean wish = getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE)
@@ -267,5 +278,17 @@ public final class LiteActivity extends Activity {
             try { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
             catch (ActivityNotFoundException ex2) { toast("Can't open settings"); }
         }
+    }
+
+    private boolean imeEnabled() {
+        String enabled = Settings.Secure.getString(getContentResolver(),
+                Settings.Secure.ENABLED_INPUT_METHODS);
+        return enabled != null && enabled.contains(getPackageName() + "/");
+    }
+
+    private boolean imeDefault() {
+        String cur = Settings.Secure.getString(getContentResolver(),
+                Settings.Secure.DEFAULT_INPUT_METHOD);
+        return cur != null && cur.startsWith(getPackageName() + "/");
     }
 }
