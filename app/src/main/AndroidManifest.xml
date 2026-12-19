@@ -147,6 +147,12 @@
             android:excludeFromRecents="true"
             android:showWhenLocked="true"
             android:turnScreenOn="true" />
+        <activity
+            android:name=".FocusTaskActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true" />
         <receiver
             android:name=".ToolDisableReceiver"
             android:exported="false" />
