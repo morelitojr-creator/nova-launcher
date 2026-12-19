@@ -849,12 +849,21 @@ public class NavService extends AccessibilityService {
         Toast.makeText(this, "Recent apps cleared", Toast.LENGTH_SHORT).show();
     }
 
+    private String lastRecorded = "";
+
+    /** Every app that reaches the screen joins Recents, however it was opened. */
+    private void recordForeground(String pkg) {
+        if (pkg.equals(lastRecorded) || pkg.equals(getPackageName()) || pkg.equals("android")
+                || pkg.equals("com.android.systemui")) return;
+        lastRecorded = pkg;
+        try {
+            if (getPackageManager().getLaunchIntentForPackage(pkg) != null) {
+                RecentApps.record(this, pkg);
+            }
+        } catch (RuntimeException ignored) { }
+    }
+
     private void toggleRecents() {
-        if (Lite.ON) {
-            // Lite has no NOVA app history, so use the system app switcher.
-            performGlobalAction(GLOBAL_ACTION_RECENTS);
-            return;
-        }
         if (recentsOverlay != null) {
             removeRecents();
             return;
@@ -1163,6 +1172,11 @@ public class NavService extends AccessibilityService {
     }
 
     private void launchRecent(String packageName, String label) {
+        if (SmartFreeze.has(this, packageName)) {
+            removeRecentsNow();
+            SmartFreeze.launch(this, packageName);
+            return;
+        }
         Intent intent = getPackageManager().getLaunchIntentForPackage(packageName);
         if (intent == null) {
             Toast.makeText(this, "Can't open " + label, Toast.LENGTH_SHORT).show();
@@ -1295,7 +1309,9 @@ public class NavService extends AccessibilityService {
         if (event == null) return;
         if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 && event.getPackageName() != null) {
-            SmartFreeze.onForeground(this, event.getPackageName().toString());
+            String top = event.getPackageName().toString();
+            SmartFreeze.onForeground(this, top);
+            if (recentsOverlay == null) recordForeground(top);
         }
         if (recentsOverlay != null) return;
         // Accessibility callbacks are activity signals only; event text/content is not inspected.
