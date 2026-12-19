@@ -177,6 +177,13 @@ public final class DynamicIslandService extends NotificationListenerService {
         DynamicIslandService service = instance;
         if (service == null || service.notices.size() < 2
                 || QuickControls.dnd(service)) return false;
+        // At the first/last notice in the swipe direction, refuse so the
+        // caller falls through to cycling island tabs (no notification trap).
+        java.util.List<String> currentKeys = new ArrayList<>(service.notices.keySet());
+        int currentIndex = currentKeys.indexOf(service.selectedNoticeKey);
+        if (currentIndex < 0) currentIndex = currentKeys.size() - 1;
+        if (delta > 0 && currentIndex >= currentKeys.size() - 1) return false;
+        if (delta < 0 && currentIndex <= 0) return false;
         service.handler.post(() -> {
             java.util.List<String> keys = new ArrayList<>(service.notices.keySet());
             if (keys.size() < 2) return;

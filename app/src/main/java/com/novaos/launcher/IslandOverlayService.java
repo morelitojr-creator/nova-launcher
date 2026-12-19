@@ -843,7 +843,7 @@ public final class IslandOverlayService extends Service {
         });
         ((LinearLayout) islandControls).addView(islandOpenBtn);
         islandCycleBtn = islandControlButton(R.drawable.ic_sparkle, "Show next update", () -> {
-            islandCycle++;
+            cycleIslandTab(1);
             restartIslandCollapse();
             render();
         });
@@ -1601,7 +1601,8 @@ public final class IslandOverlayService extends Service {
     }
 
     /** Kind the island will show for this snapshot (same rule render() uses). */
-    private String resolveIslandKind(DynamicIslandService.Snapshot state) {
+    /** Tabs the island can show for this snapshot, in cycle order. */
+    private ArrayList<String> islandKindOptions(DynamicIslandService.Snapshot state) {
         ArrayList<String> options = new ArrayList<>();
         if (ScreenRecordService.isRecording()) options.add("recording");
         if (!TextUtils.isEmpty(state.timerLabel)) options.add("timer");
@@ -1609,6 +1610,11 @@ public final class IslandOverlayService extends Service {
         if (charging) options.add("charging");
         if (!QuickControls.dnd(this) && !TextUtils.isEmpty(state.notificationTitle)) options.add("notification");
         if (options.isEmpty()) options.add("battery");
+        return options;
+    }
+
+    private String resolveIslandKind(DynamicIslandService.Snapshot state) {
+        ArrayList<String> options = islandKindOptions(state);
         if (islandCycleDirty || !(islandExpanded && options.contains(islandKind))) {
             islandKind = options.get(islandCycle % options.size());
             islandCycleDirty = false;
@@ -2061,14 +2067,27 @@ public final class IslandOverlayService extends Service {
     }
 
     /** Swipe on the island: next/previous notification when there are several, else next update. */
+    /** Moves to the next/previous tab relative to the tab currently shown,
+     *  so every tab (charging, music, ...) is reachable in both directions
+     *  even as the tab list changes. */
+    private void cycleIslandTab(int delta) {
+        ArrayList<String> options = islandKindOptions(DynamicIslandService.snapshot());
+        if (options.size() <= 1) return;
+        int index = options.indexOf(islandKind);
+        if (index < 0) index = delta > 0 ? -1 : 0;
+        int next = Math.floorMod(index + delta, options.size());
+        islandKind = options.get(next);
+        islandCycle = next;
+        islandCycleDirty = false;
+    }
+
     private void cycleIslandBySwipe(int delta) {
         if ("notification".equals(islandKind) && DynamicIslandService.cycleNotification(delta)) {
             restartIslandCollapse();
             render();
             return;
         }
-        islandCycle = Math.floorMod(islandCycle + delta, 1_000_000);
-        islandCycleDirty = true;
+        cycleIslandTab(delta);
         restartIslandCollapse();
         render();
     }
