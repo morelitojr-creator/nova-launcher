@@ -20,6 +20,12 @@ final class NovaTheme {
     static final int DIM = 0xFF9A9FA8;
     static final int ACCENT = 0xFFFFB224;
     static final int ACCENT_2 = 0xFFC9B79C;
+    static final int SOFT_SURFACE = 0x1CFFFFFF;
+    static final int ACTIVE_SURFACE = 0x2EFFB224;
+    static final int SUBTLE_WHITE = 0x66FFFFFF;
+    static final int REMOVE_SURFACE = 0xEE292D33;
+    static final int HANDLE = 0xFF565B64;
+    static final int WALLPAPER_SHADE = 0xFF000000;
 
     // Cool blue glass, low alpha: the wallpaper should read through the pane.
     private static final int GLASS_TOP = 0x7A3A3D44;

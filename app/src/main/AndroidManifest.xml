@@ -66,6 +66,34 @@
             </intent-filter>
         </activity>
 
+        <!-- NOVA Home: the lightweight default launcher. LiteActivity remains the setup entry. -->
+        <activity
+            android:name=".LauncherActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:alwaysRetainTaskState="true"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustResize|stateAlwaysHidden"
+            android:theme="@style/Theme.Nova">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".HomeSettingsActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Nova" />
+        <activity
+            android:name=".WallpaperActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Nova" />
+
         <!-- Optional: the NOVA navigation bar. Does nothing until you enable it in Settings > Accessibility. -->
         <service
             android:name=".NavService"
