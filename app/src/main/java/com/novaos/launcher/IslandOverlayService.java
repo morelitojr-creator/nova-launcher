@@ -900,7 +900,7 @@ public final class IslandOverlayService extends Service {
         islandSeekRow.setGravity(Gravity.CENTER_VERTICAL);
         islandSeekRow.setPadding(0, 0, 0, 0);
         islandSeekRow.setVisibility(View.GONE);
-        islandSeek = new SeekBar(this);
+        islandSeek = new WavySeekBar(this);
         islandSeek.setMax(1000);
         try {
             islandSeek.setProgressTintList(
@@ -2723,6 +2723,56 @@ public final class IslandOverlayService extends Service {
                     tubeW / 2, tubeW / 2, wavePaint);
             wavePaint.setStyle(Paint.Style.FILL);
             canvas.drawCircle(x + dpf(2) + tubeW / 2, y + dpf(12), dpf(3.5f), wavePaint);
+        }
+    }
+
+    /** Beckman-style wavy seek line: custom onDraw (track + played wave + end
+     *  dot), while all SeekBar touch/progress logic stays intact. */
+    private final class WavySeekBar extends SeekBar {
+        private float dpf(float v) {
+            return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
+                    getResources().getDisplayMetrics());
+        }
+        WavySeekBar(Context c) {
+            super(c);
+        }
+        @Override public void onDraw(Canvas c) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float cy = h * 0.5f;
+            float amp = h * 0.22f;
+            float lam = Math.max(28f, w / 5f);
+            float frac = getProgress() / 1000f;
+            if (frac < 0f) frac = 0f;
+            if (frac > 1f) frac = 1f;
+            float ex = frac * w;
+            Paint pTrack = new Paint();
+            pTrack.setColor(0x44FFFFFF);
+            pTrack.setStyle(Paint.Style.STROKE);
+            pTrack.setStrokeWidth(dpf(1.5f));
+            Path track = new Path();
+            track.moveTo(0, cy);
+            for (float x = lam / 2f; x < w; x += lam / 2f) {
+                track.lineTo(x, cy + (float) Math.sin((x / lam) * (float) (Math.PI * 2)) * amp);
+            }
+            track.lineTo(w, cy + (float) Math.sin((w / lam) * (float) (Math.PI * 2)) * amp);
+            c.drawPath(track, pTrack);
+            Paint pPlay = new Paint();
+            pPlay.setColor(0xFFFAB224);
+            pPlay.setStyle(Paint.Style.FILL);
+            Path played = new Path();
+            played.moveTo(0, h);
+            played.lineTo(0, cy);
+            played.lineTo(ex, cy + (float) Math.sin((ex / lam) * (float) (Math.PI * 2)) * amp);
+            played.lineTo(ex, h);
+            played.close();
+            c.drawPath(played, pPlay);
+            Paint pDot = new Paint();
+            pDot.setColor(0xFFFFFFFF);
+            pDot.setStyle(Paint.Style.FILL);
+            int dr = Math.max(1, (int) (h * 0.14f));
+            c.drawCircle((int) ex, (int) (cy + (float) Math.sin((ex / lam) * (float) (Math.PI * 2)) * amp), dr, pDot);
         }
     }
 
