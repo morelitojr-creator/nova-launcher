@@ -118,6 +118,10 @@ public final class IslandOverlayService extends Service {
     private boolean mergedCharging;
     private ValueAnimator islandLayoutAnimator;
     private int islandAnimGeneration;
+    private float islandAnimatedRadius;
+    private String lastPeekMusicTitle = "";
+    private String lastPeekNotificationTitle = "";
+    private boolean lastPeekMusicPlaying;
     // Island <-> Quick Controls morph state
     private boolean qcMorphActive;
     private boolean qcOpenPhase;
@@ -257,8 +261,18 @@ public final class IslandOverlayService extends Service {
     };
     private final BroadcastReceiver islandReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
+            DynamicIslandService.Snapshot state = DynamicIslandService.snapshot();
+            boolean newMusic = !TextUtils.isEmpty(state.musicTitle)
+                    && (!TextUtils.equals(lastPeekMusicTitle, state.musicTitle)
+                    || (state.musicPlaying && !lastPeekMusicPlaying));
+            boolean newNotice = !TextUtils.isEmpty(state.notificationTitle)
+                    && !TextUtils.equals(lastPeekNotificationTitle, state.notificationTitle);
+            lastPeekMusicTitle = state.musicTitle == null ? "" : state.musicTitle;
+            lastPeekNotificationTitle = state.notificationTitle == null ? "" : state.notificationTitle;
+            lastPeekMusicPlaying = state.musicPlaying;
             if (islandMerged && mergedContentChanged()) setIslandMerged(false);
             render();
+            if (newMusic || newNotice) peekIsland();
         }
     };
 
@@ -357,6 +371,9 @@ public final class IslandOverlayService extends Service {
         handler.removeCallbacks(watchdog);
         handler.removeCallbacks(collapseIsland);
         handler.removeCallbacks(mergeIsland);
+        islandAnimGeneration++;
+        if (islandLayoutAnimator != null) { islandLayoutAnimator.cancel(); islandLayoutAnimator = null; }
+        if (island != null) island.setLayerType(View.LAYER_TYPE_NONE, null);
         if (islandEqAnimator != null) islandEqAnimator.cancel();
         releaseEqVisualizer();
         if (receiversRegistered) {
@@ -549,10 +566,11 @@ public final class IslandOverlayService extends Service {
         solidApplied = false;
         applyIslandSurface();
         NovaTheme.elevate(island, this, 16);
+        islandAnimatedRadius = dp(26);
         island.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override public void getOutline(android.view.View v,
                                              android.graphics.Outline o) {
-                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(26));
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), islandAnimatedRadius);
             }
         });
         island.setClickable(true);
@@ -603,7 +621,7 @@ public final class IslandOverlayService extends Service {
 
         islandHeroIcon = new ImageView(this);
         islandHeroIcon.setImageResource(R.drawable.ic_note);
-        islandHeroIcon.setColorFilter(0xFFFFCB66);
+        islandHeroIcon.setColorFilter(NovaTheme.ACCENT);
         islandHeroIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         islandHeroIcon.setPadding(dp(20), dp(20), dp(20), dp(20));
         heroTile.addView(islandHeroIcon, new FrameLayout.LayoutParams(
@@ -691,7 +709,7 @@ public final class IslandOverlayService extends Service {
 
         islandIcon = new ImageView(this);
         islandIcon.setImageResource(R.drawable.ic_sparkle);
-        islandIcon.setColorFilter(0xFFFFCB66);
+        islandIcon.setColorFilter(NovaTheme.ACCENT);
         islandIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         islandIcon.setContentDescription("NOVA status");
         row.addView(islandIcon, new LinearLayout.LayoutParams(dp(22), dp(22)));
@@ -1117,10 +1135,6 @@ public final class IslandOverlayService extends Service {
             islandLabels.setAlpha(1f);
             islandLabels.setVisibility(View.VISIBLE);
         }
-        Toast.makeText(this, hidden
-                        ? "Island hidden · long-press the top edge to restore"
-                        : "Dynamic Island restored",
-                Toast.LENGTH_SHORT).show();
         render();
     }
 
@@ -1305,7 +1319,10 @@ public final class IslandOverlayService extends Service {
         } else if (!playing && islandEqRunning) {
             islandEqRunning = false;
             handler.removeCallbacks(eqPoll);
-            if (islandEqAnimator != null) islandEqAnimator.cancel();
+            islandAnimGeneration++;
+        if (islandLayoutAnimator != null) { islandLayoutAnimator.cancel(); islandLayoutAnimator = null; }
+        if (island != null) island.setLayerType(View.LAYER_TYPE_NONE, null);
+        if (islandEqAnimator != null) islandEqAnimator.cancel();
             if (eqVisualizer != null) {
                 try { eqVisualizer.setEnabled(false); }
                 catch (RuntimeException ignored) { }
@@ -1523,7 +1540,7 @@ public final class IslandOverlayService extends Service {
         hideIslandReply();
         restartIslandCollapse();
         render();
-        Toast.makeText(this, ok ? "Reply sent" : "Couldn't send reply", Toast.LENGTH_SHORT).show();
+        if (!ok) Toast.makeText(this, "Couldn't send reply", Toast.LENGTH_SHORT).show();
     }
 
     /** Kind the island will show for this snapshot (same rule render() uses). */
@@ -1647,6 +1664,8 @@ public final class IslandOverlayService extends Service {
         }
         final int endTop = restingTop(merged);
         final float endAlpha = merged ? 0f : 1f;
+        final float startRadius = islandAnimatedRadius > 0f ? islandAnimatedRadius : dp(26);
+        final float endRadius = dp(merged ? 17 : expanded ? 30 : 26);
 
         if (!expanded) {
             // Keep the old rows on screen while the island shrinks; hide at the end.
@@ -1657,12 +1676,19 @@ public final class IslandOverlayService extends Service {
             if (islandCustomWrap != null) islandCustomWrap.setVisibility(visCustom);
         }
 
-        if (startWidth <= 0 || startHeight <= 0 || endWidth <= 0 || endHeight <= 0) {
+        if (!ValueAnimator.areAnimatorsEnabled() || startWidth <= 0 || startHeight <= 0
+                || endWidth <= 0 || endHeight <= 0) {
+            islandAnimatedRadius = endRadius;
+            if (adaptiveTint != null) adaptiveTint.setCornerRadius(endRadius);
+            if (island != null) island.invalidateOutline();
             finishIslandLayout(merged, expanded, endTop, endAlpha, endWidth, endHeight);
             return;
         }
 
         morphing = true;
+        island.animate().cancel();
+        island.setScaleX(1f);
+        island.setScaleY(1f);
         syncTouchWindow();
         island.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         islandMorphElevation = island.getElevation();
@@ -1672,7 +1698,7 @@ public final class IslandOverlayService extends Service {
         island.setLayoutParams(islandChildLp);
 
         islandLayoutAnimator = ValueAnimator.ofFloat(0f, 1f);
-        final long morphMs = merged ? 420L : expanded ? 520L : 380L;
+        final long morphMs = Motion.scaledDuration(merged ? 420L : expanded ? 520L : 380L);
         islandLayoutAnimator.setDuration(morphMs);
         // Spring: expand overshoots a touch and settles, collapse barely, merge none.
         islandLayoutAnimator.setInterpolator(new SpringInterpolator(
@@ -1683,6 +1709,9 @@ public final class IslandOverlayService extends Service {
             islandChildLp.height = startHeight + Math.round((endHeight - startHeight) * f);
             islandChildLp.topMargin = startTop + Math.round((endTop - startTop) * f);
             island.setLayoutParams(islandChildLp);
+            islandAnimatedRadius = startRadius + (endRadius - startRadius) * f;
+            if (adaptiveTint != null) adaptiveTint.setCornerRadius(islandAnimatedRadius);
+            island.invalidateOutline();
             islandLabels.setAlpha(startAlpha + (endAlpha - startAlpha) * f);
             // Rows share the same progress as the size, so content can never
             // appear before the pill has widened to make room for it.
@@ -1692,6 +1721,10 @@ public final class IslandOverlayService extends Service {
             if (islandMusicRow != null) islandMusicRow.setAlpha(rows);
             if (islandSeekRow != null) islandSeekRow.setAlpha(rows);
             if (islandCustomWrap != null) islandCustomWrap.setAlpha(rows);
+            float contentScale = 0.94f + 0.06f * Math.max(0f, Math.min(1f, rows));
+            if (islandControls != null) { islandControls.setScaleX(contentScale); islandControls.setScaleY(contentScale); }
+            if (islandMusicRow != null) { islandMusicRow.setScaleX(contentScale); islandMusicRow.setScaleY(contentScale); }
+            if (islandSeekRow != null) { islandSeekRow.setScaleX(contentScale); islandSeekRow.setScaleY(contentScale); }
         });
         islandLayoutAnimator.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
@@ -1708,6 +1741,9 @@ public final class IslandOverlayService extends Service {
         if (island == null || islandChildLp == null) return;
         island.setLayerType(View.LAYER_TYPE_NONE, null);
         island.setElevation(islandMorphElevation);
+        islandAnimatedRadius = dp(merged ? 17 : expanded ? 30 : 26);
+        if (adaptiveTint != null) adaptiveTint.setCornerRadius(islandAnimatedRadius);
+        island.invalidateOutline();
         // Hide/restore the rows and labels *before* the final layout pass: applying
         // wrap-content while the old rows are still visible makes the island flash
         // back to its expanded size for one frame (the close flicker).
@@ -1719,6 +1755,9 @@ public final class IslandOverlayService extends Service {
             if (islandMusicRow != null) islandMusicRow.setAlpha(1f);
             if (islandSeekRow != null) islandSeekRow.setAlpha(1f);
             if (islandCustomWrap != null) islandCustomWrap.setAlpha(1f);
+            if (islandControls != null) { islandControls.setScaleX(1f); islandControls.setScaleY(1f); }
+            if (islandMusicRow != null) { islandMusicRow.setScaleX(1f); islandMusicRow.setScaleY(1f); }
+            if (islandSeekRow != null) { islandSeekRow.setScaleX(1f); islandSeekRow.setScaleY(1f); }
         }
         if (islandLabels != null) {
             islandLabels.setAlpha(endAlpha);
@@ -2009,6 +2048,25 @@ public final class IslandOverlayService extends Service {
                 || !musicKey(s).equals(mergedMusicKey);
     }
 
+    private void peekIsland() {
+        if (island == null || island.getVisibility() != View.VISIBLE || morphing
+                || islandExpanded || !ValueAnimator.areAnimatorsEnabled()) return;
+        island.animate().cancel();
+        island.setScaleX(1f);
+        island.setScaleY(1f);
+        long duration = Motion.scaledDuration(240L);
+        island.animate().scaleX(1.045f).scaleY(1.045f)
+                .setDuration(Math.max(80L, duration / 2L))
+                .setInterpolator(new SpringInterpolator(0.68f, Math.max(100L, duration / 2L)))
+                .withEndAction(() -> {
+                    if (island == null || morphing) return;
+                    island.animate().scaleX(1f).scaleY(1f)
+                            .setDuration(Math.max(80L, duration / 2L))
+                            .setInterpolator(new SpringInterpolator(0.82f, Math.max(100L, duration / 2L)))
+                            .start();
+                }).start();
+    }
+
     private void setIslandMerged(boolean merged) {
         if (island == null || islandLp == null || islandLabels == null || wm == null) return;
         if (merged == islandMerged && island.getHeight() > 0) {
@@ -2126,7 +2184,7 @@ public final class IslandOverlayService extends Service {
                     ? appendStatus(timerDetail, batteryStatus) : compactTimerDetail);
         } else if ("music".equals(islandKind)) {
             setIconIfChanged(islandIcon, shownPlaying ? R.drawable.ic_note : R.drawable.ic_pause);
-            islandIcon.setColorFilter(0xFFFFCB66);
+            islandIcon.setColorFilter(NovaTheme.ACCENT);
             setTextIfChanged(islandTitle, state.musicTitle);
             String line = (shownPlaying ? "Now playing" : "Paused")
                     + (TextUtils.isEmpty(state.musicDetail) ? "" : " · " + state.musicDetail);
@@ -2173,7 +2231,7 @@ public final class IslandOverlayService extends Service {
             islandPackage = state.notificationPackage;
         } else {
             setIconIfChanged(islandIcon, batteryPercent >= 0 ? R.drawable.ic_battery : R.drawable.ic_sparkle);
-            islandIcon.setColorFilter(0xFFFFCB66);
+            islandIcon.setColorFilter(NovaTheme.ACCENT);
             setTextIfChanged(islandTitle, batteryPercent >= 0 ? "Battery" : "NOVA");
             setTextIfChanged(islandDetail, batteryPercent >= 0
                     ? batteryPercent + "%" + (charging ? " · charging" : " remaining")
