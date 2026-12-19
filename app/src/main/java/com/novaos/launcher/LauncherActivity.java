@@ -351,6 +351,9 @@ public final class LauncherActivity extends Activity implements
     }
 
     private void beginDrawerGesture() {
+        if (drawer.getVisibility() == View.GONE && drawerProgress > 0.02f) {
+            setDrawerProgress(0f);
+        }
         if (drawerVisible) return;
         prepareDrawer();
         drawerProgress = 0f;
@@ -360,7 +363,10 @@ public final class LauncherActivity extends Activity implements
     }
 
     private void openDrawer() {
-        if (drawerVisible) return;
+        if (drawer.getVisibility() == View.GONE && drawerProgress > 0.02f) {
+            setDrawerProgress(0f);
+        }
+        if (drawerVisible && drawer.getVisibility() == View.VISIBLE) return;
         prepareDrawer();
         if (drawer.getVisibility() != View.VISIBLE) {
             drawer.setVisibility(View.VISIBLE);
@@ -398,6 +404,10 @@ public final class LauncherActivity extends Activity implements
         final int generation = ++drawerAnimGeneration;
         if (drawerAnimator != null) drawerAnimator.cancel();
         if (drawer == null) return;
+        if (target > 0f && drawer.getVisibility() != View.VISIBLE) {
+            drawer.setVisibility(View.VISIBLE);
+            drawer.bringToFront();
+        }
         int duration = (int) Motion.scaledDuration(560L);
         if (!ValueAnimator.areAnimatorsEnabled()) {
             setDrawerProgress(target);
@@ -412,6 +422,13 @@ public final class LauncherActivity extends Activity implements
         animator.addUpdateListener(value -> setDrawerProgress((Float) value.getAnimatedValue()));
         animator.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
+                // A cancelled animator still fires onAnimationEnd: a stale
+                // closing animator must not hide the drawer (or clear the
+                // hardware layers / reference) out from under the opening
+                // animator that replaced it. That desync (progress 1,
+                // drawer GONE, drawerVisible stuck true) stranded the home
+                // scaled-down with every reopen early-returning.
+                if (generation != drawerAnimGeneration) return;
                 if (target == 0f && !keepDrag) drawer.setVisibility(View.GONE);
                 setHardwareLayer(drawer, false);
                 setHardwareLayer(homeContent, false);
