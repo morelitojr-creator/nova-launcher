@@ -5,8 +5,6 @@ import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.location.Location;
-import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.PowerManager;
@@ -217,24 +215,13 @@ public final class LiteActivity extends Activity {
         return getSharedPreferences(FOCUS_TASK_PREFS, MODE_PRIVATE).getBoolean("armed", false);
     }
 
-    /** Step 1: arm a focus task at the device's current location. The
-     *  full-screen "task not done" activity then locks the phone until
-     *  the task is completed (later steps: 1-mile location rule,
-     *  app restriction, done handling). */
+    /** Step 1: arm a focus task. The full-screen "task not done"
+     *  activity then locks the phone until the task is completed
+     *  (later steps: app restriction, done handling). */
     private void armFocusTask() {
         if (focusTaskArmed()) { toast("Focus task already active"); return; }
-        LocationManager lm = (LocationManager) getSystemService(LOCATION_SERVICE);
-        if (lm == null) { toast("Location unavailable"); return; }
-        Location loc = null;
-        try {
-            loc = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
-            if (loc == null) loc = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
-        } catch (RuntimeException ignored) { }
-        if (loc == null) { toast("Location unavailable"); return; }
         getSharedPreferences(FOCUS_TASK_PREFS, MODE_PRIVATE).edit()
                 .putBoolean("armed", true)
-                .putString("lat", String.valueOf(loc.getLatitude()))
-                .putString("lon", String.valueOf(loc.getLongitude()))
                 .apply();
         Intent i = new Intent(this, FocusTaskActivity.class);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
