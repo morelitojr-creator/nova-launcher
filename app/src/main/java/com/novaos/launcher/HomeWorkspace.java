@@ -4,6 +4,7 @@ import android.content.Context;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.ViewGroup;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 
@@ -187,7 +188,42 @@ final class HomeWorkspace extends HorizontalScrollView {
         super.onDetachedFromWindow();
     }
 
+    @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        super.onLayout(changed, l, t, r, b);
+        // Pages are created with the width at creation time (0 before first
+        // layout -> 1px). Sync them to the real width on every layout so a
+        // page can never stay a 1px sliver at the left edge: touches would
+        // then miss the grid, land on this scroll view itself, and bypass
+        // onInterceptTouchEvent (and with it the drawer gesture) entirely.
+        int w = getWidth();
+        if (w <= 0) return;
+        for (HomeGrid page : pages) {
+            ViewGroup.LayoutParams lp = page.getLayoutParams();
+            if (lp == null || lp.width != w) {
+                page.setLayoutParams(new LinearLayout.LayoutParams(w, LayoutParams.MATCH_PARENT));
+            }
+        }
+    }
+
     @Override public boolean onTouchEvent(MotionEvent event) {
+        if (!drawerTracking) {
+            // Self-target touches (DOWN missed every child: padding, gaps,
+            // a not-yet-laid-out page) never reach onInterceptTouchEvent.
+            // Engage the drawer gesture from here too, before the scroll
+            // view's own touch handling sees this MOVE.
+            int selfAction = event.getActionMasked();
+            if (selfAction == MotionEvent.ACTION_DOWN) {
+                downX = event.getRawX();
+                downY = event.getRawY();
+            } else if (selfAction == MotionEvent.ACTION_MOVE) {
+                float dx = event.getRawX() - downX;
+                float dy = event.getRawY() - downY;
+                if (dy < -touchSlop && Math.abs(dy) > Math.abs(dx) * 1.2f) {
+                    drawerTracking = true;
+                    if (listener != null) listener.onDrawerGestureStart();
+                }
+            }
+        }
         if (drawerTracking) {
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_MOVE) {
