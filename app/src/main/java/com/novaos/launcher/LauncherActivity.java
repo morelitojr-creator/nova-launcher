@@ -140,6 +140,9 @@ public final class LauncherActivity extends Activity implements
         reloadWorkspace();
         rebuildDock();
         applyWallpaper();
+        if (getIntent().getBooleanExtra("preview_drawer", false) && drawer != null) {
+            drawer.post(this::openDrawer);
+        }
     }
 
     private static final int IMMERSIVE_FLAGS = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
@@ -826,6 +829,9 @@ public final class LauncherActivity extends Activity implements
         closeDrawerImmediately();
         if (workspace != null) workspace.goToPage(0, false);
         if (dragging) finishDrag(-1f, -1f);
+        if (intent.getBooleanExtra("preview_drawer", false) && drawer != null) {
+            drawer.post(this::openDrawer);
+        }
     }
 
     @Override public void onBackPressed() {

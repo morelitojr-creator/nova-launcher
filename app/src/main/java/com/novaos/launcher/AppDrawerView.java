@@ -16,6 +16,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ListView;
 import android.widget.TextView;
 import android.util.TypedValue;
@@ -42,6 +43,10 @@ final class AppDrawerView extends FrameLayout {
     private final LinearLayout content;
     private final EditText search;
     private final ListView list;
+    private LinearLayout body;
+    private HorizontalScrollView pageScroll;
+    private LinearLayout pageStrip;
+    private boolean horizontalMode;
     private final AppsAdapter adapter;
     private final ArrayList<AppCatalog.AppEntry> all = new ArrayList<>();
     private final ArrayList<AppCatalog.AppEntry> visible = new ArrayList<>();
@@ -106,7 +111,7 @@ final class AppDrawerView extends FrameLayout {
         list.setVerticalScrollBarEnabled(false);
         adapter = new AppsAdapter();
         list.setAdapter(adapter);
-        LinearLayout body = new LinearLayout(context);
+        body = new LinearLayout(context);
         body.setOrientation(LinearLayout.HORIZONTAL);
         body.addView(list, new LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f));
         rail = new LinearLayout(context);
@@ -134,13 +139,62 @@ final class AppDrawerView extends FrameLayout {
                 LayoutParams.MATCH_PARENT));
         content.addView(body, new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, 0, 1f));
+        pageScroll = new HorizontalScrollView(context);
+        pageScroll.setHorizontalScrollBarEnabled(false);
+        pageScroll.setFillViewport(true);
+        pageStrip = new LinearLayout(context);
+        pageStrip.setOrientation(LinearLayout.HORIZONTAL);
+        pageScroll.addView(pageStrip, new HorizontalScrollView.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        pageScroll.setVisibility(View.GONE);
+        content.addView(pageScroll, new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, 0, 1f));
         setSearchEnabled(true);
     }
 
     void setApps(List<AppCatalog.AppEntry> apps) {
         all.clear();
         if (apps != null) all.addAll(apps);
+        applyLayoutMode();
         filter(search.getText());
+    }
+
+    private void applyLayoutMode() {
+        horizontalMode = LauncherPrefs.drawerLayout(getContext()) == 1;
+        body.setVisibility(horizontalMode ? View.GONE : View.VISIBLE);
+        pageScroll.setVisibility(horizontalMode ? View.VISIBLE : View.GONE);
+        if (horizontalMode) pageScroll.scrollTo(0, 0);
+    }
+
+    private void buildPages() {
+        pageStrip.removeAllViews();
+        boolean landscape = getResources().getDisplayMetrics().widthPixels
+                > getResources().getDisplayMetrics().heightPixels;
+        int rowsPerPage = landscape ? 4 : 5;
+        int perPage = Math.max(1, columns * rowsPerPage);
+        int pageW = pageScroll.getWidth() > 0 ? pageScroll.getWidth()
+                : getResources().getDisplayMetrics().widthPixels;
+        for (int start = 0; start < visible.size() || start == 0; start += perPage) {
+            LinearLayout page = new LinearLayout(getContext());
+            page.setOrientation(LinearLayout.VERTICAL);
+            int pad = NovaTheme.dp(getContext(), 6);
+            page.setPadding(pad, pad, pad, pad);
+            for (int row = 0; row < rowsPerPage; row++) {
+                GridRow gridRow = new GridRow(getContext(), columns);
+                ArrayList<AppCatalog.AppEntry> chunk = new ArrayList<>();
+                for (int col = 0; col < columns; col++) {
+                    int index = start + row * columns + col;
+                    if (index < visible.size()) chunk.add(visible.get(index));
+                }
+                gridRow.bind(chunk);
+                page.addView(gridRow, new LinearLayout.LayoutParams(
+                        LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+            }
+            pageStrip.addView(page, new LinearLayout.LayoutParams(
+                    pageW, LayoutParams.MATCH_PARENT));
+            if (visible.isEmpty()) break;
+        }
+        pageScroll.scrollTo(0, 0);
     }
 
     void setSearchEnabled(boolean enabled) {
@@ -172,6 +226,7 @@ final class AppDrawerView extends FrameLayout {
         buildRows(query.isEmpty());
         adapter.notifyDataSetChanged();
         if (!query.isEmpty()) list.setSelection(0);
+        if (horizontalMode) buildPages();
     }
 
     @Override protected void onDetachedFromWindow() {
@@ -267,15 +322,15 @@ final class AppDrawerView extends FrameLayout {
         } else if (action == MotionEvent.ACTION_MOVE && swipeStartY > 0f) {
             float dy = lastRawY - swipeStartY;
             float dx = lastRawX - swipeStartX;
-            if (dy > dragSlop * 1.4f && Math.abs(dy) > Math.abs(dx) * 1.2f
-                    && list.getFirstVisiblePosition() == 0) {
-                View first = list.getChildAt(0);
-                if (first == null || first.getTop() >= 0) {
-                    swipeDownTracking = true;
-                    if (listener != null) listener.onDrawerSwipeStart();
-                    if (listener != null) listener.onDrawerSwipeProgress(0f);
-                    return true;
-                }
+            boolean atTop = horizontalMode
+                    ? pageScroll.getScrollX() == 0
+                    : list.getFirstVisiblePosition() == 0
+                            && (list.getChildAt(0) == null || list.getChildAt(0).getTop() >= 0);
+            if (dy > dragSlop * 1.4f && Math.abs(dy) > Math.abs(dx) * 1.2f && atTop) {
+                swipeDownTracking = true;
+                if (listener != null) listener.onDrawerSwipeStart();
+                if (listener != null) listener.onDrawerSwipeProgress(0f);
+                return true;
             }
         }
         return super.dispatchTouchEvent(event);

@@ -120,6 +120,16 @@ public final class LiteActivity extends Activity {
             NovaTheme.setAccent(this, NovaTheme.ACCENTS[next]);
             build();
         });
+        row("Drawer layout", LauncherPrefs.drawerLayout(this) == 1 ? "B Horizontal" : "A Vertical",
+                false, () -> {
+            int next = LauncherPrefs.drawerLayout(this) == 1 ? 0 : 1;
+            getSharedPreferences("nova_home", MODE_PRIVATE).edit()
+                    .putInt("drawer_layout", next).apply();
+            build();
+            Intent preview = new Intent(this, LauncherActivity.class);
+            preview.putExtra("preview_drawer", true);
+            try { startActivity(preview); } catch (RuntimeException ignored) { }
+        });
         row("Display over other apps", overlay ? "Allowed" : "Not allowed", overlay,
                 this::openOverlayPermission);
         boolean access = notificationAccess();
