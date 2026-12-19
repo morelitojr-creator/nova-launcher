@@ -921,8 +921,8 @@ public class NavService extends AccessibilityService {
         clear.setImageResource(R.drawable.ic_delete);
         clear.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         clear.setPadding(dp(11), dp(11), dp(11), dp(11));
-        clear.setBackground(NovaTheme.pill(this, 22, 0xCC101722, 0));
-        clear.setElevation(dp(8));
+        clear.setBackground(NovaTheme.pill(this, 22, 0xFF14161A, 0));
+        clear.setElevation(dp(2));
         clear.setContentDescription("Clear all recent apps");
         Motion.applyPress(clear);
         clear.setOnClickListener(v -> clearRecentListAnimated());
@@ -1038,8 +1038,8 @@ public class NavService extends AccessibilityService {
     private View recentCard(String packageName, CharSequence appLabel,
                             android.graphics.drawable.Drawable icon, long delayMs) {
         FrameLayout card = new FrameLayout(this);
-        card.setBackground(NovaTheme.glass(this, 24));
-        card.setElevation(dp(6));
+        card.setBackground(NovaTheme.pill(this, 24, 0xFF14161A, 0));
+        card.setElevation(dp(2));
         card.setContentDescription("Open " + appLabel);
 
         LinearLayout column = new LinearLayout(this);
@@ -1067,7 +1067,7 @@ public class NavService extends AccessibilityService {
         close.setImageResource(R.drawable.ic_win_close);
         close.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         close.setPadding(dp(7), dp(7), dp(7), dp(7));
-        close.setBackground(NovaTheme.pill(this, 16, 0x22FFFFFF, 0));
+        close.setBackground(NovaTheme.pill(this, 16, 0x1AFFFFFF, 0));
         close.setContentDescription("Remove " + appLabel);
         Motion.applyPress(close);
         FrameLayout.LayoutParams closeParams = new FrameLayout.LayoutParams(
