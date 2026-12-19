@@ -48,10 +48,6 @@ public final class HomeSettingsActivity extends Activity {
             build();
         });
         section("HOME SCREEN");
-        toggleRow("Dock", settings.showDock, value -> {
-            LauncherPrefs.setBoolean(this, "show_dock", value);
-            build();
-        });
         toggleRow("Lock home layout", settings.locked, value -> {
             LauncherPrefs.setBoolean(this, "locked", value);
             build();

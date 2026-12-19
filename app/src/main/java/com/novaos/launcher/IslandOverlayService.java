@@ -514,6 +514,27 @@ public final class IslandOverlayService extends Service {
         return 0;
     }
 
+    private android.graphics.drawable.LayerDrawable islandLayers;
+    private boolean solidApplied;
+
+    /** Solid mode swaps the glass pane for an opaque black pill (no tint, no blur). */
+    private void applyIslandSurface() {
+        if (islandLayers == null) return;
+        boolean solid = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("island_solid", false);
+        if (solid == solidApplied) return;
+        solidApplied = solid;
+        if (solid) {
+            GradientDrawable black = new GradientDrawable();
+            black.setColor(0xFF000000);
+            black.setCornerRadius(dp(26));
+            islandLayers.setDrawable(0, black);
+        } else {
+            islandLayers.setDrawable(0, NovaTheme.panel(this, 26));
+        }
+        adaptiveTint.setAlpha(solid ? 0 : 255);
+        island.invalidate();
+    }
+
     private void buildIsland() {
         island = new LinearLayout(this);
         island.setOrientation(LinearLayout.VERTICAL);
@@ -521,9 +542,11 @@ public final class IslandOverlayService extends Service {
         adaptiveTint = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0, 0});
         adaptiveTint.setCornerRadius(dp(26));
-        island.setBackground(new android.graphics.drawable.LayerDrawable(
+        islandLayers = new android.graphics.drawable.LayerDrawable(
                 new android.graphics.drawable.Drawable[]{
-                        NovaTheme.panel(this, 26), adaptiveTint}));
+                        NovaTheme.panel(this, 26), adaptiveTint});
+        island.setBackground(islandLayers);
+        solidApplied = false;
         NovaTheme.elevate(island, this, 16);
         island.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override public void getOutline(android.view.View v,
@@ -2039,6 +2062,7 @@ public final class IslandOverlayService extends Service {
 
     private void render() {
         if (island == null) return;
+        applyIslandSurface();
         if (qcMorphActive) {
             island.setVisibility(qcOpenPhase ? View.GONE : View.VISIBLE);
             if (islandRestore != null) islandRestore.setVisibility(View.GONE);

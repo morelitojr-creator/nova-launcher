@@ -45,7 +45,7 @@ final class LauncherPrefs {
         else if (grid == 2) { s.columns = 5; s.rows = 6; }
         s.iconSize = Math.max(34, Math.min(60, p.getInt("icon_size", 46)));
         s.showLabels = p.getBoolean("show_labels", true);
-        s.showDock = p.getBoolean("show_dock", true);
+        s.showDock = false;
         s.locked = p.getBoolean("locked", false);
         s.drawerSearch = p.getBoolean("drawer_search", true);
         return s;

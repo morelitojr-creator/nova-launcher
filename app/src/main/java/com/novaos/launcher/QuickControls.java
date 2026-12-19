@@ -279,7 +279,14 @@ final class QuickControls {
         panelCard.setOrientation(LinearLayout.VERTICAL);
         panelCard.setPadding(dp(10), dp(8), dp(10), dp(2));
         panelCard.setClickable(true);
-        panelCard.setBackground(NovaTheme.panel(activity, 24));
+        {
+            android.graphics.drawable.GradientDrawable cardBg = new android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                    new int[]{0xF22C3350, 0xF21B1D2C, 0xF2130F1B});
+            cardBg.setCornerRadius(dp(24));
+            cardBg.setStroke(dp(1), 0x33FFFFFF);
+            panelCard.setBackground(cardBg);
+        }
         NovaTheme.elevate(panelCard, activity, 20);
         LinearLayout.LayoutParams cardLp;
         if (isLandscape()) {
@@ -483,6 +490,7 @@ final class QuickControls {
 
         brightnessNote = label("Brightness");
         brightness = new SeekBar(activity);
+        tintSlider(brightness);
         brightness.setMax(245); // 10..255, never fully black
         brightness.setPadding(dp(8), dp(6), dp(8), dp(6));
         brightness.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -513,6 +521,7 @@ final class QuickControls {
 
         volumeNote = label("Volume");
         volume = new SeekBar(activity);
+        tintSlider(volume);
         volume.setPadding(dp(8), dp(6), dp(8), dp(6));
         volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
@@ -1042,11 +1051,11 @@ final class QuickControls {
         t.setCompoundDrawables(null, icon, null, null);
         StateListDrawable background = new StateListDrawable();
         background.addState(new int[]{android.R.attr.state_focused},
-                NovaTheme.pill(activity, 16,
-                        active ? 0xE6FFB224 : 0x33FFFFFF, 0x66FFFFFF));
+                gradientPill(16, active ? 0xFFFFE08A : 0x55FFFFFF,
+                        active ? 0xFFFFA52E : 0x26FFFFFF, 0x66FFFFFF));
         background.addState(new int[]{}, active
-                ? NovaTheme.pill(activity, 16, 0xF2FFB224, 0x33FFE2A8)
-                : NovaTheme.pill(activity, 16, 0x1AFFFFFF, 0x1FFFFFFF));
+                ? gradientPill(16, 0xFFFFD166, 0xFFFF9A1F, 0x55FFE2A8)
+                : gradientPill(16, 0x3DFFFFFF, 0x12FFFFFF, 0x24FFFFFF));
         t.setBackground(background);
         t.setAlpha(unavailable ? 0.55f : 1f);
         t.setEnabled(!busy.contains(id));
@@ -1535,9 +1544,25 @@ final class QuickControls {
     private void styleChip(TextView chip, boolean active) {
         if (chip == null) return;
         chip.setTextColor(active ? NovaTheme.BG : NovaTheme.TEXT);
-        chip.setBackground(NovaTheme.pill(activity, 14,
-                active ? 0xF2FFB224 : 0x1FFFFFFF,
-                active ? 0x33FFE2A8 : 0x22FFFFFF));
+        chip.setBackground(active
+                ? gradientPill(14, 0xFFFFD166, 0xFFFF9A1F, 0x55FFE2A8)
+                : gradientPill(14, 0x3DFFFFFF, 0x12FFFFFF, 0x24FFFFFF));
+    }
+
+    private android.graphics.drawable.GradientDrawable gradientPill(int radiusDp, int top,
+                                                                    int bottom, int stroke) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{top, bottom});
+        g.setCornerRadius(dp(radiusDp));
+        g.setStroke(dp(1), stroke);
+        return g;
+    }
+
+    private void tintSlider(SeekBar bar) {
+        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(0xFFFFB224));
+        bar.setThumbTintList(android.content.res.ColorStateList.valueOf(0xFFFFD166));
+        bar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x40FFFFFF));
     }
 
     // ------------------------------------------------------------------ layout

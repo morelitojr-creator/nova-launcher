@@ -226,7 +226,7 @@ public final class LauncherActivity extends Activity implements
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
                 Gravity.BOTTOM);
         drawer.setVisibility(View.GONE);
-        drawer.setTranslationY(getResources().getDisplayMetrics().heightPixels);
+        drawer.setAlpha(0f);
         root.addView(drawer, drawerLp);
         buildDragGhost();
         setContentView(root);
@@ -377,9 +377,9 @@ public final class LauncherActivity extends Activity implements
         drawer.setSearchEnabled(LauncherPrefs.settings(this).drawerSearch);
         if (WallpaperStore.blurDrawer(this)) {
             FrostedGlass.capture(root);
-            drawer.setBackground(NovaTheme.sheet(this, 26));
+            drawer.setBackground(NovaTheme.sheet(this, 0));
         } else {
-            drawer.setBackground(NovaTheme.pill(this, 26, NovaTheme.SURFACE, 0));
+            drawer.setBackgroundColor(0xF0101114);
         }
     }
 
@@ -431,7 +431,11 @@ public final class LauncherActivity extends Activity implements
         if (drawer == null || homeContent == null) return;
         int height = drawer.getHeight() > 0 ? drawer.getHeight()
                 : getResources().getDisplayMetrics().heightPixels;
-        drawer.setTranslationY(height * (1f - drawerProgress));
+        drawer.setTranslationY(height * 0.14f * (1f - drawerProgress));
+        drawer.setAlpha(drawerProgress);
+        float dScale = 0.94f + 0.06f * drawerProgress;
+        drawer.setScaleX(dScale);
+        drawer.setScaleY(dScale);
         homeContent.setAlpha(1f - 0.22f * drawerProgress);
         float scale = 1f - 0.035f * drawerProgress;
         homeContent.setScaleX(scale);
@@ -749,8 +753,7 @@ public final class LauncherActivity extends Activity implements
         drawerVisible = false;
         drawerProgress = 0f;
         if (drawer != null) {
-            drawer.setTranslationY(drawer.getHeight() > 0 ? drawer.getHeight()
-                    : getResources().getDisplayMetrics().heightPixels);
+            drawer.setAlpha(0f);
             drawer.setVisibility(View.GONE);
         }
         if (homeContent != null) {

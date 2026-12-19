@@ -3,6 +3,7 @@ package com.novaos.launcher;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
@@ -61,32 +62,14 @@ final class AppDrawerView extends FrameLayout {
         catalog = appCatalog;
         listener = callbacks;
         dragSlop = android.view.ViewConfiguration.get(context).getScaledTouchSlop();
-        setBackground(NovaTheme.panel(context, 26));
+        setBackgroundColor(0xF0101114);
         setClipToPadding(false);
 
         content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(NovaTheme.dp(context, 16), NovaTheme.dp(context, 12),
-                NovaTheme.dp(context, 16), NovaTheme.dp(context, 12));
+        content.setPadding(NovaTheme.dp(context, 14), NovaTheme.dp(context, 30),
+                NovaTheme.dp(context, 6), NovaTheme.dp(context, 8));
         addView(content, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-
-        View handle = new View(context);
-        handle.setBackground(NovaTheme.pill(context, 3, NovaTheme.HANDLE, 0));
-        LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(
-                NovaTheme.dp(context, 34), NovaTheme.dp(context, 4));
-        handleLp.gravity = Gravity.CENTER_HORIZONTAL;
-        handleLp.bottomMargin = NovaTheme.dp(context, 12);
-        content.addView(handle, handleLp);
-
-        TextView title = new TextView(context);
-        title.setText("Apps");
-        title.setTextColor(NovaTheme.TEXT);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
-        title.setTypeface(NovaType.title());
-        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        titleLp.bottomMargin = NovaTheme.dp(context, 10);
-        content.addView(title, titleLp);
 
         search = new EditText(context);
         search.setSingleLine(true);
@@ -94,11 +77,20 @@ final class AppDrawerView extends FrameLayout {
         search.setTextColor(NovaTheme.TEXT);
         search.setHintTextColor(NovaTheme.DIM);
         search.setHint("Search apps");
-        search.setPadding(NovaTheme.dp(context, 14), 0, NovaTheme.dp(context, 14), 0);
-        search.setBackground(NovaTheme.pill(context, 14, NovaTheme.SURFACE, 0));
+        search.setCompoundDrawablePadding(NovaTheme.dp(context, 10));
+        android.graphics.drawable.Drawable glass = context.getResources()
+                .getDrawable(R.drawable.ic_search, context.getTheme()).mutate();
+        glass.setTint(NovaTheme.DIM);
+        glass.setBounds(0, 0, NovaTheme.dp(context, 18), NovaTheme.dp(context, 18));
+        search.setCompoundDrawables(glass, null, null, null);
+        search.setPadding(NovaTheme.dp(context, 16), 0, NovaTheme.dp(context, 16), 0);
+        GradientDrawable searchBg = new GradientDrawable();
+        searchBg.setColor(0x26FFFFFF);
+        searchBg.setCornerRadius(NovaTheme.dp(context, 24));
+        search.setBackground(searchBg);
         LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, NovaTheme.dp(context, 44));
-        searchLp.bottomMargin = NovaTheme.dp(context, 8);
+                LayoutParams.MATCH_PARENT, NovaTheme.dp(context, 46));
+        searchLp.bottomMargin = NovaTheme.dp(context, 6);
         content.addView(search, searchLp);
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
@@ -110,27 +102,37 @@ final class AppDrawerView extends FrameLayout {
         list.setDivider(null);
         list.setCacheColorHint(android.graphics.Color.TRANSPARENT);
         list.setSelector(android.R.color.transparent);
-        list.setFastScrollEnabled(true);
+        list.setFastScrollEnabled(false);
         list.setVerticalScrollBarEnabled(false);
-        list.setOnItemClickListener((parent, view, position, id) -> {
-            if (position < 0 || position >= visible.size()) return;
-            hideKeyboard();
-            if (listener != null) listener.onLaunch(visible.get(position), view);
-        });
-        list.setOnItemLongClickListener((parent, view, position, id) -> {
-            if (position < 0 || position >= visible.size()) return true;
-            pendingEntry = visible.get(position);
-            pendingSource = view;
-            pendingStartX = lastRawX;
-            pendingStartY = lastRawY;
-            pendingReadyAt = android.os.SystemClock.uptimeMillis() + 350L;
-            dragging = false;
-            hideKeyboard();
-            return true;
-        });
         adapter = new AppsAdapter();
         list.setAdapter(adapter);
-        content.addView(list, new LinearLayout.LayoutParams(
+        LinearLayout body = new LinearLayout(context);
+        body.setOrientation(LinearLayout.HORIZONTAL);
+        body.addView(list, new LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f));
+        rail = new LinearLayout(context);
+        rail.setOrientation(LinearLayout.VERTICAL);
+        rail.setGravity(Gravity.CENTER);
+        rail.setOnTouchListener((v, ev) -> {
+            if (letters.isEmpty()) return true;
+            int action = ev.getActionMasked();
+            if (action == MotionEvent.ACTION_CANCEL) return true;
+            float f = Math.max(0f, Math.min(0.999f, ev.getY() / Math.max(1, rail.getHeight())));
+            int index = (int) (f * RAIL.length());
+            jumpToLetter(RAIL.charAt(index));
+            return true;
+        });
+        for (int i = 0; i < RAIL.length(); i++) {
+            TextView t = new TextView(context);
+            t.setText(String.valueOf(RAIL.charAt(i)));
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+            t.setTypeface(NovaType.medium());
+            t.setGravity(Gravity.CENTER);
+            t.setTextColor(NovaTheme.DIM);
+            rail.addView(t, new LinearLayout.LayoutParams(NovaTheme.dp(context, 18), 0, 1f));
+        }
+        body.addView(rail, new LinearLayout.LayoutParams(NovaTheme.dp(context, 20),
+                LayoutParams.MATCH_PARENT));
+        content.addView(body, new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, 0, 1f));
         setSearchEnabled(true);
     }
@@ -167,6 +169,7 @@ final class AppDrawerView extends FrameLayout {
         for (AppCatalog.AppEntry entry : all) {
             if (query.isEmpty() || entry.normalizedLabel.contains(query)) visible.add(entry);
         }
+        buildRows(query.isEmpty());
         adapter.notifyDataSetChanged();
         if (!query.isEmpty()) list.setSelection(0);
     }
@@ -259,50 +262,168 @@ final class AppDrawerView extends FrameLayout {
 
     private long pendingReadyAt;
 
-    private final class AppsAdapter extends BaseAdapter {
-        @Override public int getCount() { return visible.size(); }
-        @Override public Object getItem(int position) { return visible.get(position); }
-        @Override public long getItemId(int position) { return position; }
+    private static final String RAIL = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    private final LinearLayout rail;
+    private final ArrayList<Object> rows = new ArrayList<>();
+    private final java.util.HashMap<Character, Integer> letters = new java.util.HashMap<>();
+    private int columns = 4;
 
+    private static char letterOf(String label) {
+        if (label == null || label.isEmpty()) return '#';
+        char c = Character.toUpperCase(label.charAt(0));
+        return c >= 'A' && c <= 'Z' ? c : '#';
+    }
+
+    private void buildRows(boolean sections) {
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        columns = dm.widthPixels > dm.heightPixels ? 7 : 4;
+        rows.clear();
+        letters.clear();
+        char current = 0;
+        ArrayList<AppCatalog.AppEntry> chunk = null;
+        for (AppCatalog.AppEntry entry : visible) {
+            char letter = letterOf(entry.label);
+            if (sections && letter != current) {
+                current = letter;
+                chunk = null;
+                letters.put(letter, rows.size());
+                rows.add(Character.valueOf(letter));
+            }
+            if (chunk == null || chunk.size() >= columns) {
+                chunk = new ArrayList<>();
+                rows.add(chunk);
+            }
+            chunk.add(entry);
+        }
+        for (int i = 0; i < rail.getChildCount(); i++) {
+            TextView t = (TextView) rail.getChildAt(i);
+            boolean has = letters.containsKey(RAIL.charAt(i));
+            t.setTextColor(has ? NovaTheme.TEXT : 0x55FFFFFF);
+        }
+        rail.setVisibility(sections ? View.VISIBLE : View.INVISIBLE);
+    }
+
+    private void jumpToLetter(char letter) {
+        Integer position = letters.get(letter);
+        if (position == null) {
+            // Nearest following letter that exists.
+            int from = RAIL.indexOf(letter);
+            for (int i = from; i < RAIL.length() && position == null; i++) {
+                position = letters.get(RAIL.charAt(i));
+            }
+        }
+        if (position != null) list.setSelection(position);
+    }
+
+    private final class AppsAdapter extends BaseAdapter {
+        @Override public int getCount() { return rows.size(); }
+        @Override public Object getItem(int position) { return rows.get(position); }
+        @Override public long getItemId(int position) { return position; }
+        @Override public int getViewTypeCount() { return 2; }
+        @Override public int getItemViewType(int position) {
+            return rows.get(position) instanceof Character ? 0 : 1;
+        }
+
+        @SuppressWarnings("unchecked")
         @Override public View getView(int position, View convertView, ViewGroup parent) {
-            DrawerRow row;
-            if (convertView instanceof DrawerRow) row = (DrawerRow) convertView;
-            else row = new DrawerRow(getContext());
-            row.bind(visible.get(position));
+            Object item = rows.get(position);
+            if (item instanceof Character) {
+                TextView header = convertView instanceof TextView ? (TextView) convertView
+                        : makeHeader(getContext());
+                header.setText(String.valueOf(item));
+                return header;
+            }
+            GridRow row = convertView instanceof GridRow && ((GridRow) convertView).cells.length == columns
+                    ? (GridRow) convertView : new GridRow(getContext(), columns);
+            row.bind((List<AppCatalog.AppEntry>) item);
             return row;
         }
     }
 
-    private final class DrawerRow extends LinearLayout {
+    private TextView makeHeader(Context context) {
+        TextView header = new TextView(context);
+        header.setTextColor(NovaTheme.ACCENT);
+        header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        header.setTypeface(NovaType.strong());
+        header.setPadding(NovaTheme.dp(context, 10), NovaTheme.dp(context, 14),
+                0, NovaTheme.dp(context, 4));
+        return header;
+    }
+
+    private final class GridRow extends LinearLayout {
+        final DrawerCell[] cells;
+
+        GridRow(Context context, int count) {
+            super(context);
+            setOrientation(HORIZONTAL);
+            cells = new DrawerCell[count];
+            for (int i = 0; i < count; i++) {
+                cells[i] = new DrawerCell(context);
+                addView(cells[i], new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+            }
+        }
+
+        void bind(List<AppCatalog.AppEntry> entries) {
+            for (int i = 0; i < cells.length; i++) {
+                cells[i].bind(i < entries.size() ? entries.get(i) : null);
+            }
+        }
+    }
+
+    private final class DrawerCell extends LinearLayout {
         private final ImageView icon;
         private final TextView name;
         private String boundKey;
+        private AppCatalog.AppEntry bound;
 
-        DrawerRow(Context context) {
+        DrawerCell(Context context) {
             super(context);
-            setOrientation(HORIZONTAL);
-            setGravity(Gravity.CENTER_VERTICAL);
-            setPadding(NovaTheme.dp(context, 10), NovaTheme.dp(context, 4),
-                    NovaTheme.dp(context, 10), NovaTheme.dp(context, 4));
+            setOrientation(VERTICAL);
+            setGravity(Gravity.CENTER_HORIZONTAL);
+            setPadding(NovaTheme.dp(context, 2), NovaTheme.dp(context, 8),
+                    NovaTheme.dp(context, 2), NovaTheme.dp(context, 6));
             icon = new ImageView(context);
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            addView(icon, new LinearLayout.LayoutParams(NovaTheme.dp(context, 42), NovaTheme.dp(context, 42)));
+            addView(icon, new LinearLayout.LayoutParams(NovaTheme.dp(context, 50), NovaTheme.dp(context, 50)));
             name = new TextView(context);
             name.setTextColor(NovaTheme.TEXT);
-            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             name.setTypeface(NovaType.medium());
             name.setSingleLine(true);
+            name.setGravity(Gravity.CENTER);
             name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(0,
-                    LayoutParams.WRAP_CONTENT, 1f);
-            nameLp.leftMargin = NovaTheme.dp(context, 14);
+            LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(
+                    LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+            nameLp.topMargin = NovaTheme.dp(context, 5);
             addView(name, nameLp);
-            setMinimumHeight(NovaTheme.dp(context, 54));
-            setClickable(false);
-            setFocusable(false);
+            setClickable(true);
+            Motion.applyPressSoft(this);
+            setOnClickListener(v -> {
+                if (bound == null) return;
+                hideKeyboard();
+                if (listener != null) listener.onLaunch(bound, icon);
+            });
+            setOnLongClickListener(v -> {
+                if (bound == null) return true;
+                pendingEntry = bound;
+                pendingSource = icon;
+                pendingStartX = lastRawX;
+                pendingStartY = lastRawY;
+                pendingReadyAt = android.os.SystemClock.uptimeMillis() + 350L;
+                dragging = false;
+                hideKeyboard();
+                return true;
+            });
         }
 
         void bind(AppCatalog.AppEntry entry) {
+            bound = entry;
+            if (entry == null) {
+                boundKey = null;
+                setVisibility(View.INVISIBLE);
+                return;
+            }
+            setVisibility(View.VISIBLE);
             boundKey = entry.key();
             name.setText(entry.label);
             setContentDescription(entry.label);

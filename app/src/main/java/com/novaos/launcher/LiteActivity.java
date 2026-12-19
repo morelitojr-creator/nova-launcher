@@ -101,6 +101,13 @@ public final class LiteActivity extends Activity {
                 .getBoolean(IslandOverlayService.KEY_OVERLAY_ON, false);
         row("Dynamic Island", !overlay ? "Needs overlay permission" : wish ? "On" : "Off",
                 wish && overlay, this::toggleIsland);
+        final boolean solid = getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE)
+                .getBoolean("island_solid", false);
+        row("Solid island", solid ? "On" : "Off", solid, () -> {
+            getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE).edit()
+                    .putBoolean("island_solid", !solid).apply();
+            build();
+        });
         row("Display over other apps", overlay ? "Allowed" : "Not allowed", overlay,
                 this::openOverlayPermission);
         boolean access = notificationAccess();
