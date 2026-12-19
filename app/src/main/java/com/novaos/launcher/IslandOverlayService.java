@@ -633,7 +633,7 @@ public final class IslandOverlayService extends Service {
         chargingWave = new ChargingWaveView(this);
         chargingWave.setVisibility(View.GONE);
         LinearLayout.LayoutParams waveLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(118));
         waveLp.topMargin = dp(2);
         island.addView(chargingWave, 1, waveLp);
 
