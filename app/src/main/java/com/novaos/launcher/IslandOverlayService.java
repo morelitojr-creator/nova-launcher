@@ -1710,6 +1710,7 @@ public final class IslandOverlayService extends Service {
         int screenWidth = getResources().getDisplayMetrics().widthPixels;
         int endWidth;
         int endHeight;
+        int compactHeight = 0;
         if (merged) {
             // Measure the compact pill with the labels already gone.
             islandLabels.setVisibility(View.GONE);
@@ -1726,7 +1727,7 @@ public final class IslandOverlayService extends Service {
             island.measure(View.MeasureSpec.makeMeasureSpec(screenWidth, View.MeasureSpec.AT_MOST),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
             int compactWidth = island.getMeasuredWidth();
-            int compactHeight = island.getMeasuredHeight();
+            compactHeight = island.getMeasuredHeight();
             applyExpandedRows(expanded);
             island.measure(View.MeasureSpec.makeMeasureSpec(screenWidth, View.MeasureSpec.AT_MOST),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
@@ -1734,10 +1735,17 @@ public final class IslandOverlayService extends Service {
             endHeight = expanded ? island.getMeasuredHeight() : compactHeight;
         }
         // Expand upward (seek/expanded grows toward the bezel instead of
-        // dropping down over the status bar) when the pref is on.
-        final int endTop = !merged && expanded && islandExpandUp()
-                ? Math.max(0, cutoutTop() - dp(6))
-                : restingTop(merged);
+        // dropping down over the status bar) when the pref is on: the
+        // island's bottom stays fixed at the collapsed pill bottom, so
+        // the expansion grows upward only.
+        final int endTop;
+        if (merged) {
+            endTop = restingTop(merged);
+        } else if (expanded && islandExpandUp()) {
+            endTop = Math.max(0, restingTop(false) + compactHeight - endHeight);
+        } else {
+            endTop = restingTop(false);
+        }
         final float endAlpha = merged ? 0f : 1f;
 
         if (!expanded) {
@@ -2173,7 +2181,8 @@ public final class IslandOverlayService extends Service {
         if (hidden) return;
         checkKeyboardState();
         if (!morphing && islandChildLp != null
-                && islandChildLp.topMargin != restingTop(islandMerged)) {
+                && islandChildLp.topMargin != restingTop(islandMerged)
+                && !(islandExpanded && islandExpandUp() && !islandMerged)) {
             islandChildLp.topMargin = restingTop(islandMerged);
             island.setLayoutParams(islandChildLp);
         }
