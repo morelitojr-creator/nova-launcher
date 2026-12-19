@@ -32,7 +32,11 @@ public final class FocusTaskActivity extends Activity {
         heading.setTextColor(NovaTheme.TEXT);
         root.addView(heading);
         // Consume the back gesture: the phone cannot leave focus alarm mode.
-        onBackPressed();
+    }
+
+    @Override
+    public void onBackPressed() {
+        // No-op: the task is not done, so the phone cannot leave this screen.
     }
 
     private int dp(int v) {
