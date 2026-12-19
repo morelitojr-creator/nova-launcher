@@ -1003,7 +1003,7 @@ public class NavService extends AccessibilityService {
                 View card = recentCard(packageName, appLabel, pm.getApplicationIcon(info),
                         count * 28L);
                 LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                        dp(120), dp(150));
+                        dp(170), dp(210));
                 params.rightMargin = dp(10);
                 params.topMargin = dp(6);
                 params.bottomMargin = dp(6);
@@ -1045,19 +1045,19 @@ public class NavService extends AccessibilityService {
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setGravity(Gravity.CENTER);
-        column.setPadding(dp(10), dp(14), dp(10), dp(14));
+        column.setPadding(dp(12), dp(18), dp(12), dp(18));
         ImageView image = new ImageView(this);
         image.setImageDrawable(icon);
-        column.addView(image, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        column.addView(image, new LinearLayout.LayoutParams(dp(64), dp(64)));
         TextView name = new TextView(this);
         name.setText(appLabel);
         name.setTextColor(TEXT);
-        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         name.setTypeface(NovaType.strong());
         name.setGravity(Gravity.CENTER);
         name.setSingleLine(true);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        name.setPadding(0, dp(10), 0, 0);
+        name.setPadding(0, dp(12), 0, 0);
         column.addView(name, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         card.addView(column, new FrameLayout.LayoutParams(
@@ -1071,8 +1071,8 @@ public class NavService extends AccessibilityService {
         close.setContentDescription("Remove " + appLabel);
         Motion.applyPress(close);
         FrameLayout.LayoutParams closeParams = new FrameLayout.LayoutParams(
-                dp(28), dp(28), Gravity.TOP | Gravity.END);
-        closeParams.setMargins(dp(4), dp(4), dp(4), dp(4));
+                dp(32), dp(32), Gravity.TOP | Gravity.END);
+        closeParams.setMargins(dp(6), dp(6), dp(6), dp(6));
         card.addView(close, closeParams);
         close.setOnClickListener(v -> dismissRecentCard(card, packageName));
 

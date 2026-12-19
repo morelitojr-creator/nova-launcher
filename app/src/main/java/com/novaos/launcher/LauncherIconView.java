@@ -36,7 +36,11 @@ final class LauncherIconView extends LinearLayout {
     private boolean dragging;
     private boolean moved;
     private float downX, downY;
-    private final Runnable armLongPress = () -> longArmed = true;
+    private final Runnable armLongPress = () -> {
+        longArmed = true;
+        // Held: from now on the finger belongs to this icon (no drawer swipe or page scroll).
+        requestParentIntercept(false);
+    };
 
     LauncherIconView(Context context, int iconSize, boolean showLabel) {
         super(context);

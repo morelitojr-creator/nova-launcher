@@ -123,6 +123,7 @@ final class AppDrawerView extends FrameLayout {
             pendingSource = view;
             pendingStartX = lastRawX;
             pendingStartY = lastRawY;
+            pendingReadyAt = android.os.SystemClock.uptimeMillis() + 350L;
             dragging = false;
             hideKeyboard();
             return true;
@@ -194,7 +195,9 @@ final class AppDrawerView extends FrameLayout {
             if (action == MotionEvent.ACTION_MOVE) {
                 float dx = lastRawX - pendingStartX;
                 float dy = lastRawY - pendingStartY;
-                if (dx * dx + dy * dy > dragSlop * dragSlop) {
+                float need = dragSlop * 3f;
+                if (android.os.SystemClock.uptimeMillis() >= pendingReadyAt
+                        && dx * dx + dy * dy > need * need) {
                     dragging = true;
                     draggingEntry = pendingEntry;
                     draggingSource = pendingSource;
@@ -253,6 +256,8 @@ final class AppDrawerView extends FrameLayout {
         }
         return super.dispatchTouchEvent(event);
     }
+
+    private long pendingReadyAt;
 
     private final class AppsAdapter extends BaseAdapter {
         @Override public int getCount() { return visible.size(); }
