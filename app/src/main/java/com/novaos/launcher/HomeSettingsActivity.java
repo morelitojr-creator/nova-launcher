@@ -61,6 +61,10 @@ public final class HomeSettingsActivity extends Activity {
             LauncherPrefs.setBoolean(this, "drawer_search", value);
             build();
         });
+        addSeekRow("Swipe up to open", 12, 70, LauncherPrefs.swipeOpen(this),
+                v -> LauncherPrefs.setInt(this, "swipe_open", v));
+        addSeekRow("Swipe down to close", 12, 70, LauncherPrefs.swipeClose(this),
+                v -> LauncherPrefs.setInt(this, "swipe_close", v));
         section("RESET");
         row("Reset home layout", "", false, this::confirmReset);
     }
@@ -80,6 +84,33 @@ public final class HomeSettingsActivity extends Activity {
                     dialog.dismiss();
                     build();
                 }).setNegativeButton("Cancel", null).show();
+    }
+
+    private interface IntSetter { void set(int value); }
+
+    private void addSeekRow(String name, int min, int max, int current, IntSetter setter) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(16), dp(12), dp(16), dp(10));
+        card.setBackground(NovaTheme.pill(this, 16, NovaTheme.SOFT_SURFACE, 0));
+        card.addView(text(name, 15, NovaTheme.TEXT, true));
+        SeekBar bar = new SeekBar(this);
+        bar.setMax(max - min);
+        bar.setProgress(current - min);
+        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(NovaTheme.ACCENT));
+        bar.setThumbTintList(android.content.res.ColorStateList.valueOf(NovaTheme.ACCENT));
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        barLp.topMargin = dp(4);
+        card.addView(bar, barLp);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (fromUser) setter.set(progress + min);
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) { }
+            @Override public void onStopTrackingTouch(SeekBar seekBar) { }
+        });
+        addCard(card);
     }
 
     private void addIconSizeRow() {

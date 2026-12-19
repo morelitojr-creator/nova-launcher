@@ -51,6 +51,11 @@ final class LauncherPrefs {
         return s;
     }
 
+    /** Drawer swipe distance as a percentage of the screen height (smaller = shorter swipe). */
+    static int swipeOpen(Context c) { return Math.max(12, Math.min(70, prefs(c).getInt("swipe_open", 30))); }
+    static int swipeClose(Context c) { return Math.max(12, Math.min(70, prefs(c).getInt("swipe_close", 30))); }
+    static void setInt(Context c, String key, int value) { prefs(c).edit().putInt(key, value).apply(); }
+
     static void setGrid(Context context, int grid) {
         int selected = Math.max(0, Math.min(2, grid));
         prefs(context).edit().putInt("grid", selected).apply();

@@ -639,6 +639,12 @@ public final class LauncherActivity extends Activity implements
         if (item == null) return;
         try {
             Intent launch;
+            if (LauncherItem.APP.equals(item.type) && AppCatalog.TOOL_PKG.equals(item.packageName)) {
+                closeDrawerImmediately();
+                if ("setup".equals(item.className)) startActivity(new Intent(this, LiteActivity.class));
+                else FloatToolsService.openTool(this, item.className);
+                return;
+            }
             if (LauncherItem.APP.equals(item.type) && SmartFreeze.has(this, item.packageName)) {
                 RecentApps.record(this, item.packageName);
                 closeDrawerImmediately();

@@ -1003,9 +1003,7 @@ public class NavService extends AccessibilityService {
                 View card = recentCard(packageName, appLabel, pm.getApplicationIcon(info),
                         count * 28L);
                 LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                        Math.min(dp(240), Math.max(dp(190),
-                                getResources().getDisplayMetrics().widthPixels - dp(64))),
-                        ViewGroup.LayoutParams.MATCH_PARENT);
+                        dp(120), dp(150));
                 params.rightMargin = dp(10);
                 params.topMargin = dp(6);
                 params.bottomMargin = dp(6);
@@ -1047,19 +1045,19 @@ public class NavService extends AccessibilityService {
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setGravity(Gravity.CENTER);
-        column.setPadding(dp(16), dp(20), dp(16), dp(20));
+        column.setPadding(dp(10), dp(14), dp(10), dp(14));
         ImageView image = new ImageView(this);
         image.setImageDrawable(icon);
-        column.addView(image, new LinearLayout.LayoutParams(dp(76), dp(76)));
+        column.addView(image, new LinearLayout.LayoutParams(dp(48), dp(48)));
         TextView name = new TextView(this);
         name.setText(appLabel);
         name.setTextColor(TEXT);
-        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         name.setTypeface(NovaType.strong());
         name.setGravity(Gravity.CENTER);
         name.setSingleLine(true);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        name.setPadding(0, dp(14), 0, 0);
+        name.setPadding(0, dp(10), 0, 0);
         column.addView(name, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         card.addView(column, new FrameLayout.LayoutParams(
@@ -1068,13 +1066,13 @@ public class NavService extends AccessibilityService {
         ImageView close = new ImageView(this);
         close.setImageResource(R.drawable.ic_win_close);
         close.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        close.setPadding(dp(9), dp(9), dp(9), dp(9));
+        close.setPadding(dp(7), dp(7), dp(7), dp(7));
         close.setBackground(NovaTheme.pill(this, 16, 0x22FFFFFF, 0));
         close.setContentDescription("Remove " + appLabel);
         Motion.applyPress(close);
         FrameLayout.LayoutParams closeParams = new FrameLayout.LayoutParams(
-                dp(36), dp(36), Gravity.TOP | Gravity.END);
-        closeParams.setMargins(dp(8), dp(8), dp(8), dp(8));
+                dp(28), dp(28), Gravity.TOP | Gravity.END);
+        closeParams.setMargins(dp(4), dp(4), dp(4), dp(4));
         card.addView(close, closeParams);
         close.setOnClickListener(v -> dismissRecentCard(card, packageName));
 

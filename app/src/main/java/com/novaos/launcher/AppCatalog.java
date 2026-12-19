@@ -52,6 +52,21 @@ final class AppCatalog {
         LauncherItem toLauncherItem() { return homeItem; }
     }
 
+    static final String TOOL_PKG = "nova.tool";
+    private static final Object[][] TOOLS = {
+        {"Notes", "notes", R.drawable.ic_app_notes},
+        {"Calculator", "calculator", R.drawable.ic_app_calc},
+        {"Files", "files", R.drawable.ic_app_files},
+        {"Optimizer", "optimizer", R.drawable.ic_app_optimizer},
+        {"Clock", "timer", R.drawable.ic_timer},
+        {"Search", "search", R.drawable.ic_search},
+        {"Music", "music", R.drawable.ic_note},
+        {"TabCast", "tabcast", R.drawable.ic_radio},
+        {"Diff", "diff", R.drawable.ic_tools},
+        {"NOVA Help", "help", R.drawable.ic_app_help},
+        {"NOVA Setup", "setup", R.drawable.ic_tools},
+    };
+
     private final Context appContext;
     private final PackageManager packageManager;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -103,7 +118,7 @@ final class AppCatalog {
                 if (info == null || info.activityInfo == null) continue;
                 String pkg = info.activityInfo.packageName;
                 String cls = info.activityInfo.name;
-                if (pkg == null || cls == null) continue;
+                if (pkg == null || cls == null || pkg.equals(appContext.getPackageName())) continue;
                 CharSequence label;
                 try { label = info.loadLabel(packageManager); }
                 catch (RuntimeException e) { label = pkg; }
@@ -117,6 +132,9 @@ final class AppCatalog {
                 if (seen.contains(pkg)) continue;
                 found.add(new AppEntry(pkg, SmartFreeze.className(appContext, pkg),
                         SmartFreeze.label(appContext, pkg)));
+            }
+            for (Object[] tool : TOOLS) {
+                found.add(new AppEntry(TOOL_PKG, (String) tool[1], (String) tool[0]));
             }
             Collator collator = Collator.getInstance(Locale.getDefault());
             found.sort((a, b) -> {
@@ -144,7 +162,10 @@ final class AppCatalog {
         worker.execute(() -> {
             if (closed) return;
             Bitmap result = icons.get(entry.key());
-            if (result == null) {
+            if (result == null && TOOL_PKG.equals(entry.packageName)) {
+                result = toolIcon(entry.className);
+                if (result != null) icons.put(entry.key(), result);
+            } else if (result == null) {
                 java.io.File saved = new java.io.File(appContext.getFilesDir(),
                         "smart_icon_" + entry.packageName + ".png");
                 boolean smart = SmartFreeze.has(appContext, entry.packageName);
@@ -172,6 +193,22 @@ final class AppCatalog {
                 if (!closed) callback.onIcon(ready);
             });
         });
+    }
+
+    private Bitmap toolIcon(String id) {
+        for (Object[] tool : TOOLS) {
+            if (!tool[1].equals(id)) continue;
+            Drawable vector = appContext.getResources().getDrawable((Integer) tool[2], null).mutate();
+            Bitmap bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(bitmap);
+            android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            paint.setColor(NovaTheme.SURFACE);
+            canvas.drawRoundRect(new android.graphics.RectF(4, 4, 92, 92), 24, 24, paint);
+            vector.setBounds(22, 22, 74, 74);
+            vector.draw(canvas);
+            return bitmap;
+        }
+        return null;
     }
 
     private Bitmap drawableToBitmap(Drawable source, int width, int height) {

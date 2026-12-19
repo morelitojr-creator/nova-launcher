@@ -442,7 +442,7 @@ public final class IslandOverlayService extends Service {
 
     /** Resting top margin of the island inside its window: below the camera, or up in the bezel. */
     private int restingTop(boolean merged) {
-        return merged ? Math.max(0, (cutoutTop() - dp(44)) / 2) : cutoutTop() + dp(6);
+        return merged ? Math.max(0, (cutoutTop() - dp(34)) / 2) : cutoutTop() + dp(18);
     }
 
     /**
@@ -480,7 +480,7 @@ public final class IslandOverlayService extends Service {
         if (hiddenMode) {
             w = dp(96);
             h = dp(30);
-            y = cutoutTop() + dp(6);
+            y = cutoutTop() + dp(18);
             touchable = true;
         } else if (shown && islandChildLp != null) {
             w = island.getWidth();
@@ -670,7 +670,7 @@ public final class IslandOverlayService extends Service {
         islandIcon.setColorFilter(0xFFFFCB66);
         islandIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         islandIcon.setContentDescription("NOVA status");
-        row.addView(islandIcon, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        row.addView(islandIcon, new LinearLayout.LayoutParams(dp(22), dp(22)));
 
         islandArt = new ImageView(this);
         islandArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -697,8 +697,8 @@ public final class IslandOverlayService extends Service {
         islandDetail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         islandDetail.setSingleLine(true);
         islandDetail.setEllipsize(TextUtils.TruncateAt.END);
-        labels.addView(islandTitle, new LinearLayout.LayoutParams(dp(206), ViewGroup.LayoutParams.WRAP_CONTENT));
-        labels.addView(islandDetail, new LinearLayout.LayoutParams(dp(206), ViewGroup.LayoutParams.WRAP_CONTENT));
+        labels.addView(islandTitle, new LinearLayout.LayoutParams(dp(150), ViewGroup.LayoutParams.WRAP_CONTENT));
+        labels.addView(islandDetail, new LinearLayout.LayoutParams(dp(150), ViewGroup.LayoutParams.WRAP_CONTENT));
         row.addView(labels);
 
         islandControls = new LinearLayout(this);
@@ -1604,7 +1604,7 @@ public final class IslandOverlayService extends Service {
             island.measure(View.MeasureSpec.makeMeasureSpec(screenWidth, View.MeasureSpec.AT_MOST),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
             endWidth = island.getMeasuredWidth();
-            endHeight = dp(44);
+            endHeight = dp(34);
             islandLabels.setVisibility(View.VISIBLE);
         } else {
             islandLabels.setVisibility(View.VISIBLE);
@@ -1702,7 +1702,7 @@ public final class IslandOverlayService extends Service {
         }
         islandChildLp.width = expanded && !merged
                 ? endWidth : ViewGroup.LayoutParams.WRAP_CONTENT;
-        islandChildLp.height = merged ? dp(44)
+        islandChildLp.height = merged ? dp(34)
                 : expanded ? endHeight : ViewGroup.LayoutParams.WRAP_CONTENT;
         islandChildLp.topMargin = endTop;
         island.setLayoutParams(islandChildLp);
