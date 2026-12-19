@@ -76,7 +76,7 @@ abstract class NovaToolPane extends FrameLayout {
     }
 
     protected Drawable accentWash(int radiusDp) {
-        return NovaTheme.pill(context, radiusDp, 0x2EFFB224, 0);
+        return NovaTheme.pill(context, radiusDp, NovaTheme.ACTIVE_SURFACE, 0);
     }
 
     protected Drawable glass(int radiusDp) {

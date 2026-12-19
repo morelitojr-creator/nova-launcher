@@ -1,0 +1,208 @@
+package com.novaos.launcher;
+
+import android.content.Context;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Horizontal, page-snapping home workspace with an upward finger-tracked drawer gesture. */
+final class HomeWorkspace extends HorizontalScrollView {
+    interface Listener extends HomeGrid.Listener {
+        void onDrawerGestureStart();
+        void onDrawerGestureProgress(float progress);
+        void onDrawerGestureEnd(boolean open);
+        void onPageChanged(int page, int pages, float scrollProgress);
+    }
+
+    private final LinearLayout strip;
+    private final ArrayList<HomeGrid> pages = new ArrayList<>();
+    private final AppCatalog catalog;
+    private final Listener listener;
+    private LauncherPrefs.Settings settings;
+    private final int touchSlop;
+    private float downX, downY;
+    private boolean drawerTracking;
+    private int currentPage;
+
+    HomeWorkspace(Context context, AppCatalog catalog, LauncherPrefs.Settings settings, Listener listener) {
+        super(context);
+        this.catalog = catalog;
+        this.settings = settings;
+        this.listener = listener;
+        touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        setFillViewport(true);
+        setHorizontalScrollBarEnabled(false);
+        setOverScrollMode(OVER_SCROLL_NEVER);
+        setClipToPadding(false);
+        setBackgroundColor(android.graphics.Color.TRANSPARENT);
+        strip = new LinearLayout(context);
+        strip.setOrientation(LinearLayout.HORIZONTAL);
+        addView(strip, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT));
+    }
+
+    void setLayoutItems(List<LauncherItem> allItems) {
+        pages.clear();
+        strip.removeAllViews();
+        int maxPage = 0;
+        if (allItems != null) for (LauncherItem item : allItems) maxPage = Math.max(maxPage, item.page);
+        maxPage = Math.min(11, maxPage);
+        for (int pageIndex = 0; pageIndex <= maxPage; pageIndex++) {
+            HomeGrid grid = new HomeGrid(getContext(), catalog, settings, listener);
+            ArrayList<LauncherItem> onPage = new ArrayList<>();
+            if (allItems != null) for (LauncherItem item : allItems) {
+                if (item.page == pageIndex) onPage.add(new LauncherItem(item));
+            }
+            grid.setItems(onPage);
+            pages.add(grid);
+            strip.addView(grid, new LinearLayout.LayoutParams(
+                    Math.max(1, getWidth()), LayoutParams.MATCH_PARENT));
+        }
+        currentPage = Math.max(0, Math.min(currentPage, pages.size() - 1));
+        post(() -> goToPage(currentPage, false));
+    }
+
+    void setSettingsOnly(LauncherPrefs.Settings value) { settings = value; }
+
+    void updateSettings(LauncherPrefs.Settings value) {
+        settings = value;
+        setLayoutItems(allItems());
+    }
+
+    List<LauncherItem> allItems() {
+        ArrayList<LauncherItem> out = new ArrayList<>();
+        for (HomeGrid page : pages) out.addAll(page.items());
+        return out;
+    }
+
+    int pageCount() { return pages.size(); }
+    int currentPage() { return currentPage; }
+
+    void ensurePage(int page) {
+        int wanted = Math.max(0, Math.min(11, page));
+        while (pages.size() <= wanted) {
+            HomeGrid grid = new HomeGrid(getContext(), catalog, settings, listener);
+            grid.setItems(null);
+            pages.add(grid);
+            strip.addView(grid, new LinearLayout.LayoutParams(
+                    Math.max(1, getWidth()), LayoutParams.MATCH_PARENT));
+            grid.setAlpha(0.98f);
+        }
+    }
+
+    void goToPage(int page, boolean animate) {
+        int target = Math.max(0, Math.min(pages.size() - 1, page));
+        currentPage = target;
+        int x = target * Math.max(1, getWidth());
+        if (animate && android.animation.ValueAnimator.areAnimatorsEnabled()) smoothScrollTo(x, 0);
+        else scrollTo(x, 0);
+        reportPage();
+    }
+
+    HomeGrid currentGrid() { return pages.isEmpty() ? null : pages.get(currentPage); }
+    HomeGrid gridAt(int page) { return page >= 0 && page < pages.size() ? pages.get(page) : null; }
+
+    void addItem(LauncherItem item, int page, int cell) {
+        ensurePage(page);
+        LauncherItem placed = new LauncherItem(item);
+        placed.page = page;
+        placed.cell = cell;
+        HomeGrid target = pages.get(page);
+        target.addItem(placed);
+        currentPage = page;
+        post(() -> goToPage(page, true));
+    }
+
+    void removeItem(String key) {
+        for (HomeGrid page : pages) page.removeItem(key);
+    }
+
+    int pageForRawX(float rawX) {
+        return currentPage;
+    }
+
+    int cellAtRaw(int page, float rawX, float rawY) {
+        HomeGrid grid = gridAt(page);
+        return grid == null ? 0 : grid.cellAtRaw(rawX, rawY);
+    }
+
+    private float lastReportedScroll = -1f;
+
+    @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        for (int i = 0; i < pages.size(); i++) {
+            android.view.ViewGroup.LayoutParams lp = pages.get(i).getLayoutParams();
+            lp.width = Math.max(1, w);
+            lp.height = LayoutParams.MATCH_PARENT;
+            pages.get(i).setLayoutParams(lp);
+        }
+        scrollTo(currentPage * Math.max(1, w), 0);
+    }
+
+    @Override protected void onScrollChanged(int x, int y, int oldx, int oldy) {
+        super.onScrollChanged(x, y, oldx, oldy);
+        float width = Math.max(1f, getWidth());
+        int page = Math.max(0, Math.min(pages.size() - 1, Math.round(x / width)));
+        float fractional = x / width;
+        currentPage = page;
+        if (listener != null && Math.abs(fractional - lastReportedScroll) > 0.02f) {
+            lastReportedScroll = fractional;
+            listener.onPageChanged(page, pages.size(), fractional);
+        }
+    }
+
+    private void reportPage() {
+        if (listener != null) listener.onPageChanged(currentPage, pages.size(), currentPage);
+    }
+
+    @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            downX = event.getRawX();
+            downY = event.getRawY();
+            drawerTracking = false;
+        } else if (action == MotionEvent.ACTION_MOVE && !drawerTracking) {
+            float dx = event.getRawX() - downX;
+            float dy = event.getRawY() - downY;
+            if (dy < -touchSlop && Math.abs(dy) > Math.abs(dx) * 1.2f) {
+                drawerTracking = true;
+                if (listener != null) listener.onDrawerGestureStart();
+                return true;
+            }
+        }
+        return super.onInterceptTouchEvent(event);
+    }
+
+    @Override public boolean onTouchEvent(MotionEvent event) {
+        if (drawerTracking) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_MOVE) {
+                float progress = Math.max(0f, Math.min(1f,
+                        (downY - event.getRawY()) / Math.max(1f, getHeight() * LauncherPrefs.swipeOpen(getContext()) / 100f)));
+                if (listener != null) listener.onDrawerGestureProgress(progress);
+                return true;
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                float progress = Math.max(0f, Math.min(1f,
+                        (downY - event.getRawY()) / Math.max(1f, getHeight() * LauncherPrefs.swipeOpen(getContext()) / 100f)));
+                boolean open = action == MotionEvent.ACTION_UP && progress > 0.4f;
+                drawerTracking = false;
+                if (listener != null) listener.onDrawerGestureEnd(open);
+                return true;
+            }
+            return true;
+        }
+        boolean result = super.onTouchEvent(event);
+        if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+            int width = Math.max(1, getWidth());
+            int page = Math.max(0, Math.min(pages.size() - 1,
+                    Math.round((float) getScrollX() / width)));
+            goToPage(page, true);
+        }
+        return result;
+    }
+}

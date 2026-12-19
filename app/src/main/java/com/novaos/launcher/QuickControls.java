@@ -80,6 +80,8 @@ final class QuickControls {
         void openSettings(String action);
         void requestWriteSettings();
         void openNovaSettings();
+        /** Opens the Optimizer as a floating window. */
+        void openOptimizer();
         /** Let the activity react to the NOVA battery-saver profile changing. */
         void powerStateChanged();
         /** Starts a screen recording; the activity asks for mic access and projection consent. */
@@ -112,6 +114,7 @@ final class QuickControls {
     static final String T_NOTIFICATIONS = "notifications";
     static final String T_ISLAND = "island";
     static final String T_SETTINGS = "settings";
+    static final String T_OPTIMIZER = "optimizer";
     static final String T_CLOCK = "clock";
 
     private static final int COMPACT_TILES = 8;
@@ -135,6 +138,7 @@ final class QuickControls {
             new Tile(T_AIRPLANE, "Airplane", R.drawable.ic_airplane),
             new Tile(T_DARK, "Dark mode", R.drawable.ic_moon),
             new Tile(T_DND, "Do not disturb", R.drawable.ic_bell),
+            new Tile(T_OPTIMIZER, "Optimizer", R.drawable.ic_app_optimizer),
             new Tile(T_BATTERY, "Battery saver", R.drawable.ic_battery),
             new Tile(T_ROTATE, "Auto-rotate", R.drawable.ic_rotate),
             new Tile(T_AUTO_BRIGHTNESS, "Auto brightness", R.drawable.ic_sun),
@@ -251,7 +255,7 @@ final class QuickControls {
     void build() {
         loadConfig();
         panel = new FrameLayout(activity);
-        panelBg = new ColorDrawable(0x99040911);
+        panelBg = new ColorDrawable(0x66000000);
         panel.setBackground(panelBg);
         panel.setVisibility(View.GONE);
         panel.setFitsSystemWindows(true);
@@ -266,28 +270,27 @@ final class QuickControls {
 
         LinearLayout body = new LinearLayout(activity);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(sideInsetLeft(), topInset(), sideInsetRight(),
-                dp(isLandscape() ? 8 : 12));
+        body.setPadding(0, 0, 0, 0);
         panelScroll.addView(body, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         panelCard = new LinearLayout(activity);
         panelCard.setOrientation(LinearLayout.VERTICAL);
-        panelCard.setPadding(dp(10), dp(8), dp(10), dp(2));
+        panelCard.setPadding(dp(14), dp(6), dp(14), dp(2));
         panelCard.setClickable(true);
-        panelCard.setBackground(NovaTheme.panel(activity, 24));
+        {
+            android.graphics.drawable.GradientDrawable cardBg = new android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{0xFA1C1C1E, 0xFA050505});
+            float r = dp(22);
+            cardBg.setCornerRadii(new float[]{0, 0, 0, 0, r, r, r, r});
+            panelCard.setBackground(cardBg);
+            panelCard.setMinimumHeight(activity.getResources().getDisplayMetrics().heightPixels / 4);
+        }
         NovaTheme.elevate(panelCard, activity, 20);
         LinearLayout.LayoutParams cardLp;
-        if (isLandscape()) {
-            // A bounded landscape sheet, not a full-screen panel: narrower than the
-            // rail-to-rail span and short enough to leave margin below the dock area.
-            cardLp = new LinearLayout.LayoutParams(
-                    landscapeCardWidth(), ViewGroup.LayoutParams.WRAP_CONTENT);
-            cardLp.gravity = Gravity.CENTER_HORIZONTAL;
-        } else {
-            cardLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
+        cardLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         body.addView(panelCard, cardLp);
 
         panelCard.addView(buildHeader());
@@ -426,7 +429,7 @@ final class QuickControls {
 
         List<String> visible = visibleOrder();
         int limit = expanded ? visible.size() : Math.min(COMPACT_TILES, visible.size());
-        int columns = 4;
+        int columns = isLandscape() ? 8 : 4;
         LinearLayout row = null;
         for (int i = 0; i < limit; i++) {
             if (i % columns == 0) {
@@ -438,11 +441,13 @@ final class QuickControls {
             String id = visible.get(i);
             TextView tile = makeTile(id);
             tileViews.put(id, tile);
+            FrameLayout cell = new FrameLayout(activity);
+            int size = dp(isLandscape() ? 40 : 46);
+            cell.addView(tile, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            int tileMargin = dp(3);
-            lp.setMargins(tileMargin, tileMargin, tileMargin, tileMargin);
-            row.addView(tile, lp);
+            lp.setMargins(0, dp(3), 0, dp(3));
+            row.addView(cell, lp);
         }
         // Keep the last row's tiles the same width as every other row.
         if (row != null && limit % columns != 0) {
@@ -458,8 +463,8 @@ final class QuickControls {
         t.setTag(iconOf(id));
         t.setCompoundDrawablePadding(dp(2));
         t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(2), dp(6), dp(2), dp(6));
-        t.setMinHeight(dp(isLandscape() ? 48 : 56));
+        t.setPadding(0, 0, 0, 0);
+        t.setCompoundDrawablePadding(0);
         t.setMaxLines(2);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         t.setTypeface(NovaType.strong());
@@ -479,6 +484,7 @@ final class QuickControls {
 
         brightnessNote = label("Brightness");
         brightness = new SeekBar(activity);
+        tintSlider(brightness);
         brightness.setMax(245); // 10..255, never fully black
         brightness.setPadding(dp(8), dp(6), dp(8), dp(6));
         brightness.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -505,10 +511,20 @@ final class QuickControls {
                 }
             }
         });
-        column.addView(sliderRow(brightnessNote, brightness));
+        LinearLayout.LayoutParams briLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(26));
+        briLp.topMargin = dp(2);
+        column.addView(brightness, briLp);
 
+        if (!expanded) {
+            volume = null;
+            volumeNote = null;
+            shizukuNote = null;
+            return column;
+        }
         volumeNote = label("Volume");
         volume = new SeekBar(activity);
+        tintSlider(volume);
         volume.setPadding(dp(8), dp(6), dp(8), dp(6));
         volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
@@ -533,7 +549,34 @@ final class QuickControls {
         shizukuNote.setPadding(dp(6), dp(4), dp(6), dp(2));
         shizukuNote.setOnClickListener(v -> openShizukuSetup());
         column.addView(shizukuNote);
+        column.addView(buildAccentRow());
         return column;
+    }
+
+    private View buildAccentRow() {
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+        row.setPadding(0, dp(6), 0, dp(6));
+        for (final int color : NovaTheme.ACCENTS) {
+            View dot = new View(activity);
+            android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+            g.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            g.setColor(color);
+            g.setStroke(dp(color == NovaTheme.ACCENT ? 2 : 1),
+                    color == NovaTheme.ACCENT ? 0xFFFFFFFF : 0x55FFFFFF);
+            dot.setBackground(g);
+            dot.setContentDescription("Accent color");
+            dot.setOnClickListener(v -> {
+                NovaTheme.setAccent(activity, color);
+                rebuildContent();
+                refresh();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(22), dp(22));
+            lp.setMargins(dp(6), 0, dp(6), 0);
+            row.addView(dot, lp);
+        }
+        return row;
     }
 
     private TextView label(String text) {
@@ -1028,23 +1071,26 @@ final class QuickControls {
             span.setSpan(new ForegroundColorSpan(active ? 0xC016130A : 0xFF9A9FA8),
                     split + 1, text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
-        t.setText(span);
+        t.setText("");
         t.setContentDescription(title + ": " + sub);
         t.setFocusable(true);
         Drawable icon = activity.getResources().getDrawable(iconOf(id),
                 activity.getTheme()).mutate();
         icon.setTint(active ? NovaTheme.BG : NovaTheme.TEXT);
-        icon.setBounds(0, 0, dp(landscape ? 18 : 20), dp(landscape ? 18 : 20));
+        icon.setBounds(0, 0, dp(20), dp(20));
         t.setCompoundDrawables(null, icon, null, null);
+        t.setCompoundDrawablePadding(0);
+        int tileSize = dp(isLandscape() ? 40 : 46);
+        t.setPadding(0, Math.max(0, (tileSize - dp(20)) / 2), 0, 0);
         StateListDrawable background = new StateListDrawable();
         background.addState(new int[]{android.R.attr.state_focused},
-                NovaTheme.pill(activity, 16,
-                        active ? 0xE6FFB224 : 0x33FFFFFF, 0x66FFFFFF));
+                gradientPill(16, active ? NovaTheme.ACCENT : 0x55FFFFFF,
+                        active ? NovaTheme.ACCENT : 0x26FFFFFF, 0x66FFFFFF));
         background.addState(new int[]{}, active
-                ? NovaTheme.pill(activity, 16, 0xF2FFB224, 0x33FFE2A8)
-                : NovaTheme.pill(activity, 16, 0x1AFFFFFF, 0x1FFFFFFF));
+                ? gradientPill(16, NovaTheme.ACCENT, NovaTheme.ACCENT, 0)
+                : gradientPill(16, 0x2EFFFFFF, 0x14FFFFFF, 0x00000000));
         t.setBackground(background);
-        t.setAlpha(unavailable ? 0.55f : 1f);
+        t.setAlpha(unavailable || busy.contains(id) ? 0.5f : 1f);
         t.setEnabled(!busy.contains(id));
     }
 
@@ -1117,6 +1163,7 @@ final class QuickControls {
             case T_NOTIFICATIONS: runNavAction(NavService.NAV_NOTIFICATIONS); break;
             case T_ISLAND: toggleIsland(); break;
             case T_SETTINGS: actions.openNovaSettings(); break;
+            case T_OPTIMIZER: actions.openOptimizer(); break;
             case T_CLOCK: actions.openSettings(Settings.ACTION_DATE_SETTINGS); break;
             default: break;
         }
@@ -1443,7 +1490,9 @@ final class QuickControls {
             case T_ISLAND:
                 return islandHidden() ? "Hidden" : "Visible";
             case T_SETTINGS:
-                return "Launcher";
+                return Lite.ON ? "Setup" : "Launcher";
+            case T_OPTIMIZER:
+                return "Open";
             case T_CLOCK:
                 return "Open";
             default:
@@ -1528,9 +1577,45 @@ final class QuickControls {
     private void styleChip(TextView chip, boolean active) {
         if (chip == null) return;
         chip.setTextColor(active ? NovaTheme.BG : NovaTheme.TEXT);
-        chip.setBackground(NovaTheme.pill(activity, 14,
-                active ? 0xF2FFB224 : 0x1FFFFFFF,
-                active ? 0x33FFE2A8 : 0x22FFFFFF));
+        chip.setBackground(active
+                ? gradientPill(14, NovaTheme.ACCENT, NovaTheme.ACCENT, 0)
+                : gradientPill(14, 0x2EFFFFFF, 0x14FFFFFF, 0x00000000));
+    }
+
+    private android.graphics.drawable.GradientDrawable gradientPill(int radiusDp, int top,
+                                                                    int bottom, int stroke) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{top, bottom});
+        g.setCornerRadius(dp(radiusDp));
+        g.setStroke(dp(1), stroke);
+        return g;
+    }
+
+    /** Hairline track, tiny round thumb: no thick bars. */
+    private void tintSlider(SeekBar bar) {
+        android.graphics.drawable.GradientDrawable track = new android.graphics.drawable.GradientDrawable();
+        track.setColor(0x33FFFFFF);
+        track.setCornerRadius(dp(2));
+        track.setSize(0, dp(2));
+        android.graphics.drawable.GradientDrawable fill = new android.graphics.drawable.GradientDrawable();
+        fill.setColor(NovaTheme.ACCENT);
+        fill.setCornerRadius(dp(2));
+        fill.setSize(0, dp(2));
+        android.graphics.drawable.ClipDrawable clip = new android.graphics.drawable.ClipDrawable(
+                fill, Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL);
+        android.graphics.drawable.LayerDrawable layers = new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{track, clip});
+        layers.setId(0, android.R.id.background);
+        layers.setId(1, android.R.id.progress);
+        bar.setProgressDrawable(layers);
+        android.graphics.drawable.GradientDrawable thumb = new android.graphics.drawable.GradientDrawable();
+        thumb.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        thumb.setColor(0xFFFFFFFF);
+        thumb.setSize(dp(12), dp(12));
+        bar.setThumb(thumb);
+        bar.setThumbOffset(0);
+        bar.setSplitTrack(false);
     }
 
     // ------------------------------------------------------------------ layout
@@ -1540,17 +1625,9 @@ final class QuickControls {
                 == Configuration.ORIENTATION_LANDSCAPE;
     }
 
-    private int sideInsetLeft() {
-        if (!isLandscape()) return dp(12);
-        boolean railLeft = "left".equals(navPrefs().getString("nav_side", "right"));
-        return railLeft ? dp(76) : dp(12);
-    }
+    private int sideInsetLeft() { return 0; }
 
-    private int sideInsetRight() {
-        if (!isLandscape()) return dp(12);
-        boolean railLeft = "left".equals(navPrefs().getString("nav_side", "right"));
-        return railLeft ? dp(12) : dp(76);
-    }
+    private int sideInsetRight() { return 0; }
 
     private int topInset() {
         // Flush with the top of the screen, like a dropped shade.

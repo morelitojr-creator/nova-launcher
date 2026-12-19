@@ -89,7 +89,7 @@ final class NovaWorkspace extends FrameLayout {
                 lp.width = target;
                 mark.setLayoutParams(lp);
             }
-            mark.setBackground(flatFill(focused ? 0xFFFFB224 : 0x99FFFFFF, 2));
+            mark.setBackground(flatFill(focused ? NovaTheme.ACCENT : 0x99FFFFFF, 2));
             if (button != null) button.setBackground(flatFill(running ? 0x1FFFFFFF : 0x00000000, 8));
         }
     }
@@ -101,11 +101,12 @@ final class NovaWorkspace extends FrameLayout {
         return d;
     }
 
-    /** Bare floating mode: no top bar / dock / welcome chrome, just the windows. */
+    /** Bare floating mode: no top bar / welcome chrome, just the windows
+     *  plus the tools dock, so the nova tools appear on the floating surface. */
     void setBareMode(boolean bare) {
         bareMode = bare;
         if (chromeTop != null) chromeTop.setVisibility(bare ? GONE : VISIBLE);
-        if (chromeDockWrap != null) chromeDockWrap.setVisibility(bare ? GONE : VISIBLE);
+        if (chromeDockWrap != null) chromeDockWrap.setVisibility(VISIBLE);
         if (bare) {
             if (welcome != null) {
                 welcome.animate().cancel();
@@ -134,7 +135,21 @@ final class NovaWorkspace extends FrameLayout {
                         loc[0] + r.frame.getWidth(), loc[1] + r.frame.getHeight()));
             }
         }
+        if (chromeDockWrap != null && chromeDockWrap.getVisibility() == android.view.View.VISIBLE) {
+            chromeDockWrap.getLocationOnScreen(loc);
+            out.put("dock", new Rect(loc[0], loc[1],
+                    loc[0] + chromeDockWrap.getWidth(), loc[1] + chromeDockWrap.getHeight()));
+        }
         return out;
+    }
+
+    /** True when at least one tool window is open (frame visible or bubble shown). */
+    boolean hasWindows() {
+        for (Window r : windows.values()) {
+            if (r.bubble != null && r.bubble.getVisibility() == VISIBLE) return true;
+            if (r.frame.getVisibility() == VISIBLE) return true;
+        }
+        return false;
     }
 
     void setOnHiddenListener(Runnable listener) { this.onHiddenListener = listener; }
@@ -396,7 +411,7 @@ final class NovaWorkspace extends FrameLayout {
         ImageView icon = new ImageView(context);
         icon.setImageResource(R.drawable.ic_tools);
         icon.setPadding(px(9), px(9), px(9), px(9));
-        icon.setBackground(NovaTheme.pill(context, 22, 0x32FFB224, 0));
+        icon.setBackground(NovaTheme.pill(context, 22, NovaTheme.ACTIVE_SURFACE, 0));
         hero.addView(icon, new LinearLayout.LayoutParams(px(48), px(48)));
         TextView title = text("Your floating workspace", 22f, TEXT);
         title.setTypeface(NovaType.strong());
@@ -731,7 +746,7 @@ final class NovaWorkspace extends FrameLayout {
         TextView floating = text("Open floating", 14f, NovaTheme.BG);
         floating.setTypeface(NovaType.strong());
         floating.setGravity(Gravity.CENTER);
-        floating.setBackground(NovaTheme.pill(context, 16, 0xFFFFB224, 0));
+        floating.setBackground(NovaTheme.pill(context, 16, NovaTheme.ACCENT, 0));
         Motion.applyPressSoft(floating);
         floating.setOnClickListener(v -> openFloating.run());
         LinearLayout.LayoutParams floatLp = new LinearLayout.LayoutParams(

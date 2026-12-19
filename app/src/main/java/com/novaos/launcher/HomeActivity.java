@@ -465,6 +465,7 @@ public class HomeActivity extends Activity {
         frame.addView(novaWorkspace, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         quickControls = new QuickControls(this, frame, new QuickControls.Actions() {
             @Override public void openSettings(String action) { HomeActivity.this.openSettings(action); }
+            @Override public void openOptimizer() { launchNovaTool("optimizer", false); }
             @Override public void requestWriteSettings() { HomeActivity.this.requestWriteSettings(); }
             @Override public void openNovaSettings() { HomeActivity.this.openHomeSettings(); }
             @Override public void powerStateChanged() { applyPowerState(); }
@@ -553,7 +554,7 @@ public class HomeActivity extends Activity {
         FrameLayout track = new FrameLayout(this);
         track.setBackground(NovaTheme.pill(this, 2, 0x30FFFFFF, 0x00000000));
         View fill = new View(this);
-        fill.setBackground(NovaTheme.pill(this, 2, 0xFFFFB224, 0x00000000));
+        fill.setBackground(NovaTheme.pill(this, 2, NovaTheme.ACCENT, 0x00000000));
         fill.setPivotX(0f);
         fill.setScaleX(0f);
         track.addView(fill, new FrameLayout.LayoutParams(
@@ -2006,7 +2007,7 @@ public class HomeActivity extends Activity {
         dynamicIslandEqBars = new View[4];
         for (int i = 0; i < dynamicIslandEqBars.length; i++) {
             View bar = new View(this);
-            bar.setBackground(NovaTheme.pill(this, 2, 0xFFFFB224, 0xFFFFB224));
+            bar.setBackground(NovaTheme.pill(this, 2, NovaTheme.ACCENT, NovaTheme.ACCENT));
             LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(3), dp(10));
             barLp.leftMargin = dp(1);
             barLp.rightMargin = dp(1);
@@ -3091,7 +3092,7 @@ public class HomeActivity extends Activity {
                     ? appendStatus(recDetail, batteryStatus) : recDetail);
         } else if ("timer".equals(islandKind)) {
             setIconIfChanged(dynamicIslandIcon, R.drawable.ic_timer);
-            dynamicIslandIcon.setColorFilter(0xFFFFB224);
+            dynamicIslandIcon.setColorFilter(NovaTheme.ACCENT);
             setTextIfChanged(dynamicIslandTitle, state.timerLabel);
             String timerDetail = !TextUtils.isEmpty(state.pomodoroLabel)
                     ? state.pomodoroLabel + (state.timerRunning ? "" : " · paused")

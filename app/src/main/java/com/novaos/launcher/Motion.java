@@ -11,6 +11,7 @@ import android.view.animation.OvershootInterpolator;
 /** Small shared motion helpers. ViewPropertyAnimator follows Android's animator-duration scale. */
 final class Motion {
     private static final DecelerateInterpolator EASE_OUT = new DecelerateInterpolator(1.6f);
+    private static final OvershootInterpolator PRESS_OVERSHOOT = new OvershootInterpolator(1.6f);
     private static boolean powerSaver;
 
     private Motion() { }
@@ -21,6 +22,9 @@ final class Motion {
     private static long duration(long ms) { return powerSaver ? Math.max(80L, ms / 2) : ms; }
 
     private static long delay(long ms) { return powerSaver ? Math.min(ms, 80L) : ms; }
+
+    /** Duration for progress-driven launcher transitions that share the NOVA power-saver profile. */
+    static long scaledDuration(long ms) { return duration(ms); }
 
     static void enter(View view, float offsetY, float startScale, long delayMs, long durationMs) {
         if (view == null) return;
@@ -86,13 +90,13 @@ final class Motion {
                 ObjectAnimator.ofFloat(view, View.SCALE_X, 0.95f),
                 ObjectAnimator.ofFloat(view, View.SCALE_Y, 0.95f),
                 ObjectAnimator.ofFloat(view, View.TRANSLATION_Z, 0f, 2f));
-        pressed.setDuration(90L);
+        pressed.setDuration(duration(90L));
         AnimatorSet released = new AnimatorSet();
         released.playTogether(
                 ObjectAnimator.ofFloat(view, View.SCALE_X, 1f),
                 ObjectAnimator.ofFloat(view, View.SCALE_Y, 1f),
                 ObjectAnimator.ofFloat(view, View.TRANSLATION_Z, 2f, 0f));
-        released.setDuration(300L);
+        released.setDuration(duration(300L));
         released.setInterpolator(new OvershootInterpolator(1.5f));
         states.addState(new int[]{android.R.attr.state_pressed}, pressed);
         states.addState(new int[]{}, released);
@@ -107,13 +111,13 @@ final class Motion {
         pressed.playTogether(
                 ObjectAnimator.ofFloat(view, View.SCALE_X, 0.96f),
                 ObjectAnimator.ofFloat(view, View.SCALE_Y, 0.96f));
-        pressed.setDuration(90L);
+        pressed.setDuration(duration(90L));
         pressed.setInterpolator(EASE_OUT);
         AnimatorSet released = new AnimatorSet();
         released.playTogether(
                 ObjectAnimator.ofFloat(view, View.SCALE_X, 1f),
                 ObjectAnimator.ofFloat(view, View.SCALE_Y, 1f));
-        released.setDuration(180L);
+        released.setDuration(duration(180L));
         released.setInterpolator(EASE_OUT);
         states.addState(new int[]{android.R.attr.state_pressed}, pressed);
         states.addState(new int[]{}, released);
@@ -130,13 +134,13 @@ final class Motion {
         if (view == null || !ValueAnimator.areAnimatorsEnabled()) return;
         view.animate().cancel();
         view.animate().scaleX(0.9f).scaleY(0.9f).alpha(0.7f)
-                .setDuration(90L).setInterpolator(EASE_OUT).start();
+                .setDuration(duration(90L)).setInterpolator(EASE_OUT).start();
     }
 
     static void pressUp(View view) {
         if (view == null || !ValueAnimator.areAnimatorsEnabled()) return;
         view.animate().cancel();
         view.animate().scaleX(1f).scaleY(1f).alpha(1f)
-                .setDuration(300L).setInterpolator(new OvershootInterpolator(1.6f)).start();
+                .setDuration(duration(300L)).setInterpolator(PRESS_OVERSHOOT).start();
     }
 }

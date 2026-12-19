@@ -49,6 +49,7 @@ final class NovaOptimizerPane extends NovaToolPane {
     private static final int TAB_APPS = 0;
     private static final int TAB_SYSTEM = 1;
     private static final int TAB_DISABLED = 2;
+    private static final int TAB_SMART = 3;
 
     private static final Pattern PS_LINE = Pattern.compile("^\\s*(\\d+)\\s+(\\d+)\\s+(\\S+)");
     private static final Pattern MEM_LINE = Pattern.compile("^(\\w+):\\s+(\\d+)\\s+kB");
@@ -56,7 +57,7 @@ final class NovaOptimizerPane extends NovaToolPane {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final PackageManager pm;
     private final SharedPreferences prefs;
-    private final TextView[] tabs = new TextView[3];
+    private final TextView[] tabs = new TextView[4];
     private final TextView status;
     private final TextView memText;
     private final TextView deviceText;
@@ -120,7 +121,7 @@ final class NovaOptimizerPane extends NovaToolPane {
         memFill.setOrientation(LinearLayout.HORIZONTAL);
         memFill.setBackground(flat(0x22FFFFFF, 2));
         memFillBar = new View(context);
-        memFillBar.setBackground(flat(0xFFFFB224, 2));
+        memFillBar.setBackground(flat(NovaTheme.ACCENT, 2));
         memFillRest = new View(context);
         memFill.addView(memFillBar, new LinearLayout.LayoutParams(0, dp(4), 1f));
         memFill.addView(memFillRest, new LinearLayout.LayoutParams(0, dp(4), 1f));
@@ -136,8 +137,8 @@ final class NovaOptimizerPane extends NovaToolPane {
 
         // Tabs + live status.
         LinearLayout bar = toolbar();
-        String[] names = {"Apps", "System", "Disabled"};
-        for (int i = 0; i < 3; i++) {
+        String[] names = {"Apps", "System", "Disabled", "Smart"};
+        for (int i = 0; i < 4; i++) {
             final int index = i;
             TextView tabView = deskButton(names[i], false);
             tabs[i] = tabView;
@@ -227,11 +228,15 @@ final class NovaOptimizerPane extends NovaToolPane {
             showShizukuState();
             return;
         }
-        status.setText(tab == TAB_DISABLED ? "" : "Live · 1 s");
+        status.setText(tab == TAB_DISABLED || tab == TAB_SMART ? "" : "Live · 1 s");
         refreshShizukuButton();
         if (inFlight) return;
         if (tab == TAB_DISABLED) {
             if (tickCount % 3 == 0) loadDisabled();
+            return;
+        }
+        if (tab == TAB_SMART) {
+            if (tickCount == 0) showSmart();
             return;
         }
         inFlight = true;
@@ -309,6 +314,7 @@ final class NovaOptimizerPane extends NovaToolPane {
         lastOrder = "";
         list.removeAllViews();
         if (index == TAB_DISABLED) loadDisabled();
+        else if (index == TAB_SMART) { tickCount = 0; showSmart(); }
         else {
             tickCount = 0;
             main.removeCallbacks(ticker);
@@ -467,7 +473,7 @@ final class NovaOptimizerPane extends NovaToolPane {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setBackground(flat(0x18FFFFFF, 2));
         h.barFill = new View(context);
-        h.barFill.setBackground(flat(0xFFFFB224, 2));
+        h.barFill.setBackground(flat(NovaTheme.ACCENT, 2));
         h.barRest = new View(context);
         bar.addView(h.barFill, new LinearLayout.LayoutParams(0, dp(3), 1f));
         bar.addView(h.barRest, new LinearLayout.LayoutParams(0, dp(3), 1f));
@@ -491,6 +497,12 @@ final class NovaOptimizerPane extends NovaToolPane {
                 addAction(h, "15 min", false, () -> disableApp(h, 15 * 60L));
                 addAction(h, "1 hour", false, () -> disableApp(h, 60 * 60L));
                 addAction(h, "4 hours", false, () -> disableApp(h, 4 * 60 * 60L));
+                addAction(h, "Smart", false, () -> {
+                    SmartFreeze.add(context, h.key, h.label);
+                    rows.remove(h.key);
+                    list.removeView(h.root);
+                    lastOrder = "";
+                });
                 addAction(h, "Disable", true, () -> disableApp(h, 0L));
             }
             h.root.addView(h.actions);
@@ -692,6 +704,55 @@ final class NovaOptimizerPane extends NovaToolPane {
         }
         if (packages.isEmpty()) {
             TextView none = text("Nothing disabled", 12f, NovaTheme.DIM);
+            none.setPadding(dp(4), dp(8), dp(4), dp(8));
+            list.addView(none);
+        }
+    }
+
+    private void showSmart() {
+        list.removeAllViews();
+        status.setText("");
+        for (final String pkg : SmartFreeze.apps(context)) {
+            LinearLayout line = row();
+            line.setPadding(dp(8), dp(6), dp(8), dp(6));
+            line.setBackground(cell(6));
+            String label = SmartFreeze.label(context, pkg);
+            ImageView iv = new ImageView(context);
+            try {
+                ApplicationInfo info = pm.getApplicationInfo(pkg, 0);
+                label = String.valueOf(pm.getApplicationLabel(info));
+                iv.setImageDrawable(pm.getApplicationIcon(info));
+            } catch (PackageManager.NameNotFoundException ex) {
+                iv.setImageDrawable(pm.getDefaultActivityIcon());
+            }
+            line.addView(iv, new LinearLayout.LayoutParams(dp(26), dp(26)));
+            TextView name = text(label, 12.5f, NovaTheme.TEXT);
+            name.setTypeface(NovaType.medium());
+            name.setSingleLine(true);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            name.setPadding(dp(10), 0, dp(8), 0);
+            line.addView(name, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView open = deskButton("Open", true);
+            open.setOnClickListener(v -> SmartFreeze.launch(context, pkg));
+            line.addView(open, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)));
+            TextView drop = deskButton("Remove", false);
+            drop.setOnClickListener(v -> {
+                SmartFreeze.remove(context, pkg);
+                showSmart();
+            });
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(30));
+            dlp.leftMargin = dp(4);
+            line.addView(drop, dlp);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(3);
+            list.addView(line, lp);
+        }
+        if (SmartFreeze.apps(context).isEmpty()) {
+            TextView none = text("No smart apps", 12f, NovaTheme.DIM);
             none.setPadding(dp(4), dp(8), dp(4), dp(8));
             list.addView(none);
         }
