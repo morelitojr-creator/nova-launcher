@@ -861,6 +861,7 @@ public final class IslandOverlayService extends Service {
         });
         ((LinearLayout) islandControls).addView(islandReply);
         ((LinearLayout) islandControls).addView(islandDismiss);
+        island.addView(islandSeekRow);
         island.addView(islandControls);
 
         // Compact navigation row, shown only while the docked bottom bar is hidden.
@@ -932,7 +933,6 @@ public final class IslandOverlayService extends Service {
         ((LinearLayout) islandSeekRow).addView(islandSeek);
         islandSeekDur = islandSeekTimeLabel();
         islandSeekRow.addView(islandSeekDur);
-        island.addView(islandSeekRow);
 
         islandCustomRow = new LinearLayout(this);
         islandCustomRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1790,7 +1790,7 @@ public final class IslandOverlayService extends Service {
             if (islandControls != null) islandControls.setAlpha(rows);
             if (islandNavRow != null) islandNavRow.setAlpha(rows);
             if (islandMusicRow != null) islandMusicRow.setAlpha(rows);
-            if (islandSeekRow != null) islandSeekRow.setAlpha(rows);
+            // The seek bar row does not fade with the morph.
             if (islandCustomWrap != null) islandCustomWrap.setAlpha(rows);
         });
         islandLayoutAnimator.addListener(new AnimatorListenerAdapter() {
@@ -1817,7 +1817,6 @@ public final class IslandOverlayService extends Service {
             if (islandControls != null) islandControls.setAlpha(1f);
             if (islandNavRow != null) islandNavRow.setAlpha(1f);
             if (islandMusicRow != null) islandMusicRow.setAlpha(1f);
-            if (islandSeekRow != null) islandSeekRow.setAlpha(1f);
             if (islandCustomWrap != null) islandCustomWrap.setAlpha(1f);
         }
         if (islandLabels != null) {
