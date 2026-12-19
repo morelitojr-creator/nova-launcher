@@ -126,6 +126,14 @@ public final class LiteActivity extends Activity {
             previewIsland();
             build();
         });
+        final boolean expandUp = getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE)
+                .getBoolean("island_expand_up", true);
+        row("Expand upward", expandUp ? "On" : "Off", expandUp, () -> {
+            getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE).edit()
+                    .putBoolean("island_expand_up", !expandUp).apply();
+            previewIsland();
+            build();
+        });
         row("Drawer open swipe", LauncherPrefs.swipeOpen(this) + "%", false,
                 () -> cycleSwipe("swipe_open"));
         row("Drawer close swipe", LauncherPrefs.swipeClose(this) + "%", false,

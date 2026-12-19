@@ -480,6 +480,10 @@ public final class IslandOverlayService extends Service {
         }
     }
 
+    private boolean islandExpandUp() {
+        return getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("island_expand_up", true);
+    }
+
     private boolean islandCircle() {
         return getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("island_circle", false);
     }
@@ -1725,7 +1729,11 @@ public final class IslandOverlayService extends Service {
             endWidth = expanded ? Math.max(compactWidth, screenWidth - dp(16)) : compactWidth;
             endHeight = expanded ? island.getMeasuredHeight() : compactHeight;
         }
-        final int endTop = restingTop(merged);
+        // Expand upward (seek/expanded grows toward the bezel instead of
+        // dropping down over the status bar) when the pref is on.
+        final int endTop = !merged && expanded && islandExpandUp()
+                ? Math.max(0, cutoutTop() - dp(6))
+                : restingTop(merged);
         final float endAlpha = merged ? 0f : 1f;
 
         if (!expanded) {
