@@ -413,6 +413,7 @@ public final class NovaImeService extends InputMethodService {
         modeKey = null;
         enterKey = null;
         previewBubble = null;
+        numberPopup = null;
         clipContent = null;
         emojiContent = null;
         emojiCat = 0;
@@ -532,6 +533,22 @@ public final class NovaImeService extends InputMethodService {
         frame.addView(previewBubble, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        numberPopup = new LinearLayout(this);
+        numberPopup.setOrientation(LinearLayout.HORIZONTAL);
+        numberPopup.setPadding(dp(4), dp(4), dp(4), dp(4));
+        numberPopup.setBackground(NovaTheme.pill(this, 14, NovaTheme.SURFACE, 0x33FFFFFF));
+        numberPopup.setVisibility(View.GONE);
+        for (int i = 0; i < 3; i++) {
+            TextView option = new TextView(this);
+            option.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+            option.setTextColor(fgColor);
+            option.setGravity(Gravity.CENTER);
+            numberOptions[i] = option;
+            numberPopup.addView(option, new LinearLayout.LayoutParams(dp(42), dp(40)));
+        }
+        frame.addView(numberPopup, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         showPanel(PANEL_KEYS);
         return frame;
     }
@@ -639,6 +656,97 @@ public final class NovaImeService extends InputMethodService {
         @Override public boolean onTouchEvent(MotionEvent ev) { return handleKeysTouch(ev); }
     }
 
+    // Holding a digit offers superscript, subscript and fraction forms.
+    private static final String[] NUM_SUP = {"\u00B9", "\u00B2", "\u00B3", "\u2074", "\u2075",
+            "\u2076", "\u2077", "\u2078", "\u2079", "\u2070"};
+    private static final String[] NUM_SUB = {"\u2081", "\u2082", "\u2083", "\u2084", "\u2085",
+            "\u2086", "\u2087", "\u2088", "\u2089", "\u2080"};
+    private static final String[] NUM_FRAC = {"\u00BD", "\u2154", "\u00BE", "\u00BC", "\u2155",
+            "\u2159", "\u2150", "\u215B", "\u2151", "\u00B0"};
+
+    private LinearLayout numberPopup;
+    private final TextView[] numberOptions = new TextView[3];
+    private final String[] numberValues = new String[3];
+    private int numberPopupPointer = -1;
+    private int numberSelected;
+    private int numberPendingPointer = -1;
+    private int numberPendingId;
+    private View numberPendingKey;
+    private final Runnable numberLongPress = new Runnable() {
+        @Override public void run() { showNumberPopup(); }
+    };
+
+    private void showNumberPopup() {
+        if (numberPendingPointer < 0 || numberPendingKey == null || numberPopup == null
+                || rootView == null || symbolsMode || destroyed) return;
+        int digit = numberPendingId - ID_NUM;
+        InputConnection ic = getInputConnectionSafe();
+        if (ic == null) return;
+        try {
+            // Take back the plain digit typed on press; the chosen form replaces it.
+            if (ic.deleteSurroundingText(1, 0) && !undoStack.isEmpty()) {
+                undoStack.remove(undoStack.size() - 1);
+            }
+        } catch (RuntimeException ignored) { }
+        numberValues[0] = NUM_SUP[digit];
+        numberValues[1] = NUM_SUB[digit];
+        numberValues[2] = NUM_FRAC[digit];
+        for (int i = 0; i < 3; i++) numberOptions[i].setText(numberValues[i]);
+        numberSelected = 0;
+        highlightNumber();
+        hidePreview();
+        numberPopup.setVisibility(View.VISIBLE);
+        numberPopup.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int w = numberPopup.getMeasuredWidth();
+        int h = numberPopup.getMeasuredHeight();
+        numberPendingKey.getLocationOnScreen(previewKeyLocation);
+        rootView.getLocationOnScreen(previewRootLocation);
+        int x = previewKeyLocation[0] - previewRootLocation[0] + numberPendingKey.getWidth() / 2 - w / 2;
+        int y = previewKeyLocation[1] - previewRootLocation[1] - h - dp(6);
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) numberPopup.getLayoutParams();
+        lp.width = w;
+        lp.height = h;
+        lp.leftMargin = Math.min(Math.max(0, x), Math.max(0, rootView.getWidth() - w));
+        lp.topMargin = Math.max(0, y);
+        numberPopup.setLayoutParams(lp);
+        numberPopupPointer = numberPendingPointer;
+        numberPendingPointer = -1;
+        haptic();
+    }
+
+    private void highlightNumber() {
+        for (int i = 0; i < numberOptions.length; i++) {
+            numberOptions[i].setBackground(i == numberSelected
+                    ? NovaTheme.pill(this, 10, NovaTheme.ACCENT, 0) : null);
+            numberOptions[i].setTextColor(i == numberSelected ? NovaTheme.BG : fgColor);
+        }
+    }
+
+    private void moveNumberSelection(float rawX) {
+        numberPopup.getLocationOnScreen(locationBuffer);
+        int w = Math.max(1, numberPopup.getWidth());
+        int index = (int) ((rawX - locationBuffer[0]) / (w / 3f));
+        index = Math.max(0, Math.min(2, index));
+        if (index != numberSelected) {
+            numberSelected = index;
+            highlightNumber();
+        }
+    }
+
+    private void finishNumberPopup(boolean commit) {
+        handler.removeCallbacks(numberLongPress);
+        numberPendingPointer = -1;
+        if (numberPopupPointer >= 0) {
+            if (commit) {
+                finalizeComposing(false);
+                commitAndRecord(numberValues[numberSelected]);
+            }
+            if (numberPopup != null) numberPopup.setVisibility(View.GONE);
+            numberPopupPointer = -1;
+        }
+    }
+
     private static final int MAX_POINTERS = 10;
     private final View[] pointerKey = new View[MAX_POINTERS];
     private final int[] pointerKeyId = new int[MAX_POINTERS];
@@ -678,6 +786,13 @@ public final class NovaImeService extends InputMethodService {
             showPreview(key, id);
             previewPointer = pid;
             if (id == ID_SPACE) handler.postDelayed(spaceLongPress, 550L);
+            if (id >= ID_NUM && id < ID_NUM + 10 && !symbolsMode && !passwordField) {
+                numberPendingPointer = pid;
+                numberPendingId = id;
+                numberPendingKey = key;
+                handler.removeCallbacks(numberLongPress);
+                handler.postDelayed(numberLongPress, 380L);
+            }
             char lc = letterForId(id);
             boolean first = action == MotionEvent.ACTION_DOWN || primaryPointer < 0;
             if (first) {
@@ -697,6 +812,10 @@ public final class NovaImeService extends InputMethodService {
             }
             onKeyDown(id);
         } else if (action == MotionEvent.ACTION_MOVE) {
+            if (numberPopupPointer >= 0) {
+                int ni = ev.findPointerIndex(numberPopupPointer);
+                if (ni >= 0) moveNumberSelection(ev.getRawX(ni));
+            }
             if (primaryPointer >= 0 && glidePath.length() > 0) {
                 int index = ev.findPointerIndex(primaryPointer);
                 if (index >= 0) glideMoveAt(ev.getRawX(index), ev.getRawY(index));
@@ -718,6 +837,11 @@ public final class NovaImeService extends InputMethodService {
         View key = pointerKey[pid];
         int id = pointerKeyId[pid];
         pointerKey[pid] = null;
+        if (pid == numberPopupPointer) finishNumberPopup(endGlide);
+        else if (pid == numberPendingPointer) {
+            handler.removeCallbacks(numberLongPress);
+            numberPendingPointer = -1;
+        }
         if (pid == primaryPointer) {
             glideEnd(endGlide);
             primaryPointer = -1;
@@ -2180,6 +2304,7 @@ public final class NovaImeService extends InputMethodService {
     @Override
     public void onWindowHidden() {
         super.onWindowHidden();
+        finishNumberPopup(false);
         inputViewActive = false;
         editorGeneration++;
         suggestionRequest++;

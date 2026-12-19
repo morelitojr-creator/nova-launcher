@@ -520,7 +520,7 @@ public final class IslandOverlayService extends Service {
     /** Solid mode swaps the glass pane for an opaque black pill (no tint, no blur). */
     private void applyIslandSurface() {
         if (islandLayers == null) return;
-        boolean solid = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("island_solid", false);
+        boolean solid = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("island_solid", true);
         if (solid == solidApplied) return;
         solidApplied = solid;
         if (solid) {
@@ -547,6 +547,7 @@ public final class IslandOverlayService extends Service {
                         NovaTheme.panel(this, 26), adaptiveTint});
         island.setBackground(islandLayers);
         solidApplied = false;
+        applyIslandSurface();
         NovaTheme.elevate(island, this, 16);
         island.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override public void getOutline(android.view.View v,
@@ -672,7 +673,7 @@ public final class IslandOverlayService extends Service {
         islandEqBars = new View[4];
         for (int i = 0; i < islandEqBars.length; i++) {
             View bar = new View(this);
-            bar.setBackground(NovaTheme.pill(this, 2, 0xFFFFB224, 0xFFFFB224));
+            bar.setBackground(NovaTheme.pill(this, 2, NovaTheme.ACCENT, NovaTheme.ACCENT));
             LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(3), dp(10));
             barLp.leftMargin = dp(1);
             barLp.rightMargin = dp(1);
@@ -829,7 +830,7 @@ public final class IslandOverlayService extends Service {
         islandSeek.setMax(1000);
         try {
             islandSeek.setProgressTintList(
-                    android.content.res.ColorStateList.valueOf(0xFFFFB224));
+                    android.content.res.ColorStateList.valueOf(NovaTheme.ACCENT));
             islandSeek.setProgressBackgroundTintList(
                     android.content.res.ColorStateList.valueOf(0x33FFFFFF));
         } catch (RuntimeException ignored) { }
@@ -2112,7 +2113,7 @@ public final class IslandOverlayService extends Service {
                     ? appendStatus(recDetail, batteryStatus) : recDetail);
         } else if ("timer".equals(islandKind)) {
             setIconIfChanged(islandIcon, R.drawable.ic_timer);
-            islandIcon.setColorFilter(0xFFFFB224);
+            islandIcon.setColorFilter(NovaTheme.ACCENT);
             setTextIfChanged(islandTitle, state.timerLabel);
             String timerDetail = !TextUtils.isEmpty(state.pomodoroLabel)
                     ? state.pomodoroLabel + (state.timerRunning ? "" : " · paused")

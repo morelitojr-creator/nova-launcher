@@ -41,6 +41,8 @@ public final class HomeSettingsActivity extends Activity {
 
         section("LAYOUT");
         row("Grid size", gridLabel(), false, () -> chooseGrid());
+        section("COLOR");
+        addAccentRow();
         section("ICONS");
         addIconSizeRow();
         toggleRow("Show app names", settings.showLabels, value -> {
@@ -48,6 +50,10 @@ public final class HomeSettingsActivity extends Activity {
             build();
         });
         section("HOME SCREEN");
+        toggleRow("Dock", settings.showDock, value -> {
+            LauncherPrefs.setBoolean(this, "show_dock", value);
+            build();
+        });
         toggleRow("Lock home layout", settings.locked, value -> {
             LauncherPrefs.setBoolean(this, "locked", value);
             build();
@@ -80,6 +86,34 @@ public final class HomeSettingsActivity extends Activity {
                     dialog.dismiss();
                     build();
                 }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void addAccentRow() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(16), dp(12), dp(16), dp(12));
+        card.setBackground(NovaTheme.pill(this, 16, NovaTheme.SOFT_SURFACE, 0));
+        card.addView(text("Accent color", 15, NovaTheme.TEXT, true), new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        for (final int color : NovaTheme.ACCENTS) {
+            View dot = new View(this);
+            android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+            g.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            g.setColor(color);
+            g.setStroke(dp(color == NovaTheme.ACCENT ? 2 : 1),
+                    color == NovaTheme.ACCENT ? 0xFFFFFFFF : 0x55FFFFFF);
+            dot.setBackground(g);
+            dot.setContentDescription("Accent color");
+            dot.setOnClickListener(v -> {
+                NovaTheme.setAccent(this, color);
+                build();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(24), dp(24));
+            lp.leftMargin = dp(8);
+            card.addView(dot, lp);
+        }
+        addCard(card);
     }
 
     private interface IntSetter { void set(int value); }

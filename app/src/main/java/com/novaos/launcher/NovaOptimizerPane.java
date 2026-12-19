@@ -121,7 +121,7 @@ final class NovaOptimizerPane extends NovaToolPane {
         memFill.setOrientation(LinearLayout.HORIZONTAL);
         memFill.setBackground(flat(0x22FFFFFF, 2));
         memFillBar = new View(context);
-        memFillBar.setBackground(flat(0xFFFFB224, 2));
+        memFillBar.setBackground(flat(NovaTheme.ACCENT, 2));
         memFillRest = new View(context);
         memFill.addView(memFillBar, new LinearLayout.LayoutParams(0, dp(4), 1f));
         memFill.addView(memFillRest, new LinearLayout.LayoutParams(0, dp(4), 1f));
@@ -473,7 +473,7 @@ final class NovaOptimizerPane extends NovaToolPane {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setBackground(flat(0x18FFFFFF, 2));
         h.barFill = new View(context);
-        h.barFill.setBackground(flat(0xFFFFB224, 2));
+        h.barFill.setBackground(flat(NovaTheme.ACCENT, 2));
         h.barRest = new View(context);
         bar.addView(h.barFill, new LinearLayout.LayoutParams(0, dp(3), 1f));
         bar.addView(h.barRest, new LinearLayout.LayoutParams(0, dp(3), 1f));

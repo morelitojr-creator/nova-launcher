@@ -618,7 +618,7 @@ public class NavService extends AccessibilityService {
         FrameLayout track = new FrameLayout(this);
         track.setBackground(NovaTheme.pill(this, 6, 0x40101114, 0x33FFFFFF));
         View fill = new View(this);
-        fill.setBackground(NovaTheme.pill(this, 6, 0xFFFFB224, 0x00000000));
+        fill.setBackground(NovaTheme.pill(this, 6, NovaTheme.ACCENT, 0x00000000));
         fill.setPivotY(dp(170));
         fill.setScaleY(0f);
         track.addView(fill, new FrameLayout.LayoutParams(

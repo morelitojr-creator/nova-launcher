@@ -206,12 +206,10 @@ public final class LauncherActivity extends Activity implements
         dock = new LinearLayout(this);
         dock.setOrientation(LinearLayout.HORIZONTAL);
         dock.setGravity(Gravity.CENTER);
-        dock.setPadding(dp(7), dp(5), dp(7), dp(5));
-        dock.setBackground(NovaTheme.pill(this, 22, NovaTheme.SURFACE, 0));
-        NovaTheme.elevate(dock, this, 8f);
+        dock.setPadding(dp(10), dp(2), dp(10), dp(2));
         LinearLayout.LayoutParams dockLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(landscape ? 62 : 76));
-        dockLp.bottomMargin = dp(6);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(landscape ? 46 : 52));
+        dockLp.bottomMargin = dp(2);
         homeContent.addView(dock, dockLp);
 
         removeTarget = LauncherHeader.createRemoveTarget(this);
@@ -226,7 +224,7 @@ public final class LauncherActivity extends Activity implements
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
                 Gravity.BOTTOM);
         drawer.setVisibility(View.GONE);
-        drawer.setAlpha(0f);
+        drawer.setTranslationY(getResources().getDisplayMetrics().heightPixels);
         root.addView(drawer, drawerLp);
         buildDragGhost();
         setContentView(root);
@@ -270,23 +268,22 @@ public final class LauncherActivity extends Activity implements
         int count = favorites.size();
         for (LauncherItem item : favorites) {
             LauncherIconView tile = new LauncherIconView(this,
-                    Math.max(30, Math.min(42, settings.iconSize - 4)), false);
+                    Math.max(26, Math.min(32, settings.iconSize - 14)), false);
             tile.bind(item, catalog, this);
             dock.addView(tile, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         }
         ImageView drawerButton = new ImageView(this);
         drawerButton.setImageResource(R.drawable.ic_launcher_grid);
-        drawerButton.setColorFilter(NovaTheme.ACCENT);
+        drawerButton.setColorFilter(NovaTheme.TEXT);
         drawerButton.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        drawerButton.setPadding(dp(12), dp(12), dp(12), dp(12));
+        drawerButton.setPadding(dp(11), dp(11), dp(11), dp(11));
         drawerButton.setContentDescription("All apps");
-        drawerButton.setBackground(NovaTheme.pill(this, 16, NovaTheme.ACTIVE_SURFACE, 0));
-        drawerButton.setClickable(true);
+                drawerButton.setClickable(true);
         Motion.applyPress(drawerButton);
         drawerButton.setOnClickListener(v -> openDrawer());
         LinearLayout.LayoutParams buttonLp = new LinearLayout.LayoutParams(
-                dp(52), ViewGroup.LayoutParams.MATCH_PARENT);
+                dp(44), ViewGroup.LayoutParams.MATCH_PARENT);
         buttonLp.leftMargin = count > 0 ? dp(4) : 0;
         dock.addView(drawerButton, buttonLp);
         if (removeTarget != null) {
@@ -398,7 +395,7 @@ public final class LauncherActivity extends Activity implements
     private void animateDrawerTo(float target, boolean keepDrag) {
         if (drawerAnimator != null) drawerAnimator.cancel();
         if (drawer == null) return;
-        int duration = (int) Motion.scaledDuration(260L);
+        int duration = (int) Motion.scaledDuration(560L);
         if (!ValueAnimator.areAnimatorsEnabled()) {
             setDrawerProgress(target);
             if (target == 0f) drawer.setVisibility(View.GONE);
@@ -431,11 +428,8 @@ public final class LauncherActivity extends Activity implements
         if (drawer == null || homeContent == null) return;
         int height = drawer.getHeight() > 0 ? drawer.getHeight()
                 : getResources().getDisplayMetrics().heightPixels;
-        drawer.setTranslationY(height * 0.14f * (1f - drawerProgress));
-        drawer.setAlpha(drawerProgress);
-        float dScale = 0.94f + 0.06f * drawerProgress;
-        drawer.setScaleX(dScale);
-        drawer.setScaleY(dScale);
+        drawer.setTranslationY(height * (1f - drawerProgress));
+        drawer.setAlpha(1f);
         homeContent.setAlpha(1f - 0.22f * drawerProgress);
         float scale = 1f - 0.035f * drawerProgress;
         homeContent.setScaleX(scale);
@@ -753,7 +747,8 @@ public final class LauncherActivity extends Activity implements
         drawerVisible = false;
         drawerProgress = 0f;
         if (drawer != null) {
-            drawer.setAlpha(0f);
+            drawer.setTranslationY(drawer.getHeight() > 0 ? drawer.getHeight()
+                    : getResources().getDisplayMetrics().heightPixels);
             drawer.setVisibility(View.GONE);
         }
         if (homeContent != null) {

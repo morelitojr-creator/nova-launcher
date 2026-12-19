@@ -89,7 +89,7 @@ final class NovaWorkspace extends FrameLayout {
                 lp.width = target;
                 mark.setLayoutParams(lp);
             }
-            mark.setBackground(flatFill(focused ? 0xFFFFB224 : 0x99FFFFFF, 2));
+            mark.setBackground(flatFill(focused ? NovaTheme.ACCENT : 0x99FFFFFF, 2));
             if (button != null) button.setBackground(flatFill(running ? 0x1FFFFFFF : 0x00000000, 8));
         }
     }
@@ -396,7 +396,7 @@ final class NovaWorkspace extends FrameLayout {
         ImageView icon = new ImageView(context);
         icon.setImageResource(R.drawable.ic_tools);
         icon.setPadding(px(9), px(9), px(9), px(9));
-        icon.setBackground(NovaTheme.pill(context, 22, 0x32FFB224, 0));
+        icon.setBackground(NovaTheme.pill(context, 22, NovaTheme.ACTIVE_SURFACE, 0));
         hero.addView(icon, new LinearLayout.LayoutParams(px(48), px(48)));
         TextView title = text("Your floating workspace", 22f, TEXT);
         title.setTypeface(NovaType.strong());
@@ -731,7 +731,7 @@ final class NovaWorkspace extends FrameLayout {
         TextView floating = text("Open floating", 14f, NovaTheme.BG);
         floating.setTypeface(NovaType.strong());
         floating.setGravity(Gravity.CENTER);
-        floating.setBackground(NovaTheme.pill(context, 16, 0xFFFFB224, 0));
+        floating.setBackground(NovaTheme.pill(context, 16, NovaTheme.ACCENT, 0));
         Motion.applyPressSoft(floating);
         floating.setOnClickListener(v -> openFloating.run());
         LinearLayout.LayoutParams floatLp = new LinearLayout.LayoutParams(

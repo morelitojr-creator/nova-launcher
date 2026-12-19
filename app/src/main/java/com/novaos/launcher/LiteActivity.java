@@ -102,10 +102,18 @@ public final class LiteActivity extends Activity {
         row("Dynamic Island", !overlay ? "Needs overlay permission" : wish ? "On" : "Off",
                 wish && overlay, this::toggleIsland);
         final boolean solid = getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE)
-                .getBoolean("island_solid", false);
+                .getBoolean("island_solid", true);
         row("Solid island", solid ? "On" : "Off", solid, () -> {
             getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE).edit()
                     .putBoolean("island_solid", !solid).apply();
+            build();
+        });
+        row("Accent color", "", false, () -> {
+            int next = 0;
+            for (int i = 0; i < NovaTheme.ACCENTS.length; i++) {
+                if (NovaTheme.ACCENTS[i] == NovaTheme.ACCENT) next = (i + 1) % NovaTheme.ACCENTS.length;
+            }
+            NovaTheme.setAccent(this, NovaTheme.ACCENTS[next]);
             build();
         });
         row("Display over other apps", overlay ? "Allowed" : "Not allowed", overlay,
@@ -185,7 +193,7 @@ public final class LiteActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(16), dp(13), dp(16), dp(13));
-        row.setBackground(NovaTheme.pill(this, 16, on ? 0x2EFFB224 : 0x1CFFFFFF, 0));
+        row.setBackground(NovaTheme.pill(this, 16, on ? NovaTheme.ACTIVE_SURFACE : 0x1CFFFFFF, 0));
         row.setClickable(true);
         row.setContentDescription(state.isEmpty() ? name : name + ", " + state);
         Motion.applyPressSoft(row);

@@ -14,31 +14,45 @@ import android.view.View;
  * bounce glow along the bottom. One light direction, one radius scale, one shadow scale.
  */
 final class NovaTheme {
-    static final int BG = 0xFF0A0B0D;          // deepest background
-    static final int SURFACE = 0xFF16181C;     // opaque fallback surface
-    static final int TEXT = 0xFFF2F3F5;
-    static final int DIM = 0xFF9A9FA8;
-    static final int ACCENT = 0xFFFFB224;
-    static final int ACCENT_2 = 0xFFC9B79C;
+    static final int BG = 0xFF000000;          // deepest background
+    static final int SURFACE = 0xFF111111;     // opaque fallback surface
+    static final int TEXT = 0xFFFFFFFF;
+    static final int DIM = 0xFF9A9A9A;
+    /** Black and white by default; the user can pick any colour from ACCENTS. */
+    static int ACCENT = 0xFFFFFFFF;
+    static int ACTIVE_SURFACE = 0x2EFFFFFF;
+    static final int ACCENT_2 = 0xFFBDBDBD;
     static final int SOFT_SURFACE = 0x1CFFFFFF;
-    static final int ACTIVE_SURFACE = 0x2EFFB224;
     static final int SUBTLE_WHITE = 0x66FFFFFF;
-    static final int REMOVE_SURFACE = 0xEE292D33;
-    static final int HANDLE = 0xFF565B64;
+    static final int REMOVE_SURFACE = 0xEE262626;
+    static final int HANDLE = 0xFF555555;
+    static final int[] ACCENTS = {0xFFFFFFFF, 0xFFFFB224, 0xFF4DA3FF, 0xFF34D399,
+            0xFFFF5C8A, 0xFFB48CFF, 0xFFFF5A4D};
+
+    static void setAccent(Context context, int color) {
+        context.getSharedPreferences("nova_launcher", Context.MODE_PRIVATE).edit()
+                .putInt("accent_color", color).apply();
+        applyAccent(color);
+    }
+
+    private static void applyAccent(int color) {
+        ACCENT = color;
+        ACTIVE_SURFACE = (color & 0x00FFFFFF) | 0x2E000000;
+    }
     static final int WALLPAPER_SHADE = 0xFF000000;
 
     // Cool blue glass, low alpha: the wallpaper should read through the pane.
-    private static final int GLASS_TOP = 0x7A3A3D44;
-    private static final int GLASS_MID = 0x5C1B1D21;
-    private static final int GLASS_BOTTOM = 0x52131417;
-    private static final int GLASS_TOP_STRONG = 0x8C40444C;
-    private static final int GLASS_MID_STRONG = 0x7025282D;
-    private static final int GLASS_BOTTOM_STRONG = 0x5C16181B;
+    private static final int GLASS_TOP = 0x7A3A3A3A;
+    private static final int GLASS_MID = 0x5C1A1A1A;
+    private static final int GLASS_BOTTOM = 0x52111111;
+    private static final int GLASS_TOP_STRONG = 0x8C424242;
+    private static final int GLASS_MID_STRONG = 0x70262626;
+    private static final int GLASS_BOTTOM_STRONG = 0x5C161616;
 
     // Readability-first pane for panels whose text sits over the bright home clock.
-    private static final int PANEL_TOP = 0xE62D3036;
-    private static final int PANEL_MID = 0xD91D2024;
-    private static final int PANEL_BOTTOM = 0xCC131518;
+    private static final int PANEL_TOP = 0xE62E2E2E;
+    private static final int PANEL_MID = 0xD91E1E1E;
+    private static final int PANEL_BOTTOM = 0xCC131313;
 
     private static final int RIM = 0x30FFFFFF;
     private static final int RIM_INNER = 0x12FFFFFF;
@@ -49,6 +63,8 @@ final class NovaTheme {
     private NovaTheme() { }
 
     static void refresh(Context context) {
+        applyAccent(context.getSharedPreferences("nova_launcher", Context.MODE_PRIVATE)
+                .getInt("accent_color", 0xFFFFFFFF));
         solid = context.getSharedPreferences("nova_launcher", Context.MODE_PRIVATE)
                 .getBoolean("solid_surfaces", false);
     }
