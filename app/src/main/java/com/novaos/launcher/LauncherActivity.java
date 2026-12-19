@@ -53,6 +53,7 @@ public final class LauncherActivity extends Activity implements
     private LauncherShortcuts shortcuts;
     private LauncherPrefs.Settings settings;
     private ValueAnimator drawerAnimator;
+    private int drawerAnimGeneration;
     private float drawerProgress;
     private boolean drawerVisible;
     private boolean packageReceiverRegistered;
@@ -393,6 +394,7 @@ public final class LauncherActivity extends Activity implements
     }
 
     private void animateDrawerTo(float target, boolean keepDrag) {
+        final int generation = ++drawerAnimGeneration;
         if (drawerAnimator != null) drawerAnimator.cancel();
         if (drawer == null) return;
         int duration = (int) Motion.scaledDuration(560L);
@@ -417,6 +419,15 @@ public final class LauncherActivity extends Activity implements
             @Override public void onAnimationCancel(Animator animation) {
                 setHardwareLayer(drawer, false);
                 setHardwareLayer(homeContent, false);
+                // External cancel (stop/detach) with no replacement animator:
+                // settle at the target instead of stranding a scaled-down,
+                // faded home. Replacements bump the generation before
+                // cancelling, so their cancel skips this.
+                if (generation == drawerAnimGeneration) {
+                    setDrawerProgress(target);
+                    if (target == 0f && !keepDrag) drawer.setVisibility(View.GONE);
+                    drawerAnimator = null;
+                }
             }
         });
         drawerAnimator = animator;

@@ -188,6 +188,10 @@ public final class QuickControlsActivity extends Activity {
     protected void onStop() {
         if (quickControls != null) quickControls.stop();
         super.onStop();
+        // Panel already closed but activity still alive (its completion was
+        // dropped): finish instead of sitting invisible over the home screen.
+        // A visible panel (e.g. Settings launched from a tile) stays open.
+        if (quickControls != null && !quickControls.isOpen()) finish();
     }
 
     @Override

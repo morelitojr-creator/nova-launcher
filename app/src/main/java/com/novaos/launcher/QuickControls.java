@@ -193,6 +193,13 @@ final class QuickControls {
     private ColorDrawable panelBg;
     private ValueAnimator closeAnim;
     private ValueAnimator bgAnim;
+    private boolean closeCompleted;
+    /** Safety net for the slide-up close: if its animator is cancelled, the
+     *  end action never runs and the host activity would stay alive but
+     *  invisible over the home screen, eating every touch. */
+    private final Runnable closeSafety = () -> {
+        if (panel != null && panel.getVisibility() == View.VISIBLE) completeClose();
+    };
 
     private CameraManager cam;
     private String torchId;
@@ -716,6 +723,8 @@ final class QuickControls {
         panel.animate().cancel();
         panel.setAlpha(1f);
         panelCard.animate().cancel();
+        panelCard.removeCallbacks(closeSafety);
+        closeCompleted = false;
         panelCard.setAlpha(1f);
         float startOff = panelCard.getHeight() > 0
                 ? -(panelCard.getHeight() + dp(4)) : -dp(360);
@@ -902,6 +911,12 @@ final class QuickControls {
             @Override public void onAnimationEnd(Animator animation) {
                 finishCloseScrub(true);
             }
+            @Override public void onAnimationCancel(Animator animation) {
+                // Touch scrubs remove listeners before cancelling, so a cancel
+                // reaching here is external (stop/detach): finish the close
+                // instead of stranding a faded panel over a live activity.
+                finishCloseScrub(true);
+            }
         });
         closeAnim.start();
     }
@@ -916,18 +931,28 @@ final class QuickControls {
         panelCard.animate().cancel();
         float offscreen = panelCard.getHeight() > 0
                 ? -(panelCard.getHeight() + dp(4)) : -dp(360);
+        closeCompleted = false;
         panelCard.animate().translationY(offscreen).setDuration(200L)
                 .setInterpolator(new DecelerateInterpolator(1.4f))
-                .withEndAction(() -> {
-                    panel.setVisibility(View.GONE);
-                    panel.setAlpha(1f);
-                    panel.setTranslationY(0f);
-                    panelCard.setTranslationY(0f);
-                    panelCard.setAlpha(1f);
-                    panelCard.setScaleX(1f); panelCard.setScaleY(1f);
-                    if (onClose != null) onClose.run();
-                }).start();
+                .withEndAction(this::completeClose).start();
+        panelCard.removeCallbacks(closeSafety);
+        panelCard.postDelayed(closeSafety, 300L);
         morphPrepared = false;
+    }
+
+    /** Single completion point for the slide-up close; idempotent so the
+     *  safety timer and the animator end action cannot both fire it. */
+    private void completeClose() {
+        if (closeCompleted || panel == null || panelCard == null) return;
+        closeCompleted = true;
+        panelCard.removeCallbacks(closeSafety);
+        panel.setVisibility(View.GONE);
+        panel.setAlpha(1f);
+        panel.setTranslationY(0f);
+        panelCard.setTranslationY(0f);
+        panelCard.setAlpha(1f);
+        panelCard.setScaleX(1f); panelCard.setScaleY(1f);
+        if (onClose != null) onClose.run();
     }
 
     /** Content swaps are instant (no fade transitions). */
