@@ -861,8 +861,6 @@ public final class IslandOverlayService extends Service {
         });
         ((LinearLayout) islandControls).addView(islandReply);
         ((LinearLayout) islandControls).addView(islandDismiss);
-        island.addView(islandSeekRow);
-        island.addView(islandControls);
 
         // Compact navigation row, shown only while the docked bottom bar is hidden.
         // The real Back/Home actions run in NavService (accessibility), never here.
@@ -933,6 +931,8 @@ public final class IslandOverlayService extends Service {
         ((LinearLayout) islandSeekRow).addView(islandSeek);
         islandSeekDur = islandSeekTimeLabel();
         islandSeekRow.addView(islandSeekDur);
+        island.addView(islandSeekRow);
+        island.addView(islandControls);
 
         islandCustomRow = new LinearLayout(this);
         islandCustomRow.setOrientation(LinearLayout.HORIZONTAL);
