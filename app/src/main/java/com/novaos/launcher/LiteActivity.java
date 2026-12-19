@@ -267,7 +267,7 @@ public final class LiteActivity extends Activity {
     private void section(String label) {
         TextView view = text(label, 11f, NovaTheme.DIM, true);
         view.setLetterSpacing(0.08f);
-        view.setPadding(dp(4), dp(18), dp(4), dp(6));
+        view.setPadding(dp(4), dp(20), dp(4), dp(8));
         list.addView(view);
     }
 
@@ -275,7 +275,7 @@ public final class LiteActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(16), dp(13), dp(16), dp(13));
-        row.setBackground(NovaTheme.pill(this, 16, on ? NovaTheme.ACTIVE_SURFACE : 0x1CFFFFFF, 0));
+        row.setBackground(NovaTheme.pill(this, 14, on ? NovaTheme.ACTIVE_SURFACE : 0xFF14161A, 0));
         row.setClickable(true);
         row.setContentDescription(state.isEmpty() ? name : name + ", " + state);
         Motion.applyPressSoft(row);
@@ -289,7 +289,7 @@ public final class LiteActivity extends Activity {
         row.setOnClickListener(v -> action.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(6);
+        lp.bottomMargin = dp(8);
         list.addView(row, lp);
     }
 
