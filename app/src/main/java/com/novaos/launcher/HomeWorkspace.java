@@ -177,6 +177,16 @@ final class HomeWorkspace extends HorizontalScrollView {
         return super.onInterceptTouchEvent(event);
     }
 
+    @Override protected void onDetachedFromWindow() {
+        // A detach mid-scrub (activity covered/destroyed) must not strand a
+        // half-open drawer: settle closed like a cancelled gesture.
+        if (drawerTracking) {
+            drawerTracking = false;
+            if (listener != null) listener.onDrawerGestureEnd(false);
+        }
+        super.onDetachedFromWindow();
+    }
+
     @Override public boolean onTouchEvent(MotionEvent event) {
         if (drawerTracking) {
             int action = event.getActionMasked();
@@ -186,7 +196,9 @@ final class HomeWorkspace extends HorizontalScrollView {
                 if (listener != null) listener.onDrawerGestureProgress(progress);
                 return true;
             }
-            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL
+                    || action == MotionEvent.ACTION_OUTSIDE
+                    || (action == MotionEvent.ACTION_POINTER_UP && event.getPointerCount() == 1)) {
                 float progress = Math.max(0f, Math.min(1f,
                         (downY - event.getRawY()) / Math.max(1f, getHeight() * LauncherPrefs.swipeOpen(getContext()) / 100f)));
                 boolean open = action == MotionEvent.ACTION_UP && progress > 0.4f;

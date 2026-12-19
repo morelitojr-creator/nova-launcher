@@ -17,6 +17,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -769,8 +770,24 @@ public final class LauncherActivity extends Activity implements
         }
     }
 
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        // Self-heal a stranded drawer state: a GONE drawer with progress > 0
+        // means an animator was cancelled/stalled mid-flight, leaving home
+        // scaled down and faded behind an invisible drawer. Resetting here
+        // (before dispatch) keeps the tap itself working.
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN
+                && drawer != null && drawer.getVisibility() == View.GONE
+                && drawerProgress > 0.02f) {
+            setDrawerProgress(0f);
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
     @Override protected void onResume() {
         super.onResume();
+        if (drawer != null && drawer.getVisibility() == View.GONE && drawerProgress > 0.02f) {
+            setDrawerProgress(0f);
+        }
         LauncherPrefs.Settings fresh = LauncherPrefs.settings(this);
         boolean workspaceChanged = settings == null || settings.columns != fresh.columns
                 || settings.rows != fresh.rows || settings.iconSize != fresh.iconSize

@@ -174,10 +174,31 @@ final class AppDrawerView extends FrameLayout {
         if (!query.isEmpty()) list.setSelection(0);
     }
 
+    @Override protected void onDetachedFromWindow() {
+        swipeDownTracking = false;
+        dragging = false;
+        draggingEntry = null;
+        draggingSource = null;
+        pendingEntry = null;
+        pendingSource = null;
+        super.onDetachedFromWindow();
+    }
+
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
         lastRawX = event.getRawX();
         lastRawY = event.getRawY();
         int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            // A new gesture supersedes any state a lost UP/CANCEL stranded:
+            // swipe/pending/drag states must never survive into a new DOWN,
+            // where they would consume every following touch.
+            swipeDownTracking = false;
+            dragging = false;
+            draggingEntry = null;
+            draggingSource = null;
+            pendingEntry = null;
+            pendingSource = null;
+        }
         if (swipeDownTracking) {
             if (action == MotionEvent.ACTION_MOVE) {
                 float progress = Math.max(0f, Math.min(1f,
