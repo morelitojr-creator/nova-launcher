@@ -101,11 +101,12 @@ final class NovaWorkspace extends FrameLayout {
         return d;
     }
 
-    /** Bare floating mode: no top bar / dock / welcome chrome, just the windows. */
+    /** Bare floating mode: no top bar / welcome chrome, just the windows
+     *  plus the tools dock, so the nova tools appear on the floating surface. */
     void setBareMode(boolean bare) {
         bareMode = bare;
         if (chromeTop != null) chromeTop.setVisibility(bare ? GONE : VISIBLE);
-        if (chromeDockWrap != null) chromeDockWrap.setVisibility(bare ? GONE : VISIBLE);
+        if (chromeDockWrap != null) chromeDockWrap.setVisibility(VISIBLE);
         if (bare) {
             if (welcome != null) {
                 welcome.animate().cancel();
@@ -134,7 +135,21 @@ final class NovaWorkspace extends FrameLayout {
                         loc[0] + r.frame.getWidth(), loc[1] + r.frame.getHeight()));
             }
         }
+        if (chromeDockWrap != null && chromeDockWrap.getVisibility() == android.view.View.VISIBLE) {
+            chromeDockWrap.getLocationOnScreen(loc);
+            out.put("dock", new Rect(loc[0], loc[1],
+                    loc[0] + chromeDockWrap.getWidth(), loc[1] + chromeDockWrap.getHeight()));
+        }
         return out;
+    }
+
+    /** True when at least one tool window is open (frame visible or bubble shown). */
+    boolean hasWindows() {
+        for (Window r : windows.values()) {
+            if (r.bubble != null && r.bubble.getVisibility() == VISIBLE) return true;
+            if (r.frame.getVisibility() == VISIBLE) return true;
+        }
+        return false;
     }
 
     void setOnHiddenListener(Runnable listener) { this.onHiddenListener = listener; }

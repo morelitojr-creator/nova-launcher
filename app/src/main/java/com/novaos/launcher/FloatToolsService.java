@@ -164,12 +164,12 @@ public final class FloatToolsService extends Service {
         setSurfaceFocusable(false);
         boolean anyInvalid = false;
         if (!floating || ws == null || wm == null) return;
-        Map<String, Rect> rects = ws.floatTouchRects();
-        if (rects.isEmpty()) {
+        if (!ws.hasWindows()) {
             removeAllTouchViews();
             if (hadWindows) unfloat();
             return;
         }
+        Map<String, Rect> rects = ws.floatTouchRects();
         hadWindows = true;
         for (String key : new ArrayList<>(touchViews.keySet())) {
             if (!rects.containsKey(key)) {
