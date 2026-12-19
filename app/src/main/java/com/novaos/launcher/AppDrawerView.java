@@ -177,13 +177,13 @@ final class AppDrawerView extends FrameLayout {
         if (swipeDownTracking) {
             if (action == MotionEvent.ACTION_MOVE) {
                 float progress = Math.max(0f, Math.min(1f,
-                        (lastRawY - swipeStartY) / Math.max(1f, getHeight() * 0.72f)));
+                        (lastRawY - swipeStartY) / Math.max(1f, getHeight() * 0.3f)));
                 if (listener != null) listener.onDrawerSwipeProgress(progress);
                 return true;
             }
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 float progress = Math.max(0f, Math.min(1f,
-                        (lastRawY - swipeStartY) / Math.max(1f, getHeight() * 0.72f)));
+                        (lastRawY - swipeStartY) / Math.max(1f, getHeight() * 0.3f)));
                 swipeDownTracking = false;
                 if (listener != null) listener.onDrawerSwipeEnd(action == MotionEvent.ACTION_UP && progress > 0.30f);
                 return true;

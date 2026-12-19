@@ -81,6 +81,12 @@ final class AppCatalog {
                 return entry;
             }
         }
+        for (AppEntry entry : entries) {
+            if (entry.packageName.equals(item.packageName)
+                    && (item.className == null || item.className.isEmpty() || entry.className.isEmpty())) {
+                return entry;
+            }
+        }
         return null;
     }
 
@@ -103,6 +109,14 @@ final class AppCatalog {
                 catch (RuntimeException e) { label = pkg; }
                 found.add(new AppEntry(pkg, cls,
                         label == null ? pkg : label.toString()));
+            }
+            // Smart apps are disabled while idle, so the system no longer lists them. Keep them here.
+            java.util.HashSet<String> seen = new java.util.HashSet<>();
+            for (AppEntry e : found) seen.add(e.packageName);
+            for (String pkg : SmartFreeze.apps(appContext)) {
+                if (seen.contains(pkg)) continue;
+                found.add(new AppEntry(pkg, SmartFreeze.className(appContext, pkg),
+                        SmartFreeze.label(appContext, pkg)));
             }
             Collator collator = Collator.getInstance(Locale.getDefault());
             found.sort((a, b) -> {
@@ -131,12 +145,27 @@ final class AppCatalog {
             if (closed) return;
             Bitmap result = icons.get(entry.key());
             if (result == null) {
+                java.io.File saved = new java.io.File(appContext.getFilesDir(),
+                        "smart_icon_" + entry.packageName + ".png");
+                boolean smart = SmartFreeze.has(appContext, entry.packageName);
                 try {
-                    Drawable drawable = packageManager.getActivityIcon(
-                            new ComponentName(entry.packageName, entry.className));
+                    Drawable drawable = entry.className.isEmpty()
+                            ? packageManager.getApplicationIcon(entry.packageName)
+                            : packageManager.getActivityIcon(
+                                    new ComponentName(entry.packageName, entry.className));
                     result = drawableToBitmap(drawable, 96, 96);
-                    if (result != null) icons.put(entry.key(), result);
                 } catch (PackageManager.NameNotFoundException | RuntimeException ignored) { }
+                if (result == null && smart && saved.exists()) {
+                    result = android.graphics.BitmapFactory.decodeFile(saved.getAbsolutePath());
+                }
+                if (result != null) {
+                    icons.put(entry.key(), result);
+                    if (smart && !saved.exists()) {
+                        try (java.io.FileOutputStream out = new java.io.FileOutputStream(saved)) {
+                            result.compress(Bitmap.CompressFormat.PNG, 100, out);
+                        } catch (java.io.IOException ignored) { }
+                    }
+                }
             }
             final Bitmap ready = result;
             if (ready != null && callback != null && !closed) main.post(() -> {

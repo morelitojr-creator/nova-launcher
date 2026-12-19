@@ -182,14 +182,14 @@ final class HomeWorkspace extends HorizontalScrollView {
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_MOVE) {
                 float progress = Math.max(0f, Math.min(1f,
-                        (downY - event.getRawY()) / Math.max(1f, getHeight() * 0.72f)));
+                        (downY - event.getRawY()) / Math.max(1f, getHeight() * 0.3f)));
                 if (listener != null) listener.onDrawerGestureProgress(progress);
                 return true;
             }
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 float progress = Math.max(0f, Math.min(1f,
-                        (downY - event.getRawY()) / Math.max(1f, getHeight() * 0.72f)));
-                boolean open = action == MotionEvent.ACTION_UP && progress > 0.34f;
+                        (downY - event.getRawY()) / Math.max(1f, getHeight() * 0.3f)));
+                boolean open = action == MotionEvent.ACTION_UP && progress > 0.4f;
                 drawerTracking = false;
                 if (listener != null) listener.onDrawerGestureEnd(open);
                 return true;

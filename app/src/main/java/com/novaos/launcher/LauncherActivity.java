@@ -140,13 +140,25 @@ public final class LauncherActivity extends Activity implements
         applyWallpaper();
     }
 
+    private static final int IMMERSIVE_FLAGS = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            | View.SYSTEM_UI_FLAG_FULLSCREEN
+            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) getWindow().getDecorView().setSystemUiVisibility(IMMERSIVE_FLAGS);
+    }
+
     private void configureWindow() {
         Window window = getWindow();
         window.setStatusBarColor(NovaTheme.BG);
         window.setNavigationBarColor(NovaTheme.BG);
         window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
         View decor = window.getDecorView();
-        decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        decor.setSystemUiVisibility(IMMERSIVE_FLAGS);
         if (Build.VERSION.SDK_INT >= 28) {
             WindowManager.LayoutParams attrs = window.getAttributes();
             attrs.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
@@ -204,8 +216,8 @@ public final class LauncherActivity extends Activity implements
 
         removeTarget = LauncherHeader.createRemoveTarget(this);
         FrameLayout.LayoutParams removeLp = new FrameLayout.LayoutParams(
-                dp(120), dp(40), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        removeLp.bottomMargin = dp(settings.showDock ? 88 : 14);
+                dp(220), dp(60), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        removeLp.topMargin = dp(24);
         removeTarget.setVisibility(View.GONE);
         root.addView(removeTarget, removeLp);
 
@@ -279,7 +291,7 @@ public final class LauncherActivity extends Activity implements
         dock.addView(drawerButton, buttonLp);
         if (removeTarget != null) {
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) removeTarget.getLayoutParams();
-            lp.bottomMargin = dp(settings.showDock ? 88 : 14);
+            lp.topMargin = dp(24);
             removeTarget.setLayoutParams(lp);
         }
     }
@@ -627,6 +639,12 @@ public final class LauncherActivity extends Activity implements
         if (item == null) return;
         try {
             Intent launch;
+            if (LauncherItem.APP.equals(item.type) && SmartFreeze.has(this, item.packageName)) {
+                RecentApps.record(this, item.packageName);
+                closeDrawerImmediately();
+                SmartFreeze.launch(this, item.packageName);
+                return;
+            }
             if (LauncherItem.SHORTCUT.equals(item.type)) {
                 launch = Intent.parseUri(item.intentUri, 0);
                 launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

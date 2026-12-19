@@ -42,7 +42,15 @@ final class SmartFreeze {
     static synchronized void add(Context c, String pkg, String label) {
         Set<String> set = apps(c);
         set.add(pkg);
-        prefs(c).edit().putString(KEY_APPS, join(set)).putString("label_" + pkg, label).apply();
+        SharedPreferences.Editor ed = prefs(c).edit();
+        ed.putString(KEY_APPS, join(set)).putString("label_" + pkg, label);
+        try {
+            Intent li = c.getPackageManager().getLaunchIntentForPackage(pkg);
+            if (li != null && li.getComponent() != null) {
+                ed.putString("cls_" + pkg, li.getComponent().getClassName());
+            }
+        } catch (RuntimeException ignored) { }
+        ed.apply();
         freezeNow(c, pkg);
     }
 
@@ -53,6 +61,10 @@ final class SmartFreeze {
         cancel(pkg);
         awake.remove(pkg);
         NovaShizuku.exec(c, "pm enable --user 0 " + pkg, null);
+    }
+
+    static String className(Context c, String pkg) {
+        return prefs(c).getString("cls_" + pkg, "");
     }
 
     static String label(Context c, String pkg) {
