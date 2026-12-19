@@ -28,6 +28,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Executors;
 
 /**
@@ -42,6 +43,15 @@ public final class MainActivity extends Activity {
     private static final String VERSIONS_URL = "http://127.0.0.1:8765/versions.json";
     private static final String VERSIONS_BASE = "http://127.0.0.1:8765/";
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
+
+    /** Submits on the IO thread, ignoring the executor once it is shut down. */
+    private void postIo(Runnable r) {
+        if (IO.isShutdown()) return;
+        try {
+            IO.execute(r);
+        } catch (RejectedExecutionException ignored) {
+        }
+    }
 
     private static final int BG = 0xFF0A0B0D;
     private static final int TEXT = 0xFFF2F3F5;
@@ -93,7 +103,7 @@ public final class MainActivity extends Activity {
         versionBusy = true;
         versionStatus = "Loading...";
         build();
-        IO.execute(() -> {
+        postIo(() -> {
             ArrayList<String[]> parsed = null;
             try {
                 HttpURLConnection connection =
@@ -155,7 +165,7 @@ public final class MainActivity extends Activity {
         versionBusy = true;
         versionStatus = "Downloading " + label;
         build();
-        IO.execute(() -> {
+        postIo(() -> {
             File outFile = null;
             try {
                 File dir = new File(getFilesDir(), "versions");

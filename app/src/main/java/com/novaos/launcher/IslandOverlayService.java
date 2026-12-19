@@ -2280,7 +2280,7 @@ public final class IslandOverlayService extends Service {
                     : "Tap for live updates");
         }
 
-        updateChargingGlow("charging".equals(islandKind));
+        updateChargingGlow(charging);
 
         applyArt(artToShow);
 
@@ -2726,7 +2726,10 @@ public final class IslandOverlayService extends Service {
     }
 
     /** Beckman-style wavy seek line: custom onDraw (track + played wave + end
-     *  dot), while all SeekBar touch/progress logic stays intact. */
+     *  dot), while all SeekBar touch/progress logic stays intact.
+     *
+     *  TODO: needs rehauling - the wave animation does not yet ripple the
+     *  way the reference does (static geometry for now). */
     private final class WavySeekBar extends SeekBar {
         private float dpf(float v) {
             return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
