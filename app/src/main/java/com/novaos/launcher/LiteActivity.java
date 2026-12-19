@@ -221,6 +221,7 @@ public final class LiteActivity extends Activity {
                     parsed.add(new String[]{label.trim(), file.trim(), state.trim()});
                 }
             } catch (Exception e) {
+                android.util.Log.e("LiteVersions", "fetch failed", e);
                 error = "Not connected";
             }
             final ArrayList<String[]> fetched = parsed;
