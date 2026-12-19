@@ -2299,7 +2299,7 @@ public final class IslandOverlayService extends Service {
                     : "Tap for live updates");
         }
 
-        updateChargingGlow(charging);
+        updateChargingGlow(charging && "charging".equals(islandKind));
 
         applyArt(artToShow);
 
