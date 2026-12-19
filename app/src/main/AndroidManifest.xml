@@ -170,8 +170,6 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
-        <!-- Silent foreground service: keeps the process (and therefore the accessibility
-             navigation overlays and the over-apps island) alive on aggressive OEM builds. -->
         <service
             android:name=".NovaImeService"
             android:label="@string/ime_label"
@@ -185,6 +183,8 @@
                 android:resource="@xml/method" />
         </service>
 
+        <!-- Silent foreground service: keeps the process (and therefore the accessibility
+             navigation overlays and the over-apps island) alive on aggressive OEM builds. -->
         <service
             android:name=".NavGuardService"
             android:exported="false" />
