@@ -2744,56 +2744,93 @@ public final class IslandOverlayService extends Service {
         }
     }
 
-    /** Beckman-style wavy seek line: custom onDraw (track + played wave + end
-     *  dot), while all SeekBar touch/progress logic stays intact.
-     *
-     *  TODO: needs rehauling - the wave animation does not yet ripple the
-     *  way the reference does (static geometry for now). */
+    /** Beckman-style wavy seek line: the played portion is an amber wave
+     *  fill whose top edge ripples with a traveling phase; the track is a
+     *  faint wave on the same phase, and the end dot rides the wave.
+     *  All SeekBar touch/progress logic stays intact. */
     private final class WavySeekBar extends SeekBar {
+        private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint playPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path wavePath = new Path();
+        private float wavePhase;
+        private ValueAnimator waveAnim;
+
+        WavySeekBar(Context c) {
+            super(c);
+            trackPaint.setColor(0x44FFFFFF);
+            trackPaint.setStyle(Paint.Style.STROKE);
+            trackPaint.setStrokeWidth(dpf(1.5f));
+            playPaint.setColor(0xFFFAB224);
+            playPaint.setStyle(Paint.Style.FILL);
+            dotPaint.setColor(0xFFFFFFFF);
+            dotPaint.setStyle(Paint.Style.FILL);
+        }
+
         private float dpf(float v) {
             return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
                     getResources().getDisplayMetrics());
         }
-        WavySeekBar(Context c) {
-            super(c);
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (waveAnim == null) {
+                waveAnim = ValueAnimator.ofFloat(0f, 1f);
+                waveAnim.setDuration(2200L);
+                waveAnim.setRepeatCount(ValueAnimator.INFINITE);
+                waveAnim.setInterpolator(new android.view.animation.LinearInterpolator());
+                waveAnim.addUpdateListener(a -> {
+                    wavePhase = (Float) a.getAnimatedValue();
+                    if (getVisibility() == View.VISIBLE) invalidate();
+                });
+            }
+            if (!waveAnim.isRunning()) waveAnim.start();
         }
+
+        @Override protected void onDetachedFromWindow() {
+            if (waveAnim != null) {
+                waveAnim.cancel();
+                waveAnim = null;
+            }
+            super.onDetachedFromWindow();
+        }
+
+        private float waveY(float x, float cy, float amp, float lam) {
+            return cy + (float) Math.sin((x / lam) * (Math.PI * 2)
+                    + wavePhase * (Math.PI * 2)) * amp;
+        }
+
         @Override public void onDraw(Canvas c) {
             int w = getWidth();
             int h = getHeight();
             if (w <= 0 || h <= 0) return;
             float cy = h * 0.5f;
-            float amp = h * 0.22f;
-            float lam = Math.max(28f, w / 5f);
+            float amp = h * 0.30f;
+            float lam = Math.max(36f, w / 5f);
             float frac = getProgress() / 1000f;
             if (frac < 0f) frac = 0f;
             if (frac > 1f) frac = 1f;
             float ex = frac * w;
-            Paint pTrack = new Paint();
-            pTrack.setColor(0x44FFFFFF);
-            pTrack.setStyle(Paint.Style.STROKE);
-            pTrack.setStrokeWidth(dpf(1.5f));
-            Path track = new Path();
-            track.moveTo(0, cy);
-            for (float x = lam / 2f; x < w; x += lam / 2f) {
-                track.lineTo(x, cy + (float) Math.sin((x / lam) * (float) (Math.PI * 2)) * amp);
+            float step = lam / 8f;
+            wavePath.reset();
+            wavePath.moveTo(0, waveY(0, cy, amp, lam));
+            for (float x = step; x < w; x += step) {
+                wavePath.lineTo(x, waveY(x, cy, amp, lam));
             }
-            track.lineTo(w, cy + (float) Math.sin((w / lam) * (float) (Math.PI * 2)) * amp);
-            c.drawPath(track, pTrack);
-            Paint pPlay = new Paint();
-            pPlay.setColor(0xFFFAB224);
-            pPlay.setStyle(Paint.Style.FILL);
-            Path played = new Path();
-            played.moveTo(0, h);
-            played.lineTo(0, cy);
-            played.lineTo(ex, cy + (float) Math.sin((ex / lam) * (float) (Math.PI * 2)) * amp);
-            played.lineTo(ex, h);
-            played.close();
-            c.drawPath(played, pPlay);
-            Paint pDot = new Paint();
-            pDot.setColor(0xFFFFFFFF);
-            pDot.setStyle(Paint.Style.FILL);
-            int dr = Math.max(1, (int) (h * 0.14f));
-            c.drawCircle((int) ex, (int) (cy + (float) Math.sin((ex / lam) * (float) (Math.PI * 2)) * amp), dr, pDot);
+            wavePath.lineTo(w, waveY(w, cy, amp, lam));
+            c.drawPath(wavePath, trackPaint);
+            wavePath.reset();
+            wavePath.moveTo(0, h);
+            wavePath.lineTo(0, waveY(0, cy, amp, lam));
+            for (float x = step; x < ex; x += step) {
+                wavePath.lineTo(x, waveY(x, cy, amp, lam));
+            }
+            wavePath.lineTo(ex, waveY(ex, cy, amp, lam));
+            wavePath.lineTo(ex, h);
+            wavePath.close();
+            c.drawPath(wavePath, playPaint);
+            int dr = Math.max(2, (int) (h * 0.16f));
+            c.drawCircle(ex, waveY(ex, cy, amp, lam), dr, dotPaint);
         }
     }
 
