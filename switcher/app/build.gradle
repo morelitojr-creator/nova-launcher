@@ -1,0 +1,47 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Standalone test tool: lists downloadable NOVA test builds and installs the
+// tapped one. Separate applicationId so it survives switching launcher
+// versions (including Lite versions that predate any in-app switcher).
+// Test only; not part of shipped updates.
+android {
+    namespace 'com.novaos.switcher'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.novaos.switcher'
+        minSdk 26
+        targetSdk 30
+        versionCode 1
+        versionName '1.0-test'
+    }
+
+    signingConfigs {
+        debug {
+            storeFile file('../../app/debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+}
+
+dependencies {
+}
