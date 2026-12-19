@@ -45,9 +45,9 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Only NOVA's own signed components may ask NavService for Back/Home/Recents. -->
     <permission
-        android:name="com.novaos.lite.permission.NAV_COMMAND"
+        android:name="com.novaos.launcher.permission.NAV_COMMAND"
         android:protectionLevel="signature" />
-    <uses-permission android:name="com.novaos.lite.permission.NAV_COMMAND" />
+    <uses-permission android:name="com.novaos.launcher.permission.NAV_COMMAND" />
     <application
         android:name=".NovaApp"
         android:allowBackup="false"
@@ -55,40 +55,31 @@
         android:label="@string/app_name"
         android:theme="@style/Theme.Nova">
 
-        <activity
-            android:name=".LiteActivity"
+        <provider
+            android:name=".UpdateApkProvider"
+            android:authorities="com.novaos.launcher.updates"
             android:exported="true"
-            android:launchMode="singleTask"
-            android:theme="@style/Theme.Nova">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+            android:grantUriPermissions="true" />
 
-        <!-- NOVA Home: the lightweight default launcher. LiteActivity remains the setup entry. -->
         <activity
-            android:name=".LauncherActivity"
+            android:name=".HomeActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:alwaysRetainTaskState="true"
             android:resizeableActivity="true"
-            android:windowSoftInputMode="adjustResize|stateAlwaysHidden"
-            android:theme="@style/Theme.Nova">
+            android:stateNotNeeded="true"
+            android:windowSoftInputMode="adjustResize|stateHidden">
+            <!-- Lets Android offer NOVA Launcher as a home app. -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <!-- Lets you also open it like a normal app from your current launcher. -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
         </activity>
-        <activity
-            android:name=".HomeSettingsActivity"
-            android:exported="false"
-            android:theme="@style/Theme.Nova" />
-        <activity
-            android:name=".WallpaperActivity"
-            android:exported="false"
-            android:theme="@style/Theme.Nova" />
 
         <!-- Optional: the NOVA navigation bar. Does nothing until you enable it in Settings > Accessibility. -->
         <service
@@ -175,7 +166,18 @@
         <!-- NOVA Keys: the docked glass keyboard. Suggestions come from a bundled
              English+Taglish word list plus words learned on-device; password fields
              are never learned from. Voice typing uses the system recognizer. -->
-        
+        <service
+            android:name=".NovaImeService"
+            android:label="@string/ime_label"
+            android:permission="android.permission.BIND_INPUT_METHOD"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/method" />
+        </service>
 
         <!-- Auto-starts the over-apps island after reboot when its toggle is on. On Vivo this
              also needs NOVA allowed under Auto-start in i Manager, or Funtouch blocks it. -->
@@ -193,19 +195,6 @@
             android:name=".IslandKeepAliveJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
-
-        <service
-            android:name=".NovaImeService"
-            android:label="@string/ime_label"
-            android:permission="android.permission.BIND_INPUT_METHOD"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.view.InputMethod" />
-            </intent-filter>
-            <meta-data
-                android:name="android.view.im"
-                android:resource="@xml/method" />
-        </service>
 
         <!-- Silent foreground service: keeps the process (and therefore the accessibility
              navigation overlays and the over-apps island) alive on aggressive OEM builds. -->

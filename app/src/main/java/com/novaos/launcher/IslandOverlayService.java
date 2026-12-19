@@ -442,7 +442,7 @@ public final class IslandOverlayService extends Service {
 
     /** Resting top margin of the island inside its window: below the camera, or up in the bezel. */
     private int restingTop(boolean merged) {
-        return merged ? Math.max(0, (cutoutTop() - dp(34)) / 2) : cutoutTop() + dp(18);
+        return merged ? Math.max(0, (cutoutTop() - dp(44)) / 2) : cutoutTop() + dp(6);
     }
 
     /**
@@ -480,7 +480,7 @@ public final class IslandOverlayService extends Service {
         if (hiddenMode) {
             w = dp(96);
             h = dp(30);
-            y = cutoutTop() + dp(18);
+            y = cutoutTop() + dp(6);
             touchable = true;
         } else if (shown && islandChildLp != null) {
             w = island.getWidth();
@@ -514,50 +514,21 @@ public final class IslandOverlayService extends Service {
         return 0;
     }
 
-    private android.graphics.drawable.LayerDrawable islandLayers;
-    private boolean solidApplied;
-    // The pill radius follows its animated height instead of staying fixed.
-    private float islandCornerRadiusPx;
-
-    /** Solid mode swaps the glass pane for an opaque black pill (no tint, no blur). */
-    private void applyIslandSurface() {
-        if (islandLayers == null) return;
-        boolean solid = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("island_solid", true);
-        if (solid == solidApplied) return;
-        solidApplied = solid;
-        if (solid) {
-            GradientDrawable black = new GradientDrawable();
-            black.setColor(0xFF000000);
-            black.setCornerRadius(dp(28));
-            islandLayers.setDrawable(0, black);
-        } else {
-            islandLayers.setDrawable(0, NovaTheme.panel(this, 28));
-        }
-        adaptiveTint.setCornerRadius(dp(28));
-        adaptiveTint.setAlpha(solid ? 0 : 255);
-        island.invalidate();
-    }
-
     private void buildIsland() {
         island = new LinearLayout(this);
         island.setOrientation(LinearLayout.VERTICAL);
         island.setPadding(dp(12), dp(6), dp(12), dp(6));
-        islandCornerRadiusPx = dp(17);
         adaptiveTint = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0, 0});
-        adaptiveTint.setCornerRadius(dp(28));
-        islandLayers = new android.graphics.drawable.LayerDrawable(
+        adaptiveTint.setCornerRadius(dp(26));
+        island.setBackground(new android.graphics.drawable.LayerDrawable(
                 new android.graphics.drawable.Drawable[]{
-                        NovaTheme.panel(this, 28), adaptiveTint});
-        island.setBackground(islandLayers);
-        solidApplied = false;
-        applyIslandSurface();
+                        NovaTheme.panel(this, 26), adaptiveTint}));
         NovaTheme.elevate(island, this, 16);
-        island.setClipToOutline(true);
         island.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override public void getOutline(android.view.View v,
                                              android.graphics.Outline o) {
-                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), islandCornerRadiusPx);
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(26));
             }
         });
         island.setClickable(true);
@@ -678,7 +649,7 @@ public final class IslandOverlayService extends Service {
         islandEqBars = new View[4];
         for (int i = 0; i < islandEqBars.length; i++) {
             View bar = new View(this);
-            bar.setBackground(NovaTheme.pill(this, 2, NovaTheme.ACCENT, NovaTheme.ACCENT));
+            bar.setBackground(NovaTheme.pill(this, 2, 0xFFFFB224, 0xFFFFB224));
             LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(3), dp(10));
             barLp.leftMargin = dp(1);
             barLp.rightMargin = dp(1);
@@ -699,7 +670,7 @@ public final class IslandOverlayService extends Service {
         islandIcon.setColorFilter(0xFFFFCB66);
         islandIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         islandIcon.setContentDescription("NOVA status");
-        row.addView(islandIcon, new LinearLayout.LayoutParams(dp(22), dp(22)));
+        row.addView(islandIcon, new LinearLayout.LayoutParams(dp(26), dp(26)));
 
         islandArt = new ImageView(this);
         islandArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -726,8 +697,8 @@ public final class IslandOverlayService extends Service {
         islandDetail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         islandDetail.setSingleLine(true);
         islandDetail.setEllipsize(TextUtils.TruncateAt.END);
-        labels.addView(islandTitle, new LinearLayout.LayoutParams(dp(150), ViewGroup.LayoutParams.WRAP_CONTENT));
-        labels.addView(islandDetail, new LinearLayout.LayoutParams(dp(150), ViewGroup.LayoutParams.WRAP_CONTENT));
+        labels.addView(islandTitle, new LinearLayout.LayoutParams(dp(206), ViewGroup.LayoutParams.WRAP_CONTENT));
+        labels.addView(islandDetail, new LinearLayout.LayoutParams(dp(206), ViewGroup.LayoutParams.WRAP_CONTENT));
         row.addView(labels);
 
         islandControls = new LinearLayout(this);
@@ -835,7 +806,7 @@ public final class IslandOverlayService extends Service {
         islandSeek.setMax(1000);
         try {
             islandSeek.setProgressTintList(
-                    android.content.res.ColorStateList.valueOf(NovaTheme.ACCENT));
+                    android.content.res.ColorStateList.valueOf(0xFFFFB224));
             islandSeek.setProgressBackgroundTintList(
                     android.content.res.ColorStateList.valueOf(0x33FFFFFF));
         } catch (RuntimeException ignored) { }
@@ -1459,8 +1430,6 @@ public final class IslandOverlayService extends Service {
         islandExpanded = expanded;
         handler.removeCallbacks(collapseIsland);
         if (expanded) {
-            if (island != null) island.performHapticFeedback(
-                    android.view.HapticFeedbackConstants.CLOCK_TICK);
             handler.postDelayed(collapseIsland, 10000L);
             handler.removeCallbacks(mergeIsland);
             mergePending = false;
@@ -1618,8 +1587,6 @@ public final class IslandOverlayService extends Service {
         final int startHeight = island.getHeight();
         final int startTop = islandChildLp.topMargin;
         final float startAlpha = islandLabels.getAlpha();
-        final float startRadius = islandCornerRadiusPx > 0f
-                ? islandCornerRadiusPx : dp(17);
 
         int visControls = islandControls == null ? View.GONE : islandControls.getVisibility();
         int visNav = islandNavRow == null ? View.GONE : islandNavRow.getVisibility();
@@ -1637,7 +1604,7 @@ public final class IslandOverlayService extends Service {
             island.measure(View.MeasureSpec.makeMeasureSpec(screenWidth, View.MeasureSpec.AT_MOST),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
             endWidth = island.getMeasuredWidth();
-            endHeight = dp(34);
+            endHeight = dp(44);
             islandLabels.setVisibility(View.VISIBLE);
         } else {
             islandLabels.setVisibility(View.VISIBLE);
@@ -1656,7 +1623,6 @@ public final class IslandOverlayService extends Service {
         }
         final int endTop = restingTop(merged);
         final float endAlpha = merged ? 0f : 1f;
-        final float endRadius = merged || !expanded ? dp(17) : dp(28);
 
         if (!expanded) {
             // Keep the old rows on screen while the island shrinks; hide at the end.
@@ -1682,17 +1648,11 @@ public final class IslandOverlayService extends Service {
         island.setLayoutParams(islandChildLp);
 
         islandLayoutAnimator = ValueAnimator.ofFloat(0f, 1f);
-        final long baseMorphMs = merged ? 400L : expanded ? 520L : 360L;
-        final long morphMs = Motion.scaledDuration(baseMorphMs);
-        if (!ValueAnimator.areAnimatorsEnabled()) {
-            islandLayoutAnimator = null;
-            finishIslandLayout(merged, expanded, endTop, endAlpha, endWidth, endHeight);
-            return;
-        }
+        final long morphMs = merged ? 420L : expanded ? 520L : 380L;
         islandLayoutAnimator.setDuration(morphMs);
-        // Spring: expansion has a soft liquid settle; collapse is tighter; merge is calm.
+        // Spring: expand overshoots a touch and settles, collapse barely, merge none.
         islandLayoutAnimator.setInterpolator(new SpringInterpolator(
-                merged ? 1f : expanded ? 0.55f : 0.8f, morphMs));
+                merged ? 1f : expanded ? 0.62f : 0.82f, morphMs));
         islandLayoutAnimator.addUpdateListener(a -> {
             float f = (Float) a.getAnimatedValue();
             islandChildLp.width = startWidth + Math.round((endWidth - startWidth) * f);
@@ -1700,7 +1660,6 @@ public final class IslandOverlayService extends Service {
             islandChildLp.topMargin = startTop + Math.round((endTop - startTop) * f);
             island.setLayoutParams(islandChildLp);
             islandLabels.setAlpha(startAlpha + (endAlpha - startAlpha) * f);
-            updateIslandCornerRadius(startRadius + (endRadius - startRadius) * f);
             // Rows share the same progress as the size, so content can never
             // appear before the pill has widened to make room for it.
             float rows = expanded ? f : 1f - f;
@@ -1720,20 +1679,11 @@ public final class IslandOverlayService extends Service {
         islandLayoutAnimator.start();
     }
 
-    /** Morphs the clipping outline while the pre-rounded surface stays allocation-free. */
-    private void updateIslandCornerRadius(float radiusPx) {
-        islandCornerRadiusPx = Math.max(dp(12), radiusPx);
-        // The backing surface is pre-rounded to the expanded radius; the outline clips
-        // it to the animated radius. This avoids allocating/replacing drawables per frame.
-        if (island != null) island.invalidateOutline();
-    }
-
     /** Lands the island on wrap-content at its destination and re-aims the touch window. */
     private void finishIslandLayout(boolean merged, boolean expanded, int endTop, float endAlpha, int endWidth, int endHeight) {
         if (island == null || islandChildLp == null) return;
         island.setLayerType(View.LAYER_TYPE_NONE, null);
         island.setElevation(islandMorphElevation);
-        updateIslandCornerRadius(merged || !expanded ? dp(17) : dp(28));
         // Hide/restore the rows and labels *before* the final layout pass: applying
         // wrap-content while the old rows are still visible makes the island flash
         // back to its expanded size for one frame (the close flicker).
@@ -1752,7 +1702,7 @@ public final class IslandOverlayService extends Service {
         }
         islandChildLp.width = expanded && !merged
                 ? endWidth : ViewGroup.LayoutParams.WRAP_CONTENT;
-        islandChildLp.height = merged ? dp(34)
+        islandChildLp.height = merged ? dp(44)
                 : expanded ? endHeight : ViewGroup.LayoutParams.WRAP_CONTENT;
         islandChildLp.topMargin = endTop;
         island.setLayoutParams(islandChildLp);
@@ -2089,7 +2039,6 @@ public final class IslandOverlayService extends Service {
 
     private void render() {
         if (island == null) return;
-        applyIslandSurface();
         if (qcMorphActive) {
             island.setVisibility(qcOpenPhase ? View.GONE : View.VISIBLE);
             if (islandRestore != null) islandRestore.setVisibility(View.GONE);
@@ -2139,7 +2088,7 @@ public final class IslandOverlayService extends Service {
                     ? appendStatus(recDetail, batteryStatus) : recDetail);
         } else if ("timer".equals(islandKind)) {
             setIconIfChanged(islandIcon, R.drawable.ic_timer);
-            islandIcon.setColorFilter(NovaTheme.ACCENT);
+            islandIcon.setColorFilter(0xFFFFB224);
             setTextIfChanged(islandTitle, state.timerLabel);
             String timerDetail = !TextUtils.isEmpty(state.pomodoroLabel)
                     ? state.pomodoroLabel + (state.timerRunning ? "" : " · paused")

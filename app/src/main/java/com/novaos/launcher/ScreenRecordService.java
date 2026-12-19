@@ -588,7 +588,7 @@ public final class ScreenRecordService extends Service {
     }
 
     private Notification buildNotification() {
-        Intent open = new Intent(this, LiteActivity.class)
+        Intent open = new Intent(this, HomeActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         PendingIntent openPi = PendingIntent.getActivity(this, 0, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);

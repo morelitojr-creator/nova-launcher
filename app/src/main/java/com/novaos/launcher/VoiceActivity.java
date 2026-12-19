@@ -33,11 +33,11 @@ public final class VoiceActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == REQUEST_MIC && grantResults != null && grantResults.length > 0
+        if (requestCode == REQUEST_MIC && grantResults.length > 0
                 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
             broadcastStart();
         } else {
-            Toast.makeText(this, "Microphone permission denied",
+            Toast.makeText(this, "Microphone permission needed for voice typing",
                     Toast.LENGTH_LONG).show();
         }
         finish();

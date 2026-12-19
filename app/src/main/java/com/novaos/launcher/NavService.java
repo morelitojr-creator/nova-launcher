@@ -65,7 +65,7 @@ public class NavService extends AccessibilityService {
     public static final String NAV_POWER = "power";
     public static final String NAV_QUICK_CONTROLS = "quick_controls";
     private static final String PERMISSION_NAV_COMMAND =
-            "com.novaos.lite.permission.NAV_COMMAND";
+            "com.novaos.launcher.permission.NAV_COMMAND";
 
     private static final int BG = NovaTheme.BG;
     private static final int SURFACE = NovaTheme.SURFACE;
@@ -346,7 +346,6 @@ public class NavService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
-        try { SmartFreeze.sweep(this); } catch (RuntimeException ignored) { }
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         if (wm == null) return;
         android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
@@ -618,7 +617,7 @@ public class NavService extends AccessibilityService {
         FrameLayout track = new FrameLayout(this);
         track.setBackground(NovaTheme.pill(this, 6, 0x40101114, 0x33FFFFFF));
         View fill = new View(this);
-        fill.setBackground(NovaTheme.pill(this, 6, NovaTheme.ACCENT, 0x00000000));
+        fill.setBackground(NovaTheme.pill(this, 6, 0xFFFFB224, 0x00000000));
         fill.setPivotY(dp(170));
         fill.setScaleY(0f);
         track.addView(fill, new FrameLayout.LayoutParams(
@@ -849,20 +848,6 @@ public class NavService extends AccessibilityService {
         Toast.makeText(this, "Recent apps cleared", Toast.LENGTH_SHORT).show();
     }
 
-    private String lastRecorded = "";
-
-    /** Every app that reaches the screen joins Recents, however it was opened. */
-    private void recordForeground(String pkg) {
-        if (pkg.equals(lastRecorded) || pkg.equals(getPackageName()) || pkg.equals("android")
-                || pkg.equals("com.android.systemui")) return;
-        lastRecorded = pkg;
-        try {
-            if (getPackageManager().getLaunchIntentForPackage(pkg) != null) {
-                RecentApps.record(this, pkg);
-            }
-        } catch (RuntimeException ignored) { }
-    }
-
     private void toggleRecents() {
         if (recentsOverlay != null) {
             removeRecents();
@@ -1003,7 +988,9 @@ public class NavService extends AccessibilityService {
                 View card = recentCard(packageName, appLabel, pm.getApplicationIcon(info),
                         count * 28L);
                 LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                        dp(170), dp(210));
+                        Math.min(dp(240), Math.max(dp(190),
+                                getResources().getDisplayMetrics().widthPixels - dp(64))),
+                        ViewGroup.LayoutParams.MATCH_PARENT);
                 params.rightMargin = dp(10);
                 params.topMargin = dp(6);
                 params.bottomMargin = dp(6);
@@ -1045,19 +1032,19 @@ public class NavService extends AccessibilityService {
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setGravity(Gravity.CENTER);
-        column.setPadding(dp(12), dp(18), dp(12), dp(18));
+        column.setPadding(dp(16), dp(20), dp(16), dp(20));
         ImageView image = new ImageView(this);
         image.setImageDrawable(icon);
-        column.addView(image, new LinearLayout.LayoutParams(dp(64), dp(64)));
+        column.addView(image, new LinearLayout.LayoutParams(dp(76), dp(76)));
         TextView name = new TextView(this);
         name.setText(appLabel);
         name.setTextColor(TEXT);
-        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         name.setTypeface(NovaType.strong());
         name.setGravity(Gravity.CENTER);
         name.setSingleLine(true);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        name.setPadding(0, dp(12), 0, 0);
+        name.setPadding(0, dp(14), 0, 0);
         column.addView(name, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         card.addView(column, new FrameLayout.LayoutParams(
@@ -1066,13 +1053,13 @@ public class NavService extends AccessibilityService {
         ImageView close = new ImageView(this);
         close.setImageResource(R.drawable.ic_win_close);
         close.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        close.setPadding(dp(7), dp(7), dp(7), dp(7));
+        close.setPadding(dp(9), dp(9), dp(9), dp(9));
         close.setBackground(NovaTheme.pill(this, 16, 0x22FFFFFF, 0));
         close.setContentDescription("Remove " + appLabel);
         Motion.applyPress(close);
         FrameLayout.LayoutParams closeParams = new FrameLayout.LayoutParams(
-                dp(32), dp(32), Gravity.TOP | Gravity.END);
-        closeParams.setMargins(dp(6), dp(6), dp(6), dp(6));
+                dp(36), dp(36), Gravity.TOP | Gravity.END);
+        closeParams.setMargins(dp(8), dp(8), dp(8), dp(8));
         card.addView(close, closeParams);
         close.setOnClickListener(v -> dismissRecentCard(card, packageName));
 
@@ -1170,11 +1157,6 @@ public class NavService extends AccessibilityService {
     }
 
     private void launchRecent(String packageName, String label) {
-        if (SmartFreeze.has(this, packageName)) {
-            removeRecentsNow();
-            SmartFreeze.launch(this, packageName);
-            return;
-        }
         Intent intent = getPackageManager().getLaunchIntentForPackage(packageName);
         if (intent == null) {
             Toast.makeText(this, "Can't open " + label, Toast.LENGTH_SHORT).show();
@@ -1304,14 +1286,7 @@ public class NavService extends AccessibilityService {
         super.onDestroy();
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event == null) return;
-        if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                && event.getPackageName() != null) {
-            String top = event.getPackageName().toString();
-            SmartFreeze.onForeground(this, top);
-            if (recentsOverlay == null) recordForeground(top);
-        }
-        if (recentsOverlay != null) return;
+        if (event == null || recentsOverlay != null) return;
         // Accessibility callbacks are activity signals only; event text/content is not inspected.
         scheduleImmersiveReapply();
         resetAutoHideTimer();

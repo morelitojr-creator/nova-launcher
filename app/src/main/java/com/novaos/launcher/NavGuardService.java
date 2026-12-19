@@ -60,7 +60,7 @@ public final class NavGuardService extends Service {
                 ? new Notification.Builder(this, CHANNEL)
                 : new Notification.Builder(this);
         PendingIntent open = PendingIntent.getActivity(this, 0,
-                new Intent(this, LiteActivity.class),
+                new Intent(this, HomeActivity.class),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification notification = builder
                 .setSmallIcon(R.drawable.ic_sparkle)
