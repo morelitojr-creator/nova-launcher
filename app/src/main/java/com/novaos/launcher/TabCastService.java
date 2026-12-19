@@ -44,6 +44,7 @@ public final class TabCastService extends Service {
     private static final String PREFS = "nova_launcher";
     private static final String KEY_WANT_LIVE = "tabcast_want_live";
     private static final long WATCHDOG_MS = 4000L;
+    private static final long WAKELOCK_TIMEOUT_MS = 30L * 60L * 1000L;
     private static final int OFFSCREEN_X = -10000;
 
     static volatile TabCastService instance;
@@ -170,6 +171,13 @@ public final class TabCastService extends Service {
 
     private boolean ensureView() {
         if (heldView != null && heldView.getParent() != null) return true;
+        if (heldView != null) {
+            // Removed from its window but never destroyed (e.g. teardown raced
+            // a re-ensure): destroy it instead of leaking a second WebView.
+            try { heldView.destroy(); } catch (RuntimeException ignored) { }
+            heldView = null;
+            running = false;
+        }
         if (wm == null || lp == null) {
             android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
             lp = new WindowManager.LayoutParams(
@@ -370,7 +378,10 @@ public final class TabCastService extends Service {
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NovaTabCast:stream");
         }
         try {
-            if (!wakeLock.isHeld()) wakeLock.acquire();
+            // Refresh on every arm so a long cast keeps the lock past the
+            // timeout; the timeout only bounds a lock nobody releases.
+            if (wakeLock.isHeld()) wakeLock.release();
+            wakeLock.acquire(WAKELOCK_TIMEOUT_MS);
         } catch (RuntimeException ignored) { }
     }
 

@@ -1,6 +1,9 @@
 package com.novaos.launcher;
 
-/** NOVA Lite build: overlays only (nav, island, Quick Controls, Optimizer); no launcher, no keyboard. */
+/** Lite build flag. Same features as full NOVA (launcher, keyboard, tools);
+ *  Lite differs by applicationId (com.novaos.lite) so it installs side-by-side
+ *  with the main app. Only current effect: the QuickControls settings tile is
+ *  labelled "Setup" instead of "Launcher". */
 final class Lite {
     static final boolean ON = true;
 

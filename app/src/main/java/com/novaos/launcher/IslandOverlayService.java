@@ -262,7 +262,9 @@ public final class IslandOverlayService extends Service {
         }
     };
 
-    /** Called by HomeActivity so the overlay does not duplicate the home-screen island. */
+    /** Main's HomeActivity calls this so the overlay does not duplicate its
+     *  home-screen island. Lite's home draws no island, so nothing calls it
+     *  here and the overlay island stays up on the home screen. */
     public static void setHomeVisible(boolean visible) {
         homeVisible = visible;
         IslandOverlayService service = instance;
@@ -1036,8 +1038,8 @@ public final class IslandOverlayService extends Service {
             return true;
         });
 
-        // Same keyboard rule as HomeActivity: while the IME is up the island collapses
-        // so its controls do not compete with typing; it returns when the IME closes.
+        // Keyboard rule: while the IME is up the island collapses so its controls
+        // do not compete with typing; it returns when the IME closes.
         islandHost.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> {
             if (!morphing) handler.post(syncTouch);
         });

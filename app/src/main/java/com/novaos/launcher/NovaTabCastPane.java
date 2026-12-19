@@ -21,10 +21,10 @@ import java.io.IOException;
  * TabCast receiver pane: a placeholder for the WebView owned by
  * TabCastService. While the pane is visible the service sizes its overlay
  * window exactly over this pane; when the pane is minimized, closed, or
- * NOVA is backgrounded the overlay collapses to 1x1 and the stream keeps
- * playing (the service notifies on-state). Detaching this pane never ends
- * the stream - only the in-page Disconnect button or the notification's
- * Disconnect action does.
+ * NOVA is backgrounded the overlay parks offscreen at full size and the
+ * stream keeps playing (the service notifies on-state). Detaching this
+ * pane never ends the stream - only the in-page Disconnect button or the
+ * notification's Disconnect action does.
  *
  * Without "Display over other apps" the overlay window cannot be created,
  * so the pane embeds its own WebView as before (foreground only; the
@@ -35,9 +35,9 @@ final class NovaTabCastPane extends NovaToolPane {
     private static final String HOST = "tabcast.nova.invalid";
     private static final long WATCHER_MS = 2500L;
 
-    /** Chromium pauses/throttles hidden pages; keeping the 1x1 background
-     *  surface reporting visible is what lets audio continue in the
-     *  background (same trick as the music embed). */
+    /** Chromium pauses/throttles hidden pages; keeping the offscreen
+     *  background surface reporting visible is what lets audio continue in
+     *  the background (same trick as the music embed). */
     private static final String VISIBILITY_SPOOF_JS =
             "(function(){try{Object.defineProperty(document,'hidden',"
                     + "{get:function(){return false;},configurable:true});}catch(e){}"
