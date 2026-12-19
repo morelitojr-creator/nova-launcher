@@ -10,7 +10,12 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.BatteryManager;
@@ -75,6 +80,8 @@ public final class IslandOverlayService extends Service {
     private android.widget.FrameLayout islandCustomWrap;
     private View islandCustomFadeL;
     private LinearLayout islandMusicRow;
+    private LinearLayout islandMainRow;
+    private ChargingWaveView chargingWave;
     private ImageView islandHeroArt, islandHeroIcon;
     private TextView islandHeroTitle, islandHeroLine;
     private TextView islandHeroPrev, islandHeroNext;
@@ -222,6 +229,9 @@ public final class IslandOverlayService extends Service {
     private View islandRestore;
     private final Runnable collapseIsland = () -> setIslandExpanded(false);
     private int batteryPercent = -1;
+    private int batteryVoltageMv = -1;
+    private int batteryTempTenths = Integer.MIN_VALUE;
+    private int batteryCurrentMa;
     private boolean charging;
     private int islandCycle;
     private boolean islandCycleDirty;
@@ -612,9 +622,16 @@ public final class IslandOverlayService extends Service {
         island.setContentDescription("NOVA Dynamic Island. Tap to expand controls; long press to hide it.");
 
         LinearLayout row = new LinearLayout(this);
+        islandMainRow = row;
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         island.addView(row);
+        chargingWave = new ChargingWaveView(this);
+        chargingWave.setVisibility(View.GONE);
+        LinearLayout.LayoutParams waveLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(118));
+        waveLp.topMargin = dp(2);
+        island.addView(chargingWave, 1, waveLp);
 
         islandMusicRow = new LinearLayout(this);
         islandMusicRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1617,6 +1634,9 @@ public final class IslandOverlayService extends Service {
         }
         if (islandSeekRow != null) islandSeekRow.setVisibility(expanded && musicSeek ? View.VISIBLE : View.GONE);
         if (islandCustomWrap != null) islandCustomWrap.setVisibility(expanded && showCustom ? View.VISIBLE : View.GONE);
+        boolean showWave = expanded && "charging".equals(kind);
+        if (chargingWave != null) chargingWave.setVisibility(showWave ? View.VISIBLE : View.GONE);
+        if (islandMainRow != null) islandMainRow.setVisibility(showWave ? View.GONE : View.VISIBLE);
     }
 
     /** True when a re-render would show or hide an expanded row (seek bar, music, custom). */
@@ -2479,6 +2499,15 @@ public final class IslandOverlayService extends Service {
         int status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
         charging = status == BatteryManager.BATTERY_STATUS_CHARGING
                 || status == BatteryManager.BATTERY_STATUS_FULL;
+        batteryVoltageMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1);
+        batteryTempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Integer.MIN_VALUE);
+        try {
+            BatteryManager bm = (BatteryManager) getSystemService(BATTERY_SERVICE);
+            batteryCurrentMa = bm != null
+                    ? bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) / 1000 : 0;
+        } catch (RuntimeException ignored) {
+            batteryCurrentMa = 0;
+        }
     }
 
     private void openTarget() {
@@ -2494,6 +2523,185 @@ public final class IslandOverlayService extends Service {
                 startActivity(new Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             } catch (RuntimeException ignored) { }
+        }
+    }
+
+    private String voltsText() {
+        if (batteryVoltageMv <= 0) return "-- V";
+        return (batteryVoltageMv / 1000) + "." + ((batteryVoltageMv % 1000) / 100) + " V";
+    }
+
+    private String wattsText() {
+        if (batteryVoltageMv <= 0 || batteryCurrentMa == 0) return "-- W";
+        int milliwatts = (batteryVoltageMv * Math.abs(batteryCurrentMa)) / 1000;
+        return (milliwatts / 1000) + "." + ((milliwatts % 1000) / 100) + " W";
+    }
+
+    private String tempText() {
+        if (batteryTempTenths == Integer.MIN_VALUE) return "--\u00B0C";
+        int tenths = batteryTempTenths;
+        int whole = tenths / 10;
+        int frac = Math.abs(tenths % 10);
+        return whole + "." + frac + "\u00B0C";
+    }
+
+    /** Expanded charging card: animated green liquid wave at the battery
+     *  level, rising bubbles, big percent and V/W/temp stats. */
+    private final class ChargingWaveView extends View {
+        private final Paint wavePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path wavePath = new Path();
+        private LinearGradient gradient;
+        private int gradientW = -1;
+        private int gradientH = -1;
+        private float phase;
+        private ValueAnimator waveAnim;
+
+        ChargingWaveView(Context context) {
+            super(context);
+        }
+
+        private float dpf(float v) {
+            return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
+                    getResources().getDisplayMetrics());
+        }
+
+        private float spf(float v) {
+            return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v,
+                    getResources().getDisplayMetrics());
+        }
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (waveAnim == null) {
+                waveAnim = ValueAnimator.ofFloat(0f, 1f);
+                waveAnim.setDuration(2600L);
+                waveAnim.setRepeatCount(ValueAnimator.INFINITE);
+                waveAnim.setInterpolator(new android.view.animation.LinearInterpolator());
+                waveAnim.addUpdateListener(a -> {
+                    phase = (Float) a.getAnimatedValue();
+                    invalidate();
+                });
+            }
+            if (!waveAnim.isRunning()) waveAnim.start();
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            if (waveAnim != null) {
+                waveAnim.cancel();
+                waveAnim = null;
+            }
+            super.onDetachedFromWindow();
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            Path clip = new Path();
+            clip.addRoundRect(new android.graphics.RectF(0, 0, w, h), dpf(26), dpf(26), Path.Direction.CW);
+            canvas.save();
+            canvas.clipPath(clip);
+            wavePaint.setStyle(Paint.Style.FILL);
+            wavePaint.setShader(null);
+            wavePaint.setColor(0xFF0B3D24);
+            canvas.drawRect(0, 0, w, h, wavePaint);
+            if (gradient == null || gradientW != w || gradientH != h) {
+                gradient = new LinearGradient(0, 0, 0, h,
+                        0xFF63D68E, 0xFF0E7A3D, Shader.TileMode.CLAMP);
+                gradientW = w;
+                gradientH = h;
+            }
+            wavePaint.setShader(gradient);
+            float level = batteryPercent >= 0 ? batteryPercent / 100f : 0f;
+            float surfaceY = h * (0.84f - level * 0.62f);
+            drawWave(canvas, w, h, surfaceY + dpf(3), phase + 1.7f, dpf(5), 90);
+            drawWave(canvas, w, h, surfaceY, phase, dpf(4), 255);
+            wavePaint.setShader(null);
+            wavePaint.setColor(0x66FFFFFF);
+            for (int i = 0; i < 9; i++) {
+                float bx = ((i * 37 + 13) % 97) / 97f * w;
+                float cycle = (phase * 0.9f + i * 0.173f) % 1f;
+                float by = h - cycle * h;
+                canvas.drawCircle(bx, by, dpf(2) + (i % 3), wavePaint);
+            }
+            wavePaint.setColor(0xFFFFFFFF);
+            wavePaint.setFakeBoldText(true);
+            wavePaint.setTextSize(spf(13));
+            canvas.drawText("Charging", dpf(16), dpf(24), wavePaint);
+            wavePaint.setTextSize(spf(36));
+            canvas.drawText(batteryPercent >= 0 ? batteryPercent + "%" : "--%", dpf(16), dpf(64), wavePaint);
+            wavePaint.setFakeBoldText(false);
+            wavePaint.setTextSize(spf(12));
+            canvas.drawText("Charging", dpf(16), h - dpf(14), wavePaint);
+            float statsX = w * 0.58f;
+            wavePaint.setFakeBoldText(true);
+            wavePaint.setTextSize(spf(14));
+            drawBoltIcon(canvas, statsX, dpf(14));
+            canvas.drawText(voltsText(), statsX + dpf(16), dpf(25), wavePaint);
+            drawWaveIcon(canvas, statsX, dpf(33));
+            canvas.drawText(wattsText(), statsX + dpf(16), dpf(45), wavePaint);
+            drawThermoIcon(canvas, statsX, dpf(53));
+            canvas.drawText(tempText(), statsX + dpf(16), dpf(65), wavePaint);
+            canvas.restore();
+        }
+
+        private void drawWave(Canvas canvas, float w, float h, float surfaceY,
+                              float ph, float amp, int alpha) {
+            wavePath.reset();
+            float wavelength = w / 2.2f;
+            wavePath.moveTo(0, surfaceY + (float) Math.sin(ph * 6.283f) * amp);
+            float step = wavelength / 4f;
+            for (float x = step; x <= w; x += step) {
+                float y = surfaceY
+                        + (float) Math.sin((x / wavelength) * 6.283f + ph * 6.283f) * amp;
+                wavePath.lineTo(x, y);
+            }
+            wavePath.lineTo(w, h);
+            wavePath.lineTo(0, h);
+            wavePath.close();
+            wavePaint.setAlpha(alpha);
+            canvas.drawPath(wavePath, wavePaint);
+            wavePaint.setAlpha(255);
+        }
+
+        private void drawBoltIcon(Canvas canvas, float x, float y) {
+            float s = dpf(13);
+            Path bolt = new Path();
+            bolt.moveTo(x + s * 0.55f, y);
+            bolt.lineTo(x + s * 0.08f, y + s * 0.52f);
+            bolt.lineTo(x + s * 0.38f, y + s * 0.52f);
+            bolt.lineTo(x + s * 0.28f, y + s);
+            bolt.lineTo(x + s * 0.82f, y + s * 0.42f);
+            bolt.lineTo(x + s * 0.5f, y + s * 0.42f);
+            bolt.close();
+            wavePaint.setStyle(Paint.Style.FILL);
+            canvas.drawPath(bolt, wavePaint);
+        }
+
+        private void drawWaveIcon(Canvas canvas, float x, float y) {
+            float w = dpf(13);
+            wavePaint.setStyle(Paint.Style.STROKE);
+            wavePaint.setStrokeWidth(dpf(1.5f));
+            Path p = new Path();
+            p.moveTo(x, y + dpf(4));
+            p.lineTo(x + w * 0.25f, y + dpf(4));
+            p.lineTo(x + w * 0.4f, y);
+            p.lineTo(x + w * 0.6f, y + dpf(8));
+            p.lineTo(x + w * 0.75f, y + dpf(4));
+            p.lineTo(x + w, y + dpf(4));
+            canvas.drawPath(p, wavePaint);
+            wavePaint.setStyle(Paint.Style.FILL);
+        }
+
+        private void drawThermoIcon(Canvas canvas, float x, float y) {
+            float tubeW = dpf(5);
+            wavePaint.setStyle(Paint.Style.STROKE);
+            wavePaint.setStrokeWidth(dpf(1.5f));
+            canvas.drawRoundRect(x + dpf(2), y, x + dpf(2) + tubeW, y + dpf(11),
+                    tubeW / 2, tubeW / 2, wavePaint);
+            wavePaint.setStyle(Paint.Style.FILL);
+            canvas.drawCircle(x + dpf(2) + tubeW / 2, y + dpf(12), dpf(3.5f), wavePaint);
         }
     }
 
