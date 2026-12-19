@@ -80,6 +80,8 @@ public final class IslandOverlayService extends Service {
     private TextView islandHeroPrev, islandHeroNext;
     private View islandHeroDot;
     private GradientDrawable adaptiveTint;
+    private GradientDrawable chargingGlow;
+    private ValueAnimator chargingPulse;
     private ValueAnimator adaptiveAnimator;
     private int adaptiveTop;
     private int adaptiveBottom;
@@ -360,6 +362,7 @@ public final class IslandOverlayService extends Service {
         handler.removeCallbacks(collapseIsland);
         handler.removeCallbacks(mergeIsland);
         if (islandEqAnimator != null) islandEqAnimator.cancel();
+        if (chargingPulse != null) chargingPulse.cancel();
         releaseEqVisualizer();
         if (receiversRegistered) {
             try { unregisterReceiver(batteryReceiver); } catch (RuntimeException ignored) { }
@@ -441,6 +444,30 @@ public final class IslandOverlayService extends Service {
             }
         } catch (RuntimeException ignored) { }
         handler.post(syncTouch);
+    }
+
+    /** Pulsing green ring around the island while charging (collapsed capsule cue). */
+    private void updateChargingGlow(boolean active) {
+        if (chargingGlow == null) return;
+        if (active) {
+            chargingGlow.setAlpha(255);
+            if (chargingPulse == null) {
+                chargingPulse = ValueAnimator.ofInt(255, 110);
+                chargingPulse.setDuration(850L);
+                chargingPulse.setRepeatMode(ValueAnimator.REVERSE);
+                chargingPulse.setRepeatCount(ValueAnimator.INFINITE);
+                chargingPulse.addUpdateListener(a -> {
+                    if (chargingGlow != null) chargingGlow.setAlpha((Integer) a.getAnimatedValue());
+                });
+                chargingPulse.start();
+            }
+        } else {
+            if (chargingPulse != null) {
+                chargingPulse.cancel();
+                chargingPulse = null;
+            }
+            chargingGlow.setAlpha(0);
+        }
     }
 
     private boolean islandCircle() {
@@ -563,9 +590,15 @@ public final class IslandOverlayService extends Service {
         adaptiveTint = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0, 0});
         adaptiveTint.setCornerRadius(dp(26));
+        chargingGlow = new GradientDrawable();
+        chargingGlow.setShape(GradientDrawable.RECTANGLE);
+        chargingGlow.setColor(0x00000000);
+        chargingGlow.setCornerRadius(dp(26));
+        chargingGlow.setStroke(dp(2), 0xFF2FBE6B);
+        chargingGlow.setAlpha(0);
         islandLayers = new android.graphics.drawable.LayerDrawable(
                 new android.graphics.drawable.Drawable[]{
-                        NovaTheme.panel(this, 26), adaptiveTint});
+                        NovaTheme.panel(this, 26), adaptiveTint, chargingGlow});
         island.setBackground(islandLayers);
         solidApplied = false;
         NovaTheme.elevate(island, this, 16);
@@ -2206,6 +2239,8 @@ public final class IslandOverlayService extends Service {
                     ? batteryPercent + "%" + (charging ? " · charging" : " remaining")
                     : "Tap for live updates");
         }
+
+        updateChargingGlow("charging".equals(islandKind));
 
         applyArt(artToShow);
 
