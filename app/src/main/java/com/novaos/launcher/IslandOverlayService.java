@@ -1638,9 +1638,13 @@ public final class IslandOverlayService extends Service {
         }
         if (islandSeekRow != null) islandSeekRow.setVisibility(expanded && musicSeek ? View.VISIBLE : View.GONE);
         if (islandCustomWrap != null) islandCustomWrap.setVisibility(expanded && showCustom ? View.VISIBLE : View.GONE);
-        boolean showWave = expanded && "charging".equals(kind);
+        // Stacked expanded cards: the charging wave shows whenever expanded
+        // and plugged in, under the primary card (music etc.); it only
+        // replaces the main row when charging itself is the primary kind.
+        boolean showWave = expanded && charging;
         if (chargingWave != null) chargingWave.setVisibility(showWave ? View.VISIBLE : View.GONE);
-        if (islandMainRow != null) islandMainRow.setVisibility(showWave ? View.GONE : View.VISIBLE);
+        if (islandMainRow != null) islandMainRow.setVisibility(
+                showWave && "charging".equals(kind) ? View.GONE : View.VISIBLE);
     }
 
     /** True when a re-render would show or hide an expanded row (seek bar, music, custom). */
