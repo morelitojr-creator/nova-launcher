@@ -1732,10 +1732,7 @@ public final class IslandOverlayService extends Service {
             island.measure(View.MeasureSpec.makeMeasureSpec(screenWidth, View.MeasureSpec.AT_MOST),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
             endWidth = expanded ? Math.max(compactWidth, screenWidth - dp(16)) : compactWidth;
-            endHeight = expanded
-                    ? Math.min(island.getMeasuredHeight(),
-                            getResources().getDisplayMetrics().heightPixels / 5)
-                    : compactHeight;
+            endHeight = expanded ? island.getMeasuredHeight() : compactHeight;
         }
         // Expand upward (seek/expanded grows toward the bezel instead of
         // dropping down over the status bar) when the pref is on: the
