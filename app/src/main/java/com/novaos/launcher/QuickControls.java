@@ -519,7 +519,7 @@ final class QuickControls {
             }
         });
         LinearLayout.LayoutParams briLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(26));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(32));
         briLp.topMargin = dp(2);
         column.addView(brightness, briLp);
 
@@ -1083,14 +1083,14 @@ final class QuickControls {
         String text = hasSub ? title + "\n" + sub : title;
         SpannableString span = new SpannableString(text);
         int split = title.length();
-        span.setSpan(new AbsoluteSizeSpan(Math.round(10.5f
+        span.setSpan(new AbsoluteSizeSpan(Math.round(11f
                         * activity.getResources().getDisplayMetrics().scaledDensity)),
                 0, split, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         span.setSpan(new StyleSpan(Typeface.BOLD), 0, split, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         span.setSpan(new ForegroundColorSpan(active ? NovaTheme.BG : NovaTheme.TEXT),
                 0, split, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         if (hasSub) {
-            span.setSpan(new AbsoluteSizeSpan(Math.round(8.5f
+            span.setSpan(new AbsoluteSizeSpan(Math.round(9f
                             * activity.getResources().getDisplayMetrics().scaledDensity)),
                     split + 1, text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
             span.setSpan(new ForegroundColorSpan(active ? 0xC016130A : 0xFF9A9FA8),
@@ -1102,18 +1102,19 @@ final class QuickControls {
         Drawable icon = activity.getResources().getDrawable(iconOf(id),
                 activity.getTheme()).mutate();
         icon.setTint(active ? NovaTheme.BG : NovaTheme.TEXT);
-        icon.setBounds(0, 0, dp(20), dp(20));
+        icon.setBounds(0, 0, dp(22), dp(22));
         t.setCompoundDrawables(null, icon, null, null);
-        t.setCompoundDrawablePadding(0);
+        t.setCompoundDrawablePadding(dp(2));
         int tileSize = dp(isLandscape() ? 40 : 46);
-        t.setPadding(0, Math.max(0, (tileSize - dp(20)) / 2), 0, 0);
+        t.setPadding(0, Math.max(0, (tileSize - dp(22)) / 2), 0, 0);
         StateListDrawable background = new StateListDrawable();
         background.addState(new int[]{android.R.attr.state_focused},
-                gradientPill(16, active ? NovaTheme.ACCENT : 0x55FFFFFF,
-                        active ? NovaTheme.ACCENT : 0x26FFFFFF, 0x66FFFFFF));
+                gradientPill(18, active ? NovaTheme.ACCENT : 0x3DFFFFFF,
+                        active ? NovaTheme.ACCENT : 0x26FFFFFF,
+                        active ? 0 : 0x33FFFFFF));
         background.addState(new int[]{}, active
-                ? gradientPill(16, NovaTheme.ACCENT, NovaTheme.ACCENT, 0)
-                : gradientPill(16, 0x2EFFFFFF, 0x14FFFFFF, 0x00000000));
+                ? gradientPill(18, NovaTheme.ACCENT, NovaTheme.ACCENT, 0)
+                : gradientPill(18, 0x24FFFFFF, 0x18FFFFFF, 0x1FFFFFFF));
         t.setBackground(background);
         t.setAlpha(unavailable || busy.contains(id) ? 0.5f : 1f);
         t.setEnabled(!busy.contains(id));
@@ -1621,12 +1622,12 @@ final class QuickControls {
     private void tintSlider(SeekBar bar) {
         android.graphics.drawable.GradientDrawable track = new android.graphics.drawable.GradientDrawable();
         track.setColor(0x33FFFFFF);
-        track.setCornerRadius(dp(2));
-        track.setSize(0, dp(2));
+        track.setCornerRadius(dp(4));
+        track.setSize(0, dp(4));
         android.graphics.drawable.GradientDrawable fill = new android.graphics.drawable.GradientDrawable();
         fill.setColor(NovaTheme.ACCENT);
-        fill.setCornerRadius(dp(2));
-        fill.setSize(0, dp(2));
+        fill.setCornerRadius(dp(4));
+        fill.setSize(0, dp(4));
         android.graphics.drawable.ClipDrawable clip = new android.graphics.drawable.ClipDrawable(
                 fill, Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL);
         android.graphics.drawable.LayerDrawable layers = new android.graphics.drawable.LayerDrawable(
@@ -1637,7 +1638,7 @@ final class QuickControls {
         android.graphics.drawable.GradientDrawable thumb = new android.graphics.drawable.GradientDrawable();
         thumb.setShape(android.graphics.drawable.GradientDrawable.OVAL);
         thumb.setColor(0xFFFFFFFF);
-        thumb.setSize(dp(12), dp(12));
+        thumb.setSize(dp(16), dp(16));
         bar.setThumb(thumb);
         bar.setThumbOffset(0);
         bar.setSplitTrack(false);
@@ -1703,7 +1704,7 @@ final class QuickControls {
         chip.setTypeface(NovaType.strong());
         chip.setGravity(Gravity.CENTER);
         chip.setPadding(dp(8), dp(4), dp(8), dp(4));
-        chip.setBackground(NovaTheme.pill(activity, 14, 0x1FFFFFFF, 0x22FFFFFF));
+        chip.setBackground(NovaTheme.pill(activity, 18, 0x1FFFFFFF, 0x22FFFFFF));
         chip.setClickable(true);
         Motion.applyPressSoft(chip);
         chip.setOnClickListener(v -> action.run());
