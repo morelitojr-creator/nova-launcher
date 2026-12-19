@@ -1080,6 +1080,8 @@ final class QuickControls {
         icon.setBounds(0, 0, dp(20), dp(20));
         t.setCompoundDrawables(null, icon, null, null);
         t.setCompoundDrawablePadding(0);
+        int tileSize = dp(isLandscape() ? 40 : 46);
+        t.setPadding(0, Math.max(0, (tileSize - dp(20)) / 2), 0, 0);
         StateListDrawable background = new StateListDrawable();
         background.addState(new int[]{android.R.attr.state_focused},
                 gradientPill(16, active ? NovaTheme.ACCENT : 0x55FFFFFF,
