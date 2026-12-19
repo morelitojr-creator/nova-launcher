@@ -108,6 +108,10 @@ public final class LiteActivity extends Activity {
                     .putBoolean("island_solid", !solid).apply();
             build();
         });
+        row("Drawer open swipe", LauncherPrefs.swipeOpen(this) + "%", false,
+                () -> cycleSwipe("swipe_open"));
+        row("Drawer close swipe", LauncherPrefs.swipeClose(this) + "%", false,
+                () -> cycleSwipe("swipe_close"));
         row("Accent color", "", false, () -> {
             int next = 0;
             for (int i = 0; i < NovaTheme.ACCENTS.length; i++) {
@@ -151,6 +155,20 @@ public final class LiteActivity extends Activity {
                     .putString("nav_side", "right".equals(side) ? "left" : "right").apply();
             build();
         });
+    }
+
+    private void cycleSwipe(String key) {
+        int[] steps = {15, 25, 30, 40, 55, 70};
+        int current = getSharedPreferences("nova_home", MODE_PRIVATE).getInt(key, 30);
+        int next = steps[0];
+        for (int step : steps) {
+            if (step > current) {
+                next = step;
+                break;
+            }
+        }
+        getSharedPreferences("nova_home", MODE_PRIVATE).edit().putInt(key, next).apply();
+        build();
     }
 
     private void setStyle(String style) {
