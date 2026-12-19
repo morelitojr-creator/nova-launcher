@@ -28,6 +28,32 @@ final class HomeWorkspace extends HorizontalScrollView {
     private final int touchSlop;
     private float downX, downY;
     private boolean drawerTracking;
+    private float lastDrawerProgress;
+    /** Backstop if the terminal UP/CANCEL never arrives (edge-gesture
+     *  takeover, pointer switch): settle from the last scrub progress
+     *  instead of stranding a half-open drawer over a scaled home. */
+    private final Runnable drawerWatchdog = this::settleStrandedDrawer;
+
+    private void settleStrandedDrawer() {
+        if (drawerTracking) {
+            drawerTracking = false;
+            if (listener != null) listener.onDrawerGestureEnd(lastDrawerProgress > 0.4f);
+        }
+    }
+
+    private void beginDrawerTracking() {
+        drawerTracking = true;
+        lastDrawerProgress = 0f;
+        removeCallbacks(drawerWatchdog);
+        postDelayed(drawerWatchdog, 2000L);
+        if (listener != null) listener.onDrawerGestureStart();
+    }
+
+    private void endDrawerTracking(boolean open) {
+        drawerTracking = false;
+        removeCallbacks(drawerWatchdog);
+        if (listener != null) listener.onDrawerGestureEnd(open);
+    }
     private int currentPage;
 
     HomeWorkspace(Context context, AppCatalog catalog, LauncherPrefs.Settings settings, Listener listener) {
@@ -163,6 +189,12 @@ final class HomeWorkspace extends HorizontalScrollView {
     @Override public boolean onInterceptTouchEvent(MotionEvent event) {
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
+            if (drawerTracking) {
+                // Previous gesture never delivered its UP/CANCEL: settle it
+                // from the last scrub progress instead of abandoning a
+                // half-open drawer (the stranded zoomed-home state).
+                endDrawerTracking(lastDrawerProgress > 0.4f);
+            }
             downX = event.getRawX();
             downY = event.getRawY();
             drawerTracking = false;
@@ -170,8 +202,7 @@ final class HomeWorkspace extends HorizontalScrollView {
             float dx = event.getRawX() - downX;
             float dy = event.getRawY() - downY;
             if (dy < -touchSlop && Math.abs(dy) > Math.abs(dx) * 1.2f) {
-                drawerTracking = true;
-                if (listener != null) listener.onDrawerGestureStart();
+                beginDrawerTracking();
                 return true;
             }
         }
@@ -181,10 +212,7 @@ final class HomeWorkspace extends HorizontalScrollView {
     @Override protected void onDetachedFromWindow() {
         // A detach mid-scrub (activity covered/destroyed) must not strand a
         // half-open drawer: settle closed like a cancelled gesture.
-        if (drawerTracking) {
-            drawerTracking = false;
-            if (listener != null) listener.onDrawerGestureEnd(false);
-        }
+        if (drawerTracking) endDrawerTracking(false);
         super.onDetachedFromWindow();
     }
 
@@ -219,8 +247,7 @@ final class HomeWorkspace extends HorizontalScrollView {
                 float dx = event.getRawX() - downX;
                 float dy = event.getRawY() - downY;
                 if (dy < -touchSlop && Math.abs(dy) > Math.abs(dx) * 1.2f) {
-                    drawerTracking = true;
-                    if (listener != null) listener.onDrawerGestureStart();
+                    beginDrawerTracking();
                 }
             }
         }
@@ -229,6 +256,7 @@ final class HomeWorkspace extends HorizontalScrollView {
             if (action == MotionEvent.ACTION_MOVE) {
                 float progress = Math.max(0f, Math.min(1f,
                         (downY - event.getRawY()) / Math.max(1f, getHeight() * LauncherPrefs.swipeOpen(getContext()) / 100f)));
+                lastDrawerProgress = progress;
                 if (listener != null) listener.onDrawerGestureProgress(progress);
                 return true;
             }
@@ -238,8 +266,7 @@ final class HomeWorkspace extends HorizontalScrollView {
                 float progress = Math.max(0f, Math.min(1f,
                         (downY - event.getRawY()) / Math.max(1f, getHeight() * LauncherPrefs.swipeOpen(getContext()) / 100f)));
                 boolean open = action == MotionEvent.ACTION_UP && progress > 0.4f;
-                drawerTracking = false;
-                if (listener != null) listener.onDrawerGestureEnd(open);
+                endDrawerTracking(open);
                 return true;
             }
             return true;
