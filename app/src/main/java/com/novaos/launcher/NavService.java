@@ -1308,6 +1308,12 @@ public class NavService extends AccessibilityService {
         if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 && event.getPackageName() != null) {
             String top = event.getPackageName().toString();
+            if (FocusLock.active(this)) {
+                CharSequence cls = event.getClassName();
+                if (!FocusLock.allowed(this, top, cls == null ? null : cls.toString())) {
+                    FocusLock.enter(this);
+                }
+            }
             SmartFreeze.onForeground(this, top);
             if (recentsOverlay == null) recordForeground(top);
         }

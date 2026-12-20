@@ -7,6 +7,9 @@ import android.app.TimePickerDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.provider.Settings;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
@@ -27,6 +30,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
@@ -393,8 +397,8 @@ final class NovaTimerPane extends NovaToolPane {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private int tabIndex;
-    private final TextView[] tabBtns = new TextView[4];
-    private final LinearLayout[] tabPages = new LinearLayout[4];
+    private final TextView[] tabBtns = new TextView[5];
+    private final LinearLayout[] tabPages = new LinearLayout[5];
 
     // timer tab
     private RingView ring;
@@ -457,10 +461,12 @@ final class NovaTimerPane extends NovaToolPane {
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
         LinearLayout tabs = row();
-        String[] names = {"Timer", "Stopwatch", "World", "Alarms"};
+        String[] names = {"Timer", "Stopwatch", "World", "Alarms", "Focus"};
         for (int i = 0; i < names.length; i++) {
             final int idx = i;
             TextView b = deskButton(names[i], false);
+            b.setTextSize(11f);
+            b.setPadding(dp(2), dp(6), dp(2), dp(6));
             b.setBackground(cell(18));
             b.setContentDescription(names[i]);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(36), 1f);
@@ -476,7 +482,8 @@ final class NovaTimerPane extends NovaToolPane {
         tabPages[1] = buildStopwatchPage();
         tabPages[2] = buildWorldPage();
         tabPages[3] = buildAlarmPage();
-        for (int i = 0; i < 4; i++) {
+        tabPages[4] = buildFocusPage();
+        for (int i = 0; i < tabPages.length; i++) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
             lp.topMargin = dp(12);
@@ -489,13 +496,177 @@ final class NovaTimerPane extends NovaToolPane {
 
     private void showTab(int idx) {
         tabIndex = idx;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < tabPages.length; i++) {
             boolean on = i == idx;
             tabBtns[i].setBackground(on ? accent(18) : cell(18));
             tabBtns[i].setTextColor(on ? NovaTheme.BG : NovaTheme.TEXT);
             tabPages[i].setVisibility(on ? VISIBLE : GONE);
             if (on) Motion.pop(tabBtns[i], 0.94f, 0L, 160L);
         }
+    }
+
+
+    // ---------- focus tab ----------
+
+    private static final int[] FOCUS_MIN = {15, 30, 60, 120, 180, 240, 360, 480};
+    private ScrollView focusScroll;
+    private LinearLayout focusActive;
+    private TextView focusAppBtn;
+    private TextView focusStart;
+    private TextView focusRemain;
+    private TextView focusAppLabel;
+    private final TextView[] focusChips = new TextView[FOCUS_MIN.length];
+    private int focusSel = 1;
+    private String focusPkg;
+    private String focusPkgLabel;
+
+    private LinearLayout buildFocusPage() {
+        LinearLayout col = pageColumn();
+
+        // Idle: pick an app + a duration, then lock in.
+        LinearLayout idle = pageColumn();
+        idle.setPadding(0, 0, 0, dp(12));
+        idle.addView(section("App"));
+        focusAppBtn = deskButton("Choose app", false);
+        focusAppBtn.setTextSize(14f);
+        focusAppBtn.setBackground(cell(14));
+        LinearLayout.LayoutParams appLp = matchWrap();
+        appLp.height = dp(48);
+        idle.addView(focusAppBtn, appLp);
+        focusAppBtn.setOnClickListener(v -> showFocusAppPicker());
+
+        idle.addView(section("Duration"));
+        for (int r = 0; r < 2; r++) {
+            LinearLayout chips = row();
+            for (int c = 0; c < 4; c++) {
+                final int idx = r * 4 + c;
+                TextView chip = deskButton(FocusLock.duration(FOCUS_MIN[idx]), false);
+                chip.setBackground(cell(16));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(38), 1f);
+                if (c > 0) lp.leftMargin = dp(6);
+                chips.addView(chip, lp);
+                focusChips[idx] = chip;
+                chip.setOnClickListener(v -> {
+                    focusSel = idx;
+                    styleFocusChips();
+                });
+            }
+            LinearLayout.LayoutParams rowLp = matchWrap();
+            if (r > 0) rowLp.topMargin = dp(6);
+            idle.addView(chips, rowLp);
+        }
+        styleFocusChips();
+
+        focusStart = action("Lock in", true);
+        LinearLayout.LayoutParams startLp = matchWrap();
+        startLp.topMargin = dp(18);
+        idle.addView(focusStart, startLp);
+        focusStart.setOnClickListener(v -> confirmFocusStart());
+
+        focusScroll = new ScrollView(context);
+        focusScroll.setVerticalScrollBarEnabled(false);
+        focusScroll.addView(idle, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        col.addView(focusScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // Locked: app name + countdown, nothing to tap.
+        focusActive = pageColumn();
+        focusActive.setGravity(Gravity.CENTER);
+        focusAppLabel = title("");
+        focusAppLabel.setGravity(Gravity.CENTER);
+        focusActive.addView(focusAppLabel, matchWrap());
+        focusRemain = text("0:00", 46f, NovaTheme.ACCENT);
+        focusRemain.setTypeface(NovaType.mono());
+        focusRemain.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams remLp = matchWrap();
+        remLp.topMargin = dp(10);
+        focusActive.addView(focusRemain, remLp);
+        focusActive.setVisibility(GONE);
+        col.addView(focusActive, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        return col;
+    }
+
+    private void styleFocusChips() {
+        for (int i = 0; i < focusChips.length; i++) {
+            boolean on = i == focusSel;
+            focusChips[i].setBackground(on ? accent(16) : cell(16));
+            focusChips[i].setTextColor(on ? NovaTheme.BG : NovaTheme.TEXT);
+        }
+    }
+
+    private void refreshFocus() {
+        if (focusScroll == null) return;
+        boolean locked = FocusLock.active(context);
+        focusScroll.setVisibility(locked ? GONE : VISIBLE);
+        focusActive.setVisibility(locked ? VISIBLE : GONE);
+        if (locked) {
+            focusAppLabel.setText(FocusLock.label(context));
+            focusRemain.setText(fmtHMS(FocusLock.remainingMs(context)));
+            return;
+        }
+        focusAppBtn.setText(focusPkgLabel == null ? "Choose app" : focusPkgLabel);
+        focusStart.setText(FocusLock.navReady(context) ? "Lock in" : "Turn on NOVA navigation");
+    }
+
+    private void showFocusAppPicker() {
+        if (!(context instanceof android.app.Activity)) {
+            toast("Open Clock full screen");
+            return;
+        }
+        PackageManager pm = context.getPackageManager();
+        Intent query = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        List<String[]> apps = new ArrayList<>();
+        java.util.HashSet<String> seen = new java.util.HashSet<>();
+        try {
+            for (ResolveInfo info : pm.queryIntentActivities(query, 0)) {
+                if (info.activityInfo == null) continue;
+                String pkg = info.activityInfo.packageName;
+                if (pkg == null || pkg.equals(context.getPackageName()) || !seen.add(pkg)) continue;
+                CharSequence label = info.loadLabel(pm);
+                apps.add(new String[]{label == null ? pkg : label.toString(), pkg});
+            }
+        } catch (RuntimeException ignored) { }
+        Collections.sort(apps, (a, b) -> a[0].compareToIgnoreCase(b[0]));
+        String[] labels = new String[apps.size()];
+        for (int i = 0; i < labels.length; i++) labels[i] = apps.get(i)[0];
+        new AlertDialog.Builder(context).setItems(labels, (d, which) -> {
+            focusPkgLabel = apps.get(which)[0];
+            focusPkg = apps.get(which)[1];
+            refreshFocus();
+        }).show();
+    }
+
+    private void confirmFocusStart() {
+        if (!FocusLock.navReady(context)) {
+            try {
+                context.startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (RuntimeException e) {
+                toast("Can't open settings");
+            }
+            return;
+        }
+        if (focusPkg == null) {
+            toast("Choose an app");
+            return;
+        }
+        if (!(context instanceof android.app.Activity)) {
+            toast("Open Clock full screen");
+            return;
+        }
+        final long minutes = FOCUS_MIN[focusSel];
+        final String pkg = focusPkg;
+        final String label = focusPkgLabel;
+        new AlertDialog.Builder(context)
+                .setTitle("Lock in " + label + " for " + FocusLock.duration(minutes) + "?")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Lock in", (d, w) -> {
+                    FocusLock.start(context, pkg, label, minutes * 60000L);
+                    refreshFocus();
+                })
+                .show();
     }
 
     // ---------- timer tab ----------
@@ -1437,6 +1608,7 @@ final class NovaTimerPane extends NovaToolPane {
     // ---------- refresh ----------
 
     private void refresh() {
+        refreshFocus();
         if (bigRemaining != null) {
             long remaining = DynamicIslandService.timerRemainingMs(context);
             boolean running = DynamicIslandService.timerRunning(context);
