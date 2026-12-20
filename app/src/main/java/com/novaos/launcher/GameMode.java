@@ -9,6 +9,8 @@ import android.content.pm.ResolveInfo;
 import android.provider.Settings;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Game mode. Starts when one of the chosen game apps comes to the foreground and ends when the
@@ -38,6 +40,22 @@ final class GameMode {
         if (!on && active(c)) exit(c);
     }
 
+    /** Performance options. Defaults: animations off, keep screen on, battery saver off. */
+    static boolean option(Context c, String key) {
+        return prefs(c).getBoolean("opt_" + key, !"res".equals(key));
+    }
+
+    static void setOption(Context c, String key, boolean on) {
+        prefs(c).edit().putBoolean("opt_" + key, on).apply();
+    }
+
+    /** Render scale in percent while playing; 0 = leave the resolution alone. */
+    static int resolutionPercent(Context c) { return prefs(c).getInt("res_pct", 0); }
+
+    static void setResolutionPercent(Context c, int pct) {
+        prefs(c).edit().putInt("res_pct", pct).apply();
+    }
+
     static Set<String> games(Context c) { return read(c, "games"); }
 
     static Set<String> allowed(Context c) { return read(c, "allowed"); }
@@ -60,6 +78,7 @@ final class GameMode {
 
     /** Called by NavService on every window change. */
     static void onForeground(Context c, String pkg, String className) {
+        flushPending(c);
         if (pkg == null || !enabled(c)) return;
         if (games(c).contains(pkg)) {
             if (!active(c)) enter(c, pkg);
@@ -85,6 +104,7 @@ final class GameMode {
     /** NOVA home on screen means the game was left. */
     static void onHome(Context c) {
         if (active(c)) exit(c);
+        flushPending(c);
     }
 
     private static void enter(final Context c, final String game) {
@@ -109,7 +129,100 @@ final class GameMode {
             prefs(app).edit().putString("prev_zen", prev).apply();
             NovaShizuku.exec(app, "cmd notification set_dnd priority", null);
         });
+        applyPerformance(app);
         NovaShizuku.exec(app, killScript(app, game), null);
+    }
+
+    private static final Pattern SIZE = Pattern.compile("Physical size: (\\d+)x(\\d+)");
+    private static final Pattern DENSITY = Pattern.compile("Physical density: (\\d+)");
+
+    private static int even(int v) { return v - (v % 2); }
+
+    /** Reads the current values, saves them, then applies the chosen performance options. */
+    private static void applyPerformance(final Context app) {
+        final boolean anim = option(app, "anim");
+        final boolean awake = option(app, "awake");
+        final boolean lowPower = option(app, "lowpower");
+        final int pct = resolutionPercent(app);
+        if (!anim && !awake && !lowPower && pct <= 0) return;
+        String read = "echo \"A $(settings get global window_animation_scale)"
+                + " $(settings get global transition_animation_scale)"
+                + " $(settings get global animator_duration_scale)\"; "
+                + "echo \"T $(settings get system screen_off_timeout)\"; "
+                + "echo \"B $(settings get global low_power)\"; "
+                + "echo \"$(wm size)\"; echo \"$(wm density)\"";
+        NovaShizuku.exec(app, read, (ok, out) -> {
+            if (out == null || !active(app)) return;
+            SharedPreferences.Editor ed = prefs(app).edit();
+            StringBuilder cmd = new StringBuilder();
+            // Resolution first: the game reconfigures once, as early as possible.
+            Matcher size = SIZE.matcher(out);
+            Matcher density = DENSITY.matcher(out);
+            if (pct > 0 && size.find() && density.find() && !out.contains("Override")) {
+                int w = even(Integer.parseInt(size.group(1)) * pct / 100);
+                int h = even(Integer.parseInt(size.group(2)) * pct / 100);
+                int d = Integer.parseInt(density.group(1)) * pct / 100;
+                cmd.append("wm size ").append(w).append('x').append(h)
+                        .append("; wm density ").append(d).append("; ");
+                ed.putBoolean("res_lowered", true);
+            }
+            Matcher a = Pattern.compile("A (\\S+) (\\S+) (\\S+)").matcher(out);
+            if (anim && a.find()) {
+                ed.putString("prev_anim", a.group(1) + " " + a.group(2) + " " + a.group(3));
+                cmd.append("settings put global window_animation_scale 0; ")
+                        .append("settings put global transition_animation_scale 0; ")
+                        .append("settings put global animator_duration_scale 0; ");
+            }
+            Matcher t = Pattern.compile("T (\\d+)").matcher(out);
+            if (awake && t.find()) {
+                ed.putString("prev_timeout", t.group(1));
+                cmd.append("settings put system screen_off_timeout 1800000; ");
+            }
+            Matcher b = Pattern.compile("B (\\S+)").matcher(out);
+            if (lowPower && b.find() && "1".equals(b.group(1))) {
+                ed.putBoolean("lp_was_on", true);
+                cmd.append("settings put global low_power 0; ");
+            }
+            ed.apply();
+            if (cmd.length() > 0) NovaShizuku.exec(app, cmd.toString(), null);
+        });
+    }
+
+    /** Commands that put every changed setting back, built from what enter() saved. */
+    private static String restoreScript(SharedPreferences p) {
+        StringBuilder cmd = new StringBuilder();
+        if (p.getBoolean("res_lowered", false)) cmd.append("wm size reset; wm density reset; ");
+        String anim = p.getString("prev_anim", null);
+        if (anim != null) {
+            String[] v = anim.split(" ");
+            String[] keys = {"window_animation_scale", "transition_animation_scale",
+                    "animator_duration_scale"};
+            for (int i = 0; i < keys.length && i < v.length; i++) {
+                if (!v[i].matches("[0-9.]+")) {
+                    cmd.append("settings delete global ").append(keys[i]).append("; ");
+                } else {
+                    cmd.append("settings put global ").append(keys[i]).append(' ')
+                            .append(v[i]).append("; ");
+                }
+            }
+        }
+        String timeout = p.getString("prev_timeout", null);
+        if (timeout != null && timeout.matches("\\d+")) {
+            cmd.append("settings put system screen_off_timeout ").append(timeout).append("; ");
+        }
+        if (p.getBoolean("lp_was_on", false)) cmd.append("settings put global low_power 1; ");
+        return cmd.toString();
+    }
+
+    /** Runs a restore that could not run earlier (Shizuku was down), then forgets it. */
+    private static void flushPending(final Context c) {
+        final Context app = c.getApplicationContext();
+        final SharedPreferences p = prefs(app);
+        final String pending = p.getString("pending_restore", "");
+        if (pending.isEmpty() || !NovaShizuku.canUse()) return;
+        NovaShizuku.exec(app, pending, (ok, out) -> {
+            if (ok) prefs(app).edit().remove("pending_restore").apply();
+        });
     }
 
     private static void exit(final Context c) {
@@ -117,8 +230,12 @@ final class GameMode {
         SharedPreferences p = prefs(app);
         boolean islandWasOn = p.getBoolean("island_was_on", false);
         String prevZen = p.getString("prev_zen", null);
+        String restore = restoreScript(p);
         p.edit().putBoolean("active", false).remove("game").remove("prev_zen")
-                .remove("island_was_on").apply();
+                .remove("island_was_on").remove("res_lowered").remove("prev_anim")
+                .remove("prev_timeout").remove("lp_was_on")
+                .putString("pending_restore", restore).apply();
+        flushPending(app);
 
         if (prevZen != null && NovaShizuku.canUse()) {
             NovaShizuku.exec(app, "0".equals(prevZen) ? "cmd notification set_dnd off"

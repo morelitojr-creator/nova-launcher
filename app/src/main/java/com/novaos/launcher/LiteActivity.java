@@ -187,6 +187,16 @@ public final class LiteActivity extends Activity {
         row("Keep running", appNames(GameMode.allowed(this)), false, () -> pickApps(
                 "Keep running", GameMode.allowed(this), true, picked -> GameMode.setAllowed(this, picked)));
 
+        int resPct = GameMode.resolutionPercent(this);
+        row("Lower resolution", resPct == 0 ? "Off" : resPct + "%", resPct != 0, () -> {
+            int cur = GameMode.resolutionPercent(this);
+            GameMode.setResolutionPercent(this, cur == 0 ? 80 : cur == 80 ? 70 : cur == 70 ? 60 : 0);
+            build();
+        });
+        gameOption("Animations off", "anim");
+        gameOption("Keep screen on", "awake");
+        gameOption("Battery saver off", "lowpower");
+
         section("NAVIGATION");
         String style = getSharedPreferences(NAV, MODE_PRIVATE).getString("style", "buttons3");
         row("Three-button bar", "", !"buttons".equals(style) && !"gestures".equals(style),
@@ -208,6 +218,14 @@ public final class LiteActivity extends Activity {
         });
     }
 
+
+    private void gameOption(String title, final String key) {
+        final boolean on = GameMode.option(this, key);
+        row(title, on ? "On" : "Off", on, () -> {
+            GameMode.setOption(this, key, !on);
+            build();
+        });
+    }
 
     private interface PickDone { void done(java.util.Set<String> picked); }
 
