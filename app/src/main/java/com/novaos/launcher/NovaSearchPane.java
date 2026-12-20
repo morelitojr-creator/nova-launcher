@@ -500,6 +500,9 @@ final class NovaSearchPane extends NovaToolPane {
         engine = p.getString("engine", "DuckDuckGo");
         if (engineBase(engine) == null) engine = "DuckDuckGo";
         deepEnabled = p.getBoolean("deep", true);
+        autoTranslate = p.getBoolean("translate", false);
+        translateLang = p.getString("translate_lang", "en");
+        if (translateName(translateLang) == null) translateLang = "en";
         defaultShieldMask = p.getInt("shield_default_mask", SH_BLOCK | SH_COOKIE3P | SH_JS | SH_IMAGES);
         String hosts = p.getString("shield_hosts", "");
         if (!hosts.isEmpty()) {
@@ -666,6 +669,7 @@ final class NovaSearchPane extends NovaToolPane {
             updateToolbar();
             saveTabsPrefs();
             deepCheck(url);
+            injectTranslate(url);
         }
 
         @Override
@@ -954,6 +958,72 @@ final class NovaSearchPane extends NovaToolPane {
 
     private String searchUrl(String query) {
         return urlFor(engine, query);
+    }
+
+    // ---------- auto translate ----------
+
+    /** code -> label for the target language. */
+    private static final String[][] TR_LANGS = {
+        {"en", "English"}, {"tl", "Filipino"}, {"ja", "Japanese"}, {"zh-CN", "Chinese"},
+        {"ko", "Korean"}, {"es", "Spanish"}, {"fr", "French"}, {"ar", "Arabic"},
+    };
+    private boolean autoTranslate;
+    private String translateLang = "en";
+    private LinearLayout translateLangRow;
+
+    private static String translateName(String code) {
+        for (String[] l : TR_LANGS) if (l[0].equals(code)) return l[1];
+        return null;
+    }
+
+    private void setAutoTranslate(boolean on) {
+        autoTranslate = on;
+        prefs().edit().putBoolean("translate", on).apply();
+        if (webView == null) return;
+        Tab t = activeTab();
+        String url = t == null ? null : t.url;
+        if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) return;
+        if (on) {
+            injectTranslate(url);
+        } else {
+            // Drop the translate cookie everywhere it was set, then show the original page.
+            webView.evaluateJavascript("(function(){var h=location.hostname.split('.');"
+                    + "var x='; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';"
+                    + "document.cookie='googtrans='+x;"
+                    + "for(var i=0;i<h.length-1;i++){document.cookie='googtrans='+x+'; domain='"
+                    + "+h.slice(i).join('.');document.cookie='googtrans='+x+'; domain=.'"
+                    + "+h.slice(i).join('.');}})()", v -> {
+                if (webView != null) webView.reload();
+            });
+        }
+    }
+
+    /**
+     * Runs Google's page-translate widget on the loaded page. The googtrans cookie makes it
+     * translate on its own; pages already in the target language are left alone.
+     */
+    private void injectTranslate(String url) {
+        if (!autoTranslate || webView == null || url == null) return;
+        if (!(url.startsWith("http://") || url.startsWith("https://"))) return;
+        String tl = translateLang;
+        String js = "(function(){var tl='" + tl + "';"
+                + "var l=((document.documentElement&&document.documentElement.lang)||'')"
+                + ".toLowerCase().split('-')[0];"
+                + "if(l&&l===tl.toLowerCase().split('-')[0])return;"
+                + "if(window.__novaTr)return;window.__novaTr=1;"
+                + "var v='/auto/'+tl;"
+                + "document.cookie='googtrans='+v+'; path=/';"
+                + "document.cookie='googtrans='+v+'; path=/; domain='+location.hostname;"
+                + "window.googleTranslateElementInit=function(){"
+                + "new google.translate.TranslateElement({pageLanguage:'auto',"
+                + "includedLanguages:tl,autoDisplay:false},'nova_tr_el');};"
+                + "var d=document.createElement('div');d.id='nova_tr_el';"
+                + "d.style.display='none';(document.body||document.documentElement).appendChild(d);"
+                + "var s=document.createElement('script');"
+                + "s.src='https://translate.google.com/translate_a/element.js"
+                + "?cb=googleTranslateElementInit';"
+                + "(document.body||document.documentElement).appendChild(s);})()";
+        webView.evaluateJavascript(js, null);
     }
 
     // ---------- deep search ----------
@@ -1845,6 +1915,65 @@ final class NovaSearchPane extends NovaToolPane {
             prefs().edit().putBoolean("deep", on).apply();
         });
         shieldStatsBox.addView(deepRow);
+
+        LinearLayout trRow = row();
+        trRow.setPadding(0, dp(8), 0, dp(4));
+        trRow.addView(text("Auto translate", 14.5f, NovaTheme.TEXT), new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        SwitchView trSwitch = new SwitchView(context);
+        trSwitch.setOn(autoTranslate, false);
+        trRow.addView(trSwitch, new LinearLayout.LayoutParams(dp(52), dp(30)));
+        trSwitch.setOnClickListener(v -> {
+            boolean on = !trSwitch.isOn();
+            trSwitch.setOn(on, true);
+            setAutoTranslate(on);
+        });
+        shieldStatsBox.addView(trRow);
+
+        translateLangRow = row();
+        HorizontalScrollView trScroll = new HorizontalScrollView(context);
+        trScroll.setHorizontalScrollBarEnabled(false);
+        trScroll.addView(translateLangRow, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams trScrollLp = matchWrap();
+        trScrollLp.topMargin = dp(6);
+        shieldStatsBox.addView(trScroll, trScrollLp);
+        boolean firstLang = true;
+        for (String[] l : TR_LANGS) {
+            final String code = l[0];
+            TextView chip = deskButton(l[1], false);
+            chip.setTag(code);
+            chip.setOnClickListener(v -> {
+                translateLang = code;
+                prefs().edit().putString("translate_lang", code).apply();
+                restyleTranslateChips();
+                if (autoTranslate) {
+                    Tab t = activeTab();
+                    if (t != null && webView != null) {
+                        // New target language: clear the old cookie state and reload the page.
+                        webView.evaluateJavascript("window.__novaTr=0", null);
+                        webView.reload();
+                    }
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
+            if (!firstLang) lp.leftMargin = dp(6);
+            firstLang = false;
+            translateLangRow.addView(chip, lp);
+        }
+        restyleTranslateChips();
+    }
+
+    private void restyleTranslateChips() {
+        if (translateLangRow == null) return;
+        for (int i = 0; i < translateLangRow.getChildCount(); i++) {
+            View ch = translateLangRow.getChildAt(i);
+            if (!(ch instanceof TextView)) continue;
+            boolean on = translateLang.equals(ch.getTag());
+            ((TextView) ch).setBackground(on ? accent(19) : cell(19));
+            ((TextView) ch).setTextColor(on ? NovaTheme.BG : NovaTheme.TEXT);
+        }
     }
 
     private void restyleEngineChips() {
@@ -1971,6 +2100,10 @@ final class NovaSearchPane extends NovaToolPane {
             boolean on = (shieldMaskForHost(currentHost) & SH_IMAGES) == 0;
             setShieldBit(currentHost, SH_IMAGES, on);
             menuSheet.setVisibility(GONE);
+        });
+        menuRow("\u6587", "Translate", autoTranslate ? "On" : "Off", () -> {
+            menuSheet.setVisibility(GONE);
+            setAutoTranslate(!autoTranslate);
         });
         menuDivider();
         menuRow("\u2691", "Bookmarks", null, () -> {
