@@ -174,6 +174,19 @@ public final class LiteActivity extends Activity {
             build();
         });
 
+        section("GAME MODE");
+        boolean gameOn = GameMode.enabled(this);
+        row("Game mode", gameOn && !NovaShizuku.canUse() ? "Needs Shizuku"
+                : gameOn && !FocusLock.navReady(this) ? "Needs NOVA navigation"
+                : gameOn ? "On" : "Off", gameOn, () -> {
+            GameMode.setEnabled(this, !GameMode.enabled(this));
+            build();
+        });
+        row("Game apps", appNames(GameMode.games(this)), false, () -> pickApps(
+                "Game apps", GameMode.games(this), false, picked -> GameMode.setGames(this, picked)));
+        row("Keep running", appNames(GameMode.allowed(this)), false, () -> pickApps(
+                "Keep running", GameMode.allowed(this), true, picked -> GameMode.setAllowed(this, picked)));
+
         section("NAVIGATION");
         String style = getSharedPreferences(NAV, MODE_PRIVATE).getString("style", "buttons3");
         row("Three-button bar", "", !"buttons".equals(style) && !"gestures".equals(style),
@@ -193,6 +206,65 @@ public final class LiteActivity extends Activity {
                     .putString("nav_side", "right".equals(side) ? "left" : "right").apply();
             build();
         });
+    }
+
+
+    private interface PickDone { void done(java.util.Set<String> picked); }
+
+    private String appNames(java.util.Set<String> pkgs) {
+        if (pkgs.isEmpty()) return "None";
+        android.content.pm.PackageManager pm = getPackageManager();
+        StringBuilder sb = new StringBuilder();
+        for (String pkg : pkgs) {
+            String name = pkg;
+            try {
+                name = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
+            } catch (android.content.pm.PackageManager.NameNotFoundException
+                     | RuntimeException ignored) { }
+            if (sb.length() > 0) sb.append(", ");
+            sb.append(name);
+        }
+        String out = sb.toString();
+        return out.length() > 44 ? out.substring(0, 43) + "\u2026" : out;
+    }
+
+    /** Multi-select list of launchable apps; thirdPartyOnly hides system apps. */
+    private void pickApps(String title, java.util.Set<String> current, boolean thirdPartyOnly,
+                          PickDone done) {
+        android.content.pm.PackageManager pm = getPackageManager();
+        java.util.List<String[]> apps = new java.util.ArrayList<>();
+        java.util.HashSet<String> seen = new java.util.HashSet<>();
+        try {
+            Intent query = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            for (android.content.pm.ResolveInfo info : pm.queryIntentActivities(query, 0)) {
+                if (info.activityInfo == null) continue;
+                String pkg = info.activityInfo.packageName;
+                if (pkg == null || pkg.equals(getPackageName()) || !seen.add(pkg)) continue;
+                if (thirdPartyOnly && GameMode.isSystem(this, pkg)) continue;
+                CharSequence label = info.loadLabel(pm);
+                apps.add(new String[]{label == null ? pkg : label.toString(), pkg});
+            }
+        } catch (RuntimeException ignored) { }
+        java.util.Collections.sort(apps, (a, b) -> a[0].compareToIgnoreCase(b[0]));
+        final String[] labels = new String[apps.size()];
+        final boolean[] checked = new boolean[apps.size()];
+        for (int i = 0; i < labels.length; i++) {
+            labels[i] = apps.get(i)[0];
+            checked[i] = current.contains(apps.get(i)[1]);
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMultiChoiceItems(labels, checked, (d, which, on) -> checked[which] = on)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Save", (d, w) -> {
+                    java.util.Set<String> picked = new java.util.LinkedHashSet<>();
+                    for (int i = 0; i < checked.length; i++) {
+                        if (checked[i]) picked.add(apps.get(i)[1]);
+                    }
+                    done.done(picked);
+                    build();
+                })
+                .show();
     }
 
     private void cycleSwipe(String key) {

@@ -1314,6 +1314,8 @@ public class NavService extends AccessibilityService {
                     FocusLock.enter(this);
                 }
             }
+            CharSequence gameCls = event.getClassName();
+            GameMode.onForeground(this, top, gameCls == null ? null : gameCls.toString());
             SmartFreeze.onForeground(this, top);
             if (recentsOverlay == null) recordForeground(top);
         }

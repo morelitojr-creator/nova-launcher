@@ -816,6 +816,7 @@ public final class LauncherActivity extends Activity implements
     @Override protected void onResume() {
         super.onResume();
         if (FocusLock.active(this)) FocusLock.enter(this);
+        GameMode.onHome(this);
         if (drawer != null && drawer.getVisibility() == View.GONE && drawerProgress > 0.02f) {
             setDrawerProgress(0f);
         }
