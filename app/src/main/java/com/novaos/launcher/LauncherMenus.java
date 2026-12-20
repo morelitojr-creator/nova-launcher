@@ -10,6 +10,7 @@ final class LauncherMenus {
     interface ItemActions {
         void open();
         void remove();
+        default void floatTool() { }
     }
 
     private LauncherMenus() { }
@@ -21,7 +22,15 @@ final class LauncherMenus {
             actions.open();
             return true;
         });
-        if (LauncherItem.APP.equals(item.type)) {
+        boolean tool = LauncherItem.APP.equals(item.type)
+                && AppCatalog.TOOL_PKG.equals(item.packageName);
+        if (tool && !"setup".equals(item.className)) {
+            menu.getMenu().add("Float").setOnMenuItemClickListener(mi -> {
+                actions.floatTool();
+                return true;
+            });
+        }
+        if (LauncherItem.APP.equals(item.type) && !tool) {
             menu.getMenu().add("App info").setOnMenuItemClickListener(mi -> {
                 openAppInfo(activity, item.packageName);
                 return true;

@@ -671,8 +671,14 @@ public final class LauncherActivity extends Activity implements
             Intent launch;
             if (LauncherItem.APP.equals(item.type) && AppCatalog.TOOL_PKG.equals(item.packageName)) {
                 closeDrawerImmediately();
-                if ("setup".equals(item.className)) startActivity(new Intent(this, LiteActivity.class));
-                else FloatToolsService.openTool(this, item.className);
+                if ("setup".equals(item.className)) {
+                    startActivity(new Intent(this, LiteActivity.class));
+                } else {
+                    // Normal tap = fullscreen like a real app. Floating is opt-in (hold > Float).
+                    Intent tool = new Intent(this, NovaAppActivity.class);
+                    tool.putExtra(NovaAppActivity.EXTRA_TOOL, item.className);
+                    startActivity(tool);
+                }
                 return;
             }
             if (LauncherItem.APP.equals(item.type) && SmartFreeze.has(this, item.packageName)) {
@@ -710,6 +716,10 @@ public final class LauncherActivity extends Activity implements
     private void showItemMenu(LauncherItem item, View anchor) {
         LauncherMenus.showItemMenu(this, item, anchor, settings.locked, new LauncherMenus.ItemActions() {
             @Override public void open() { launchItem(item, anchor); }
+            @Override public void floatTool() {
+                closeDrawerImmediately();
+                FloatToolsService.openTool(LauncherActivity.this, item.className);
+            }
             @Override public void remove() {
                 LauncherPrefs.removeHome(LauncherActivity.this, item.key());
                 LauncherPrefs.removeDock(LauncherActivity.this, item.key());

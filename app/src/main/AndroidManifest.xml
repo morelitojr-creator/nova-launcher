@@ -160,7 +160,11 @@
         <!-- Nova mini-apps opened fullscreen, like real Android apps. -->
         <activity
             android:name=".NovaAppActivity"
-            android:exported="false" />
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|uiMode"
+            android:theme="@style/Theme.Nova" />
 
         <!-- Microphone-permission trampoline for in-keyboard voice typing. -->
         <activity
