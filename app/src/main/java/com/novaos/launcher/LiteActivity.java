@@ -196,6 +196,9 @@ public final class LiteActivity extends Activity {
         gameOption("Animations off", "anim");
         gameOption("Keep screen on", "awake");
         gameOption("Battery saver off", "lowpower");
+        gameOption("Hide island", "island");
+        gameOption("Stop system apps", "sysapps");
+        gameOption("Block background apps", "bgblock");
 
         section("NAVIGATION");
         String style = getSharedPreferences(NAV, MODE_PRIVATE).getString("style", "buttons3");

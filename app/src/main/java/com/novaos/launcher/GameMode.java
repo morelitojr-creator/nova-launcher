@@ -112,15 +112,17 @@ final class GameMode {
         SharedPreferences p = prefs(app);
         SharedPreferences island = app.getSharedPreferences(IslandOverlayService.PREFS,
                 Context.MODE_PRIVATE);
-        p.edit().putBoolean("active", true).putString("game", game)
-                .putBoolean("island_was_on",
-                        island.getBoolean(IslandOverlayService.KEY_OVERLAY_ON, false))
-                .apply();
+        p.edit().putBoolean("active", true).putString("game", game).apply();
 
-        // Hide the island. Clearing the wish also stops the keep-alive job from reviving it.
-        island.edit().putBoolean(IslandOverlayService.KEY_OVERLAY_ON, false).apply();
-        IslandOverlayService.stop(app);
-        IslandKeepAliveJobService.cancel(app);
+        if (option(app, "island")) {
+            // Hide the island. Clearing the wish also stops the keep-alive job reviving it.
+            p.edit().putBoolean("island_was_on",
+                    island.getBoolean(IslandOverlayService.KEY_OVERLAY_ON, false)).apply();
+            island.edit().putBoolean(IslandOverlayService.KEY_OVERLAY_ON, false).apply();
+            IslandOverlayService.stop(app);
+            IslandKeepAliveJobService.cancel(app);
+        }
+        if (option(app, "bgblock")) p.edit().putBoolean("bg_blocked", true).apply();
 
         if (!NovaShizuku.canUse()) return;
         NovaShizuku.exec(app, "settings get global zen_mode", (ok, out) -> {
@@ -211,6 +213,10 @@ final class GameMode {
             cmd.append("settings put system screen_off_timeout ").append(timeout).append("; ");
         }
         if (p.getBoolean("lp_was_on", false)) cmd.append("settings put global low_power 1; ");
+        if (p.getBoolean("bg_blocked", false)) {
+            cmd.append("for p in $(pm list packages -3 | cut -d: -f2); do ")
+                    .append("cmd appops set \"$p\" RUN_ANY_IN_BACKGROUND default; done; ");
+        }
         return cmd.toString();
     }
 
@@ -233,7 +239,7 @@ final class GameMode {
         String restore = restoreScript(p);
         p.edit().putBoolean("active", false).remove("game").remove("prev_zen")
                 .remove("island_was_on").remove("res_lowered").remove("prev_anim")
-                .remove("prev_timeout").remove("lp_was_on")
+                .remove("prev_timeout").remove("lp_was_on").remove("bg_blocked")
                 .putString("pending_restore", restore).apply();
         flushPending(app);
 
@@ -268,8 +274,51 @@ final class GameMode {
             if (pattern.length() > 0) pattern.append('|');
             pattern.append(pkg);
         }
-        return "for p in $(pm list packages -3 | cut -d: -f2); do case \"$p\" in "
-                + pattern + ") ;; *) am force-stop \"$p\" ;; esac; done; am kill-all";
+        boolean block = option(c, "bgblock");
+        StringBuilder script = new StringBuilder();
+        // Background block first, so a stopped app is not started again by a broadcast.
+        script.append("for p in $(pm list packages -3 | cut -d: -f2); do case \"$p\" in ")
+                .append(pattern).append(") ;; *) ");
+        if (block) script.append("cmd appops set \"$p\" RUN_ANY_IN_BACKGROUND ignore; ");
+        script.append("am force-stop \"$p\" ;; esac; done; ");
+        if (option(c, "sysapps")) {
+            String sys = systemApps(c, keep);
+            if (!sys.isEmpty()) script.append("for p in ").append(sys)
+                    .append("; do am force-stop \"$p\"; done; ");
+        }
+        return script.append("am kill-all").toString();
+    }
+
+    private static final String[] SYSTEM_ESSENTIALS = {
+        "dialer", "incallui", "telecom", "phone", "contact", "systemui", "gms", "gsf",
+        "vending", "launcher", "inputmethod", "keyboard", "settings", "provider",
+        "permissioncontroller", "bluetooth", "wifi", "nfc", "ime"
+    };
+
+    /** Launchable system apps that are safe to stop (stopping is a plain force-stop). */
+    private static String systemApps(Context c, Set<String> keep) {
+        StringBuilder out = new StringBuilder();
+        try {
+            Intent query = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            Set<String> seen = new LinkedHashSet<>();
+            for (ResolveInfo info : c.getPackageManager().queryIntentActivities(query, 0)) {
+                if (info.activityInfo == null) continue;
+                String pkg = info.activityInfo.packageName;
+                if (pkg == null || keep.contains(pkg) || !seen.add(pkg)) continue;
+                if (!pkg.matches("[A-Za-z0-9._]+") || !isSystem(c, pkg)) continue;
+                boolean essential = false;
+                for (String word : SYSTEM_ESSENTIALS) {
+                    if (pkg.contains(word)) {
+                        essential = true;
+                        break;
+                    }
+                }
+                if (essential) continue;
+                if (out.length() > 0) out.append(' ');
+                out.append(pkg);
+            }
+        } catch (RuntimeException ignored) { }
+        return out.toString();
     }
 
     private static String imePackage(Context c) {
