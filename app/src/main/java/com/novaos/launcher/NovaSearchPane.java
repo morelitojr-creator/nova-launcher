@@ -36,6 +36,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -322,6 +323,7 @@ final class NovaSearchPane extends NovaToolPane {
         progLp.height = dp(3);
         progLp.topMargin = dp(4);
         root.addView(progressBar, progLp);
+        buildEngineBar(root);
 
         suggestionsBox = new LinearLayout(context);
         suggestionsBox.setOrientation(LinearLayout.VERTICAL);
@@ -496,7 +498,8 @@ final class NovaSearchPane extends NovaToolPane {
         SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         blockedTotal = p.getInt("blocked_total", 0);
         engine = p.getString("engine", "DuckDuckGo");
-        if (!engine.equals("Brave Search") && !engine.equals("Bing")) engine = "DuckDuckGo";
+        if (engineBase(engine) == null) engine = "DuckDuckGo";
+        deepEnabled = p.getBoolean("deep", true);
         defaultShieldMask = p.getInt("shield_default_mask", SH_BLOCK | SH_COOKIE3P | SH_JS | SH_IMAGES);
         String hosts = p.getString("shield_hosts", "");
         if (!hosts.isEmpty()) {
@@ -662,6 +665,7 @@ final class NovaSearchPane extends NovaToolPane {
             updateOmnibox();
             updateToolbar();
             saveTabsPrefs();
+            deepCheck(url);
         }
 
         @Override
@@ -672,6 +676,15 @@ final class NovaSearchPane extends NovaToolPane {
                 webLoading = false;
                 reloadBtn.setText("\u21bb");
                 progressBar.setVisibility(INVISIBLE);
+                if (deepActive && lastQuery != null && request.getUrl() != null) {
+                    String on = engineOfUrl(request.getUrl().toString());
+                    final String cur = deepCurrent;
+                    if (on != null && on.equals(cur)) {
+                        main.post(() -> {
+                            if (deepActive && cur.equals(deepCurrent)) deepNext();
+                        });
+                    }
+                }
             }
         }
 
@@ -918,18 +931,177 @@ final class NovaSearchPane extends NovaToolPane {
     }
 
     private String resolveInput(String text) {
-        if (text.contains("://")) return text;
+        if (text.contains("://")) {
+            lastQuery = null;
+            deepActive = false;
+            return text;
+        }
         boolean looksHost = !text.contains(" ") && text.contains(".")
                 && !text.startsWith(".") && !text.endsWith(".");
-        if (looksHost) return "https://" + text;
+        if (looksHost) {
+            lastQuery = null;
+            deepActive = false;
+            return "https://" + text;
+        }
+        lastQuery = text;
+        deepTried.clear();
+        deepTried.add(engine);
+        deepCurrent = engine;
+        deepActive = deepEnabled;
+        deepGen++;
         return searchUrl(text);
     }
 
     private String searchUrl(String query) {
-        String q = enc(query);
-        if (engine.equals("Brave Search")) return "https://search.brave.com/search?q=" + q;
-        if (engine.equals("Bing")) return "https://www.bing.com/search?q=" + q;
-        return "https://lite.duckduckgo.com/lite/?q=" + q;
+        return urlFor(engine, query);
+    }
+
+    // ---------- deep search ----------
+
+    /** name -> search URL prefix; the query is appended URL-encoded. */
+    private static final String[][] ENGINES = {
+        {"DuckDuckGo", "https://lite.duckduckgo.com/lite/?q="},
+        {"Brave Search", "https://search.brave.com/search?q="},
+        {"Bing", "https://www.bing.com/search?q="},
+        {"Google", "https://www.google.com/search?q="},
+        {"Google Japan", "https://www.google.co.jp/search?hl=ja&gl=jp&q="},
+        {"Yahoo Japan", "https://search.yahoo.co.jp/search?p="},
+        {"Yandex", "https://yandex.com/search/?text="},
+        {"Mojeek", "https://www.mojeek.com/search?q="},
+        {"Startpage", "https://www.startpage.com/do/search?q="},
+        {"Marginalia", "https://search.marginalia.nu/search?query="},
+        {"Baidu", "https://www.baidu.com/s?wd="},
+        {"Naver", "https://search.naver.com/search.naver?query="},
+        {"Archive.org", "https://archive.org/search?query="},
+    };
+    /** Order tried when an engine returns nothing, errors out or shows a captcha. */
+    private static final String[] DEEP_CHAIN = {
+        "DuckDuckGo", "Brave Search", "Bing", "Google", "Google Japan", "Yahoo Japan",
+        "Yandex", "Mojeek", "Startpage", "Marginalia", "Baidu", "Naver", "Archive.org",
+    };
+    private static final String DEEP_EMPTY_JS =
+            "(function(){var t=((document.body&&document.body.innerText)||'').toLowerCase();"
+            + "if(t.length<40)return true;if(t.length>2500)return false;"
+            + "var p=['no results','did not match any documents','no results found','there are no results','not match any','no pages found','0 results','\u898b\u3064\u304b\u308a\u307e\u305b\u3093\u3067\u3057\u305f','\u043d\u0438\u0447\u0435\u0433\u043e \u043d\u0435 \u043d\u0430\u0448\u043b\u043e\u0441\u044c','\u043d\u0438\u0447\u0435\u0433\u043e \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u043e','\u6ca1\u6709\u627e\u5230','\u627e\u4e0d\u5230\u548c\u60a8\u7684\u67e5\u8be2','\uac80\uc0c9\uacb0\uacfc\uac00 \uc5c6\uc2b5\ub2c8\ub2e4'];for(var i=0;i<p.length;i++){if(t.indexOf(p[i])>=0)return true;}"
+            + "return false;})()";
+
+    private boolean deepEnabled = true;
+    private boolean deepActive;
+    private String lastQuery;
+    private String deepCurrent;
+    private int deepGen;
+    private final java.util.HashSet<String> deepTried = new java.util.HashSet<>();
+    private HorizontalScrollView engineBar;
+    private LinearLayout engineBarRow;
+
+    private static String engineBase(String name) {
+        for (String[] e : ENGINES) if (e[0].equals(name)) return e[1];
+        return null;
+    }
+
+    private String urlFor(String name, String query) {
+        String base = engineBase(name);
+        if (base == null) base = engineBase("DuckDuckGo");
+        return base + enc(query);
+    }
+
+    /** Which engine's results page this URL is, or null. */
+    private static String engineOfUrl(String url) {
+        if (url == null) return null;
+        for (String[] e : ENGINES) {
+            int cut = e[1].indexOf('?');
+            if (cut > 0 && url.startsWith(e[1].substring(0, cut))) return e[0];
+        }
+        return null;
+    }
+
+    private void buildEngineBar(LinearLayout root) {
+        engineBar = new HorizontalScrollView(context);
+        engineBar.setHorizontalScrollBarEnabled(false);
+        engineBar.setVisibility(GONE);
+        engineBarRow = row();
+        engineBar.addView(engineBarRow, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        boolean first = true;
+        for (String[] e : ENGINES) {
+            final String name = e[0];
+            TextView chip = deskButton(name, false);
+            chip.setTag(name);
+            chip.setBackground(cell(16));
+            chip.setOnClickListener(v -> searchOn(name));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
+            if (!first) lp.leftMargin = dp(6);
+            first = false;
+            engineBarRow.addView(chip, lp);
+        }
+        LinearLayout.LayoutParams barLp = matchWrap();
+        barLp.topMargin = dp(6);
+        root.addView(engineBar, barLp);
+    }
+
+    private void updateEngineBar() {
+        if (engineBar == null) return;
+        Tab t = activeTab();
+        String on = engineOfUrl(t == null ? null : t.url);
+        boolean show = lastQuery != null && (on != null || (deepActive && deepCurrent != null));
+        engineBar.setVisibility(show ? VISIBLE : GONE);
+        if (!show) return;
+        String sel = on != null ? on : deepCurrent;
+        for (int i = 0; i < engineBarRow.getChildCount(); i++) {
+            View ch = engineBarRow.getChildAt(i);
+            if (!(ch instanceof TextView)) continue;
+            boolean sameEngine = ch.getTag() != null && ch.getTag().equals(sel);
+            ((TextView) ch).setBackground(sameEngine ? accent(16) : cell(16));
+            ((TextView) ch).setTextColor(sameEngine ? NovaTheme.BG : NovaTheme.TEXT);
+        }
+    }
+
+    /** Manual pick: run the same query on this engine and stop auto-fallback. */
+    private void searchOn(String name) {
+        if (lastQuery == null) return;
+        deepActive = false;
+        deepCurrent = name;
+        deepGen++;
+        loadInActiveTab(urlFor(name, lastQuery));
+    }
+
+    /** Called when a page finishes: if the engine we asked came back empty, try the next one. */
+    private void deepCheck(final String url) {
+        if (!deepActive || lastQuery == null || deepCurrent == null) return;
+        String on = engineOfUrl(url);
+        if (on == null) {
+            String u = url == null ? "" : url.toLowerCase(Locale.ROOT);
+            if (u.contains("captcha") || u.contains("/sorry/")) deepNext();
+            return;
+        }
+        if (!on.equals(deepCurrent)) return;
+        final int gen = deepGen;
+        final String cur = deepCurrent;
+        main.postDelayed(() -> {
+            if (gen != deepGen || !deepActive || !cur.equals(deepCurrent) || webView == null) return;
+            webView.evaluateJavascript(DEEP_EMPTY_JS, value -> {
+                if (gen != deepGen || !deepActive || !cur.equals(deepCurrent)) return;
+                if ("true".equals(value)) deepNext();
+                else deepActive = false;
+            });
+        }, 700L);
+    }
+
+    private void deepNext() {
+        if (lastQuery == null) {
+            deepActive = false;
+            return;
+        }
+        for (String name : DEEP_CHAIN) {
+            if (deepTried.contains(name)) continue;
+            deepTried.add(name);
+            deepCurrent = name;
+            loadInActiveTab(urlFor(name, lastQuery));
+            return;
+        }
+        deepActive = false;
+        updateEngineBar();
     }
 
     private void loadInActiveTab(String url) {
@@ -957,6 +1129,7 @@ final class NovaSearchPane extends NovaToolPane {
     }
 
     private void updateOmnibox() {
+        updateEngineBar();
         Tab t = activeTab();
         if (t == null) return;
         String u = t.url == null ? "" : t.url;
@@ -1634,10 +1807,14 @@ final class NovaSearchPane extends NovaToolPane {
         shieldStatsBox.addView(engineLabel);
         LinearLayout engineRow = row();
         shieldEngineRow = engineRow;
-        shieldStatsBox.addView(engineRow, matchWrap());
-        String[] engines = {"DuckDuckGo", "Brave Search", "Bing"};
-        for (String eng : engines) {
-            final String name = eng;
+        HorizontalScrollView engineScroll = new HorizontalScrollView(context);
+        engineScroll.setHorizontalScrollBarEnabled(false);
+        engineScroll.addView(engineRow, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        shieldStatsBox.addView(engineScroll, matchWrap());
+        boolean firstEngine = true;
+        for (String[] eng : ENGINES) {
+            final String name = eng[0];
             TextView chip = deskButton(name, false);
             chip.setTag(name);
             chip.setOnClickListener(v -> {
@@ -1646,11 +1823,28 @@ final class NovaSearchPane extends NovaToolPane {
                 urlInput.setHint("Search " + engine + " or type a URL");
                 restyleEngineChips();
             });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(38), 1f);
-            if (!eng.equals(engines[0])) lp.leftMargin = dp(6);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
+            if (!firstEngine) lp.leftMargin = dp(6);
+            firstEngine = false;
             engineRow.addView(chip, lp);
         }
         restyleEngineChips();
+
+        LinearLayout deepRow = row();
+        deepRow.setPadding(0, dp(12), 0, dp(4));
+        deepRow.addView(text("Deep search", 14.5f, NovaTheme.TEXT), new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        SwitchView deepSwitch = new SwitchView(context);
+        deepSwitch.setOn(deepEnabled, false);
+        deepRow.addView(deepSwitch, new LinearLayout.LayoutParams(dp(52), dp(30)));
+        deepSwitch.setOnClickListener(v -> {
+            boolean on = !deepSwitch.isOn();
+            deepSwitch.setOn(on, true);
+            deepEnabled = on;
+            prefs().edit().putBoolean("deep", on).apply();
+        });
+        shieldStatsBox.addView(deepRow);
     }
 
     private void restyleEngineChips() {
