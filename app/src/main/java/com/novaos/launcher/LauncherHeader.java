@@ -45,20 +45,6 @@ final class LauncherHeader {
         header.addView(clockBlock, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
-        ImageView drawerShortcut = new ImageView(context);
-        drawerShortcut.setImageResource(R.drawable.ic_launcher_grid);
-        drawerShortcut.setColorFilter(NovaTheme.ACCENT);
-        drawerShortcut.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        int pad = NovaTheme.dp(context, 10);
-        drawerShortcut.setPadding(pad, pad, pad, pad);
-        drawerShortcut.setBackground(NovaTheme.pill(context, 15, NovaTheme.ACTIVE_SURFACE, 0));
-        drawerShortcut.setContentDescription("Open app drawer");
-        drawerShortcut.setClickable(true);
-        Motion.applyPress(drawerShortcut);
-        drawerShortcut.setOnClickListener(v -> openDrawer.run());
-        header.addView(drawerShortcut, new FrameLayout.LayoutParams(
-                NovaTheme.dp(context, 42), NovaTheme.dp(context, 42),
-                Gravity.RIGHT | Gravity.CENTER_VERTICAL));
         return header;
     }
 
