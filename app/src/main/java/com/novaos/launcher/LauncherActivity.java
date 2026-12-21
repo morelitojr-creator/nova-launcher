@@ -699,7 +699,9 @@ public final class LauncherActivity extends Activity implements
             }
             Bundle options = null;
             if (anchor != null && ValueAnimator.areAnimatorsEnabled()) {
-                options = ActivityOptions.makeClipRevealAnimation(anchor, 0, 0,
+                int[] loc = new int[2];
+                anchor.getLocationInWindow(loc);
+                options = ActivityOptions.makeScaleUpAnimation(anchor, loc[0], loc[1],
                         Math.max(1, anchor.getWidth()), Math.max(1, anchor.getHeight())).toBundle();
             }
             closeDrawerImmediately();
