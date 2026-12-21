@@ -42,6 +42,12 @@ public final class LauncherActivity extends Activity implements
     private ImageView wallpaper;
     private View wallpaperDim;
     private LinearLayout homeContent;
+    private View homeHeader;
+    private android.webkit.WebView homeWebView;
+    private boolean htmlHome = true;
+    private boolean htmlHomeFailed;
+    private boolean htmlSwipeLock;
+    private final java.util.Map<String, String> homeIconCache = new java.util.HashMap<String, String>();
     private HomeWorkspace workspace;
     private LinearLayout dock;
     private LauncherPageIndicator pageDots;
@@ -182,19 +188,21 @@ public final class LauncherActivity extends Activity implements
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         wallpaperDim = new View(this);
         wallpaperDim.setBackgroundColor(NovaTheme.WALLPAPER_SHADE);
-        wallpaperDim.setAlpha(WallpaperStore.dim(this) / 100f);
+        wallpaperDim.setAlpha(htmlHome && !htmlHomeFailed ? 0f : WallpaperStore.dim(this) / 100f);
         root.addView(wallpaperDim, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        htmlHome = getSharedPreferences("nova_home", MODE_PRIVATE).getBoolean("html_home", true);
         homeContent = new LinearLayout(this);
         homeContent.setOrientation(LinearLayout.VERTICAL);
         boolean landscape = getResources().getConfiguration().orientation
                 == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
         homeContent.setPadding(dp(16), dp(landscape ? 4 : 12), dp(16), dp(landscape ? 4 : 8));
+        if (htmlHome) homeContent.setPadding(0, 0, 0, 0);
         root.addView(homeContent, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        homeContent.addView(LauncherHeader.create(this, this::openDrawer));
+        homeContent.addView(homeHeader = LauncherHeader.create(this, this::openDrawer));
         workspace = new HomeWorkspace(this, catalog, settings, this);
         LinearLayout.LayoutParams workspaceLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
@@ -216,6 +224,37 @@ public final class LauncherActivity extends Activity implements
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(landscape ? 46 : 52));
         dockLp.bottomMargin = dp(2);
         homeContent.addView(dock, dockLp);
+
+        if (htmlHome) {
+            homeWebView = new android.webkit.WebView(this);
+            homeWebView.setBackgroundColor(0x00000000);
+            android.webkit.WebSettings ws = homeWebView.getSettings();
+            ws.setJavaScriptEnabled(true);
+            ws.setDomStorageEnabled(false);
+            ws.setSupportZoom(false);
+            ws.setBuiltInZoomControls(false);
+            ws.setDisplayZoomControls(false);
+            ws.setLoadWithOverviewMode(true);
+            ws.setUseWideViewPort(true);
+            homeWebView.setScrollbarFadingEnabled(false);
+            homeWebView.addJavascriptInterface(new HomeBridge(), "Nova");
+            homeWebView.setWebViewClient(new android.webkit.WebViewClient() {
+                @Override public void onPageFinished(android.webkit.WebView v, String url) {
+                    pushHomeState();
+                }
+                @Override public void onReceivedError(android.webkit.WebView v,
+                        android.webkit.WebResourceRequest req, android.webkit.WebResourceError err) {
+                    if (req != null && req.isForMainFrame()) fallbackToNativeHome();
+                }
+            });
+            homeWebView.loadUrl("file:///android_asset/home.html");
+            LinearLayout.LayoutParams webLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+            homeContent.addView(homeWebView, 0, webLp);
+            if (homeHeader != null) homeHeader.setVisibility(View.GONE);
+            workspace.setVisibility(View.GONE);
+            pageDots.setVisibility(View.GONE);
+        }
 
         removeTarget = LauncherHeader.createRemoveTarget(this);
         FrameLayout.LayoutParams removeLp = new FrameLayout.LayoutParams(
@@ -302,7 +341,7 @@ public final class LauncherActivity extends Activity implements
         if (wallpaper == null) return;
         wallpaper.setBackground(WallpaperStore.background(this));
         wallpaper.setImageDrawable(null);
-        wallpaperDim.setAlpha(WallpaperStore.dim(this) / 100f);
+        wallpaperDim.setAlpha(htmlHome && !htmlHomeFailed ? 0f : WallpaperStore.dim(this) / 100f);
         if (WallpaperStore.hasImage(this)) {
             WallpaperStore.loadImageAsync(this, bitmap -> {
                 if (isFinishing() || wallpaper == null || bitmap == null) return;
@@ -815,9 +854,20 @@ public final class LauncherActivity extends Activity implements
         return super.dispatchTouchEvent(event);
     }
 
+    @Override protected void onPause() {
+        super.onPause();
+        if (homeWebView != null && htmlHome && !htmlHomeFailed) {
+            homeWebView.evaluateJavascript("window.NovaHome&&NovaHome.pause()", null);
+        }
+    }
+
     @Override protected void onResume() {
         super.onResume();
         CrashLog.showIfAny(this);
+        if (homeWebView != null && htmlHome && !htmlHomeFailed) {
+            homeWebView.evaluateJavascript("window.NovaHome&&NovaHome.resume()", null);
+            pushHomeState();
+        }
         if (FocusLock.active(this)) FocusLock.enter(this);
         GameMode.onHome(this);
         if (drawer != null && drawer.getVisibility() == View.GONE && drawerProgress > 0.02f) {
@@ -871,4 +921,112 @@ public final class LauncherActivity extends Activity implements
         if (catalog != null) catalog.close();
         super.onDestroy();
     }
+    private void bridgeOpenApp(String pkg, String cls) {
+        String label = pkg;
+        if (catalog != null) {
+            for (AppCatalog.AppEntry e : catalog.cachedApps()) {
+                if (e.packageName.equals(pkg) && e.className.equals(cls)) { label = e.label; break; }
+            }
+        }
+        launchItem(LauncherItem.app(pkg, cls, label), null);
+    }
+
+    private final class HomeBridge {
+        @android.webkit.JavascriptInterface public void openApp(String pkg, String cls) {
+            runOnUiThread(() -> bridgeOpenApp(pkg, cls));
+        }
+        @android.webkit.JavascriptInterface public void openDrawer() {
+            runOnUiThread(() -> LauncherActivity.this.openDrawer());
+        }
+        @android.webkit.JavascriptInterface public void openSettings() {
+            runOnUiThread(() -> startActivity(new Intent(LauncherActivity.this, LiteActivity.class)));
+        }
+        @android.webkit.JavascriptInterface public void itemMenu(String pkg, String cls, int x, int y) {
+            runOnUiThread(() -> {
+                String label = pkg;
+                if (catalog != null) {
+                    for (AppCatalog.AppEntry e : catalog.cachedApps()) {
+                        if (e.packageName.equals(pkg) && e.className.equals(cls)) { label = e.label; break; }
+                    }
+                }
+                showItemMenu(LauncherItem.app(pkg, cls, label), homeWebView);
+            });
+        }
+        @android.webkit.JavascriptInterface public void swipeLock(boolean lock) {
+            htmlSwipeLock = lock;
+        }
+        @android.webkit.JavascriptInterface public void ready() {
+            runOnUiThread(LauncherActivity.this::pushHomeState);
+        }
+    }
+
+    private void fallbackToNativeHome() {
+        if (htmlHomeFailed) return;
+        htmlHomeFailed = true;
+        if (homeWebView != null) homeWebView.setVisibility(View.GONE);
+        if (homeHeader != null) homeHeader.setVisibility(View.VISIBLE);
+        if (workspace != null) workspace.setVisibility(View.VISIBLE);
+        if (pageDots != null) pageDots.setVisibility(View.VISIBLE);
+        applyWallpaper();
+    }
+
+    private void pushHomeState() {
+        if (homeWebView == null || !htmlHome || htmlHomeFailed) return;
+        String accent = String.format("#%06X", NovaTheme.ACCENT & 0xFFFFFF);
+        homeWebView.evaluateJavascript("window.NovaHome&&NovaHome.setAccent('" + accent + "')", null);
+        homeWebView.evaluateJavascript("window.NovaHome&&NovaHome.setWallpaperDim(" + WallpaperStore.dim(this) + ")", null);
+        String hhmm = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(new java.util.Date());
+        String date = new java.text.SimpleDateFormat("EEE, d MMM", java.util.Locale.US).format(new java.util.Date());
+        homeWebView.evaluateJavascript("window.NovaHome&&NovaHome.setClock('" + hhmm + "','" + date + "')", null);
+        final java.util.List<AppCatalog.AppEntry> entries = catalog == null
+                ? java.util.Collections.<AppCatalog.AppEntry>emptyList() : catalog.cachedApps();
+        new Thread(() -> {
+            StringBuilder sb = new StringBuilder("[");
+            boolean first = true;
+            for (AppCatalog.AppEntry e : entries) {
+                if (!first) sb.append(",");
+                first = false;
+                sb.append("{\"label\":").append(org.json.JSONObject.quote(e.label))
+                        .append(",\"pkg\":").append(org.json.JSONObject.quote(e.packageName))
+                        .append(",\"cls\":").append(org.json.JSONObject.quote(e.className))
+                        .append(",\"icon\":\"").append(homeIconDataUri(e)).append("\"}");
+            }
+            sb.append("]");
+            final String json = sb.toString();
+            runOnUiThread(() -> {
+                if (homeWebView != null) {
+                    homeWebView.evaluateJavascript("window.NovaHome&&NovaHome.setApps(" + json + ")", null);
+                }
+            });
+        }).start();
+    }
+
+    private String homeIconDataUri(AppCatalog.AppEntry e) {
+        String key = e.key();
+        String cached = homeIconCache.get(key);
+        if (cached != null) return cached;
+        int[] palette = {0xFF3E6B4F, 0xFF8A4B2F, 0xFF33506E, 0xFF6E5A33, 0xFF5B3A63,
+                0xFF2F6B66, 0xFF6E3346, 0xFF4A5058};
+        int color = palette[Math.abs((e.packageName + e.className).hashCode()) % palette.length];
+        Bitmap bmp = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas canvas = new android.graphics.Canvas(bmp);
+        android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        p.setColor(color);
+        canvas.drawRoundRect(new android.graphics.RectF(0, 0, 96, 96), 20, 20, p);
+        String letter = e.label == null || e.label.isEmpty() ? "?"
+                : e.label.substring(0, 1).toUpperCase(java.util.Locale.US);
+        p.setColor(0xFFFFFFFF);
+        p.setTextAlign(android.graphics.Paint.Align.CENTER);
+        p.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        p.setTextSize(44);
+        canvas.drawText(letter, 48, 48 - (p.descent() + p.ascent()) / 2, p);
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
+        bmp.recycle();
+        String uri = "data:image/png;base64,"
+                + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP);
+        homeIconCache.put(key, uri);
+        return uri;
+    }
+
 }

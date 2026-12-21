@@ -115,6 +115,13 @@ public final class LiteActivity extends Activity {
                     .putBoolean("qc_solid", !qcSolid).apply();
             build();
         });
+        final boolean htmlHomePref = getSharedPreferences("nova_home", MODE_PRIVATE)
+                .getBoolean("html_home", true);
+        row("HTML home", htmlHomePref ? "On" : "Off", htmlHomePref, () -> {
+            getSharedPreferences("nova_home", MODE_PRIVATE).edit()
+                    .putBoolean("html_home", !htmlHomePref).apply();
+            build();
+        });
         final boolean circle = getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE)
                 .getBoolean("island_circle", false);
         row("Circle island", circle ? "On" : "Off", circle, () -> {
