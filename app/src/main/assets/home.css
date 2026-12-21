@@ -192,3 +192,16 @@ body.searching #head,body.searching #strip,body.searching #pager,body.searching 
 .bub:nth-child(3){left:48%;animation-delay:1.3s}.bub:nth-child(4){left:66%;animation-delay:.4s;width:6px;height:6px}
 .bub:nth-child(5){left:84%;animation-delay:1.9s}
 @keyframes bubbleUp{0%{transform:translateY(0);opacity:0}15%{opacity:.85}100%{transform:translateY(-64px);opacity:0}}
+
+/* island v3: one morphing surface (bezel circle -> pill -> expanded) */
+#islandWrap{align-items:stretch}
+#island{display:flex;flex-direction:column;background:#000;border:1px solid var(--line);border-radius:999px;padding:7px 14px;min-height:34px;overflow:hidden;
+  transition:width .5s cubic-bezier(.3,1.3,.35,1),border-radius .5s cubic-bezier(.3,1.3,.35,1),padding .3s ease,transform .18s cubic-bezier(.3,1.2,.4,1),box-shadow .3s ease}
+#islPillRow{display:flex;align-items:center;justify-content:center;gap:8px;min-height:22px;pointer-events:auto;cursor:pointer}
+#islandPanel{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .5s cubic-bezier(.3,1.3,.35,1),opacity .3s ease}
+#islandPanelInner{overflow:hidden;min-height:0}
+#islandWrap.open #island{border-radius:26px;padding:12px 14px 14px}
+#islandWrap.open #islandPanel{grid-template-rows:1fr;opacity:1}
+#islandWrap.merged #island{width:38px;height:38px;min-height:38px;border-radius:50%;padding:0;margin:0 auto;justify-content:center}
+#islandWrap.merged #islText,#islandWrap.merged #islEq{opacity:0;width:0;overflow:hidden;margin:0}
+#islandWrap.merged #islandPanel{display:none}

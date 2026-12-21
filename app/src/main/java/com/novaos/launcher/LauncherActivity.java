@@ -1002,11 +1002,16 @@ public final class LauncherActivity extends Activity implements
             DynamicIslandService.seekToFraction(fraction);
         }
         @android.webkit.JavascriptInterface public void cycleIsland(int dir) {
-            IslandOverlayService.cycleIslandPublic(dir);
-            pushIslandState();
+            runOnUiThread(() -> {
+                IslandOverlayService.cycleIslandPublic(dir);
+                pushIslandState();
+            });
         }
         @android.webkit.JavascriptInterface public void hideIsland() {
-            IslandOverlayService.hideIslandPublic();
+            runOnUiThread(() -> {
+                IslandOverlayService.hideIslandPublic();
+                pushIslandState();
+            });
         }
         @android.webkit.JavascriptInterface public void timerToggle() {
             if (DynamicIslandService.timerRunning(LauncherActivity.this)) {
@@ -1149,6 +1154,56 @@ public final class LauncherActivity extends Activity implements
         }
         org.json.JSONObject o = new org.json.JSONObject();
         try {
+            org.json.JSONArray orderArr = new org.json.JSONArray();
+            org.json.JSONObject kindsObj = new org.json.JSONObject();
+            for (String k : available) {
+                orderArr.put(k);
+                org.json.JSONObject kd = new org.json.JSONObject();
+                kd.put("kind", k);
+                if ("recording".equals(k)) {
+                    kd.put("title", "Screen recording");
+                } else if ("timer".equals(k)) {
+                    kd.put("title", st.timerLabel);
+                    kd.put("detail", st.pomodoroLabel != null ? st.pomodoroLabel : "Timer");
+                    kd.put("timerRunning", st.timerRunning);
+                } else if ("music".equals(k)) {
+                    kd.put("title", st.musicTitle);
+                    kd.put("detail", st.musicPlaying ? "Now playing" : "Paused");
+                    kd.put("playing", st.musicPlaying);
+                    kd.put("seek", st.seekFraction);
+                    kd.put("posMs", st.musicPositionMs);
+                    kd.put("durMs", st.musicDurationMs);
+                    kd.put("pkg", st.musicPackage == null ? "" : st.musicPackage);
+                    kd.put("art", artUri);
+                    kd.put("prevLine", st.musicPrevLyrics == null ? "" : st.musicPrevLyrics);
+                    kd.put("line", st.musicLyrics == null ? "" : st.musicLyrics);
+                    kd.put("nextLine", st.musicNextLyrics == null ? "" : st.musicNextLyrics);
+                    org.json.JSONArray kc = new org.json.JSONArray();
+                    if (st.customActionLabels != null) {
+                        for (String label : st.customActionLabels) kc.put(label);
+                    }
+                    kd.put("custom", kc);
+                } else if ("charging".equals(k)) {
+                    kd.put("title", "Charging");
+                    kd.put("detail", percent >= 0 ? percent + "% \u00B7 plugged in" : "Plugged in");
+                    kd.put("percent", percent);
+                    kd.put("charging", true);
+                    kd.put("volts", volts);
+                    kd.put("watts", watts);
+                    kd.put("temp", temp);
+                } else if ("notification".equals(k)) {
+                    kd.put("title", st.notificationTitle);
+                    kd.put("detail", st.notificationDetail != null ? st.notificationDetail : "");
+                    kd.put("canReply", st.notificationCanReply);
+                } else {
+                    kd.put("title", "Battery");
+                    kd.put("detail", percent >= 0 ? percent + "%" : "");
+                    kd.put("percent", percent);
+                }
+                kindsObj.put(k, kd);
+            }
+            o.put("order", orderArr);
+            o.put("kinds", kindsObj);
             o.put("kind", kind);
             o.put("title", title);
             o.put("detail", detail == null ? "" : detail);

@@ -216,55 +216,23 @@
   });
   document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 
-  /* ---------------- HTML island (home only; native island outside home) ---------------- */
-  var islWrap = $('islandWrap'), islBtn = $('island'), islIcon = $('islIcon'),
-      islTitle = $('islTitle'), islDetail = $('islDetail'),
+  /* ---------------- HTML island v3: one morphing surface (bezel -> pill -> expanded) ---------------- */
+  var islWrap = $('islandWrap'), islBox = $('island'), islPillRow = $('islPillRow'),
+      islIcon = $('islIcon'), islTitle = $('islTitle'), islDetail = $('islDetail'),
       islPanelTitle = $('islPanelTitle'), islPanelDetail = $('islPanelDetail'),
-      islPlay = $('islPlay'), islPct = $('islPct'),
-      islEq = $('islEq'), islCharge = $('islCharge'), islTimerToggle = $('islTimerToggle');
-  var islOpen = false;
+      islArt = $('islArt'), islPrevLine = $('islPrevLine'), islLine = $('islLine'),
+      islNextLine = $('islNextLine'), islWave = $('islWave'),
+      islCur = $('islCur'), islDur = $('islDur'), islPlay = $('islPlay'),
+      islEq = $('islEq'), islPct = $('islPct'), islStats = $('islStats'),
+      islCustom = $('islCustom'), islReplyRow = $('islReplyRow'),
+      islTimerToggle = $('islTimerToggle'), islChargeEl = $('islCharge');
+  var islCtx = islWave ? islWave.getContext('2d') : null;
+  var islOpen = false, islData = null, islKindSel = null, islPhase = 0, islWaveRaf = 0,
+      islWaveDrag = false, islSeekFrac = 0, islPosMs = 0, islDurMs = 0,
+      islPlaying = false, islPkg = '', islAccent = '#FFB224', islCustomKey = '', islIdleTimer = 0;
   var KIND_ICON = { charging: '\u26A1', music: '\u266A', timer: '\u25F7', notification: '\u25CF', recording: '\u25CF', battery: '\u25B0' };
-  var islSwipeFired = false, islDownX = 0, islDownY = 0, islLpTimer = 0;
-  islBtn.addEventListener('pointerdown', function (e) {
-    islDownX = e.clientX; islDownY = e.clientY; islSwipeFired = false;
-    clearTimeout(islLpTimer);
-    islLpTimer = setTimeout(function () { islSwipeFired = true; bridge('hideIsland'); }, 900);
-  });
-  islBtn.addEventListener('pointerup', function (e) {
-    clearTimeout(islLpTimer);
-    var dx = e.clientX - islDownX, dy = e.clientY - islDownY;
-    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) {
-      islSwipeFired = true;
-      bridge('cycleIsland', dx < 0 ? 1 : -1);
-    } else if (dy > 40 && dy > Math.abs(dx) * 1.4) {
-      islSwipeFired = true;
-      bridge('openQc');
-    }
-  });
-  islBtn.addEventListener('pointercancel', function () { clearTimeout(islLpTimer); });
-  islBtn.addEventListener('click', function () {
-    if (islSwipeFired) { islSwipeFired = false; return; }
-    if (islWrap.classList.contains('merged')) {
-      islWrap.classList.remove('merged');
-      armIslIdle();
-      return;
-    }
-    islOpen = !islOpen;
-    islWrap.classList.toggle('open', islOpen);
-    if (!islOpen) armIslIdle(); else clearTimeout(islIdleTimer);
-  });
-  $('islPrev').addEventListener('click', function () { bridge('prev'); });
-  $('islNext').addEventListener('click', function () { bridge('next'); });
-  islPlay.addEventListener('click', function () { bridge('playPause'); });
-  var islWave = $('islWave'), islCtx = islWave ? islWave.getContext('2d') : null;
-  var islArt = $('islArt'), islPrevLine = $('islPrevLine'), islLine = $('islLine'),
-      islNextLine = $('islNextLine'), islCustom = $('islCustom'), islStats = $('islStats'),
-      islReplyRow = $('islReplyRow'), islCur = $('islCur'), islDur = $('islDur');
-  var islSeekFrac = 0, islWaveDrag = false, islWaveRaf = 0, islPhase = 0,
-      islPlaying = false, islDurMs = 0, islPosMs = 0, islPkg = '', islAccent = '#FFB224';
-  var islIdleTimer = 0, islCustomKey = '';
-  var _sa = window.NovaHome.setAccent;
-  window.NovaHome.setAccent = function (c) { if (_sa) _sa(c); islAccent = c || islAccent; };
+  var _sa3 = window.NovaHome.setAccent;
+  window.NovaHome.setAccent = function (c) { if (_sa3) _sa3(c); islAccent = c || islAccent; };
   function setLine(el, txt) { if (!el) return; el.textContent = txt || ''; el.style.display = txt ? '' : 'none'; }
   function armIslIdle() {
     clearTimeout(islIdleTimer);
@@ -329,52 +297,110 @@
     islWave.addEventListener('pointerup', function () { if (islWaveDrag) { islWaveDrag = false; bridge('seekTo', islSeekFrac); } });
     islWave.addEventListener('pointercancel', function () { islWaveDrag = false; });
   }
-  var bStop = $('islStop'), bOpen = $('islOpen'), bQuick = $('islQuick'), bDismiss = $('islDismiss');
-  if (bStop) bStop.addEventListener('click', function () { bridge('stopIsland'); });
-  if (bOpen) bOpen.addEventListener('click', function () { bridge('openPackage', islPkg); });
-  if (bQuick) bQuick.addEventListener('click', function () { bridge('openQc'); });
-  if (bDismiss) bDismiss.addEventListener('click', function () { bridge('dismissNotification'); });
-  var islSendBtn = $('islSend');
-  var islTimerBtn = $('islTimerToggle');
-  if (islTimerBtn) islTimerBtn.addEventListener('click', function () { bridge('timerToggle'); });
-  var islStop2 = $('islStop2');
-  if (islStop2) islStop2.addEventListener('click', function () { bridge('stopIsland'); });
-  if (islSendBtn) islSendBtn.addEventListener('click', function () {
-    var v = $('islReply') ? $('islReply').value : '';
-    if (v) { bridge('reply', v); $('islReply').value = ''; }
+  function onBtn(id, fn) { var b = $(id); if (b) b.addEventListener('click', fn); }
+  onBtn('islPrev', function () { bridge('prev'); });
+  onBtn('islNext', function () { bridge('next'); });
+  onBtn('islPlay', function () { bridge('playPause'); });
+  onBtn('islStop', function () { bridge('stopIsland'); });
+  onBtn('islStop2', function () { bridge('stopIsland'); });
+  onBtn('islOpen', function () { bridge('openPackage', islPkg); });
+  onBtn('islQuick', function () { bridge('openQc'); });
+  onBtn('islDismiss', function () { bridge('dismissNotification'); });
+  onBtn('islTimerToggle', function () { bridge('timerToggle'); });
+  onBtn('islSend', function () {
+    var inp = $('islReply');
+    if (inp && inp.value) { bridge('reply', inp.value); inp.value = ''; }
   });
-
-  window.NovaHome.setIsland = function (s) {
-    if (!s) return;
-    islWrap.setAttribute('data-kind', s.kind || 'battery');
-    islWrap.style.display = s.hidden ? 'none' : '';
-    if (islTimerToggle) islTimerToggle.textContent = s.timerRunning ? 'Pause' : 'Resume';
-    if (islWrap.getAttribute('data-kind') !== (s.kind || 'battery')) {
-      islBtn.classList.remove('bump'); void islBtn.offsetWidth; islBtn.classList.add('bump');
+  var islSwipeFired = false, islDownX = 0, islDownY = 0, islLpTimer = 0;
+  islPillRow.addEventListener('pointerdown', function (e) {
+    islDownX = e.clientX; islDownY = e.clientY; islSwipeFired = false;
+    clearTimeout(islLpTimer);
+    islLpTimer = setTimeout(function () { islSwipeFired = true; bridge('hideIsland'); }, 900);
+  });
+  islPillRow.addEventListener('pointerup', function (e) {
+    clearTimeout(islLpTimer);
+    var dx = e.clientX - islDownX, dy = e.clientY - islDownY;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      islSwipeFired = true;
+      var cur = islWrap.getAttribute('data-kind');
+      if (cur === 'notification') {
+        bridge('cycleIsland', dx < 0 ? 1 : -1);
+      } else if (islData && islData.order && islData.order.length > 1) {
+        var idx = islData.order.indexOf(cur);
+        var nxt = islData.order[(idx + (dx < 0 ? 1 : -1) + islData.order.length) % islData.order.length];
+        islKindSel = nxt;
+        renderIsland();
+      } else {
+        bridge('cycleIsland', dx < 0 ? 1 : -1);
+      }
+    } else if (dy > 40 && dy > Math.abs(dx) * 1.4) {
+      islSwipeFired = true;
+      bridge('openQc');
     }
-    islIcon.textContent = KIND_ICON[s.kind] || '\u25CF';
-    islIcon.style.color = s.kind === 'recording' ? '#FF6B6B' : '';
-    islTitle.textContent = s.title || 'NOVA';
-    islDetail.textContent = s.detail || '';
-    islPanelTitle.textContent = s.title || 'NOVA';
-    islPanelDetail.textContent = s.detail || '';
-    islBtn.classList.toggle('glow', !!(s.charging && s.kind === 'charging'));
-    islPlay.textContent = s.playing ? 'Pause' : 'Play';
-    islPlaying = !!s.playing;
-    islPkg = s.pkg || '';
-    if (s.posMs != null) islPosMs = s.posMs;
-    if (s.durMs != null) islDurMs = s.durMs;
-    if (s.kind === 'music') { ensureWaveLoop(); if (islCur) islCur.textContent = fmtClock(islPosMs); if (islDur) islDur.textContent = fmtClock(islDurMs); }
-    if (islArt) { if (s.art) { islArt.src = s.art; islArt.style.display = ''; } else { islArt.style.display = 'none'; } }
-    setLine(islPrevLine, s.prevLine); setLine(islLine, s.line); setLine(islNextLine, s.nextLine);
-    if (islStats) islStats.textContent = [s.volts, s.watts, s.temp].filter(Boolean).join('  \u00B7  ');
-    if (islReplyRow) islReplyRow.style.display = s.canReply ? 'flex' : 'none';
-    var ck = (s.custom || []).join('|');
+  });
+  islPillRow.addEventListener('pointercancel', function () { clearTimeout(islLpTimer); });
+  islPillRow.addEventListener('click', function () {
+    if (islSwipeFired) { islSwipeFired = false; return; }
+    if (islWrap.classList.contains('merged')) {
+      islWrap.classList.remove('merged');
+      armIslIdle();
+      return;
+    }
+    islOpen = !islOpen;
+    islWrap.classList.toggle('open', islOpen);
+    if (!islOpen) armIslIdle(); else clearTimeout(islIdleTimer);
+  });
+  function renderIsland() {
+    var s = islData || {};
+    var kinds = s.kinds || null;
+    var kind = null;
+    if (kinds) {
+      if (islKindSel && kinds[islKindSel]) kind = islKindSel;
+      else if (s.kind && kinds[s.kind]) kind = s.kind;
+      else if (s.order && s.order.length) kind = s.order[0];
+    }
+    var d = (kind && kinds && kinds[kind]) ? kinds[kind] : s;
+    kind = kind || d.kind || 'battery';
+    if (islKindSel && !(kinds && kinds[islKindSel])) islKindSel = null;
+    islWrap.setAttribute('data-kind', kind);
+    islWrap.style.display = s.hidden ? 'none' : '';
+    islIcon.textContent = KIND_ICON[kind] || '\u25CF';
+    islIcon.style.color = kind === 'recording' ? '#FF6B6B' : '';
+    var title = d.title || s.title || 'NOVA';
+    var detail = d.detail != null ? d.detail : (s.detail || '');
+    islTitle.textContent = title;
+    islDetail.textContent = detail;
+    islPanelTitle.textContent = title;
+    islPanelDetail.textContent = detail;
+    islBtnGlow(kind, d);
+    islPlaying = !!(d.playing != null ? d.playing : s.playing);
+    islPlay.textContent = islPlaying ? 'Pause' : 'Play';
+    if (islEq) islEq.style.display = (kind === 'music' && islPlaying) ? 'flex' : 'none';
+    islPkg = d.pkg || s.pkg || '';
+    if (d.posMs != null || s.posMs != null) islPosMs = d.posMs != null ? d.posMs : s.posMs;
+    if (d.durMs != null || s.durMs != null) islDurMs = d.durMs != null ? d.durMs : s.durMs;
+    if (kind === 'music') {
+      ensureWaveLoop();
+      if (islCur) islCur.textContent = fmtClock(islPosMs);
+      if (islDur) islDur.textContent = fmtClock(islDurMs);
+    }
+    if (islArt) {
+      var art = d.art != null ? d.art : s.art;
+      if (art) { islArt.src = art; islArt.style.display = ''; } else { islArt.style.display = 'none'; }
+    }
+    setLine(islPrevLine, d.prevLine != null ? d.prevLine : s.prevLine);
+    setLine(islLine, d.line != null ? d.line : s.line);
+    setLine(islNextLine, d.nextLine != null ? d.nextLine : s.nextLine);
+    if (islTimerToggle) islTimerToggle.textContent = d.timerRunning ? 'Pause' : 'Resume';
+    if (islStats) islStats.textContent = [d.volts, d.watts, d.temp].filter(Boolean).join('  \u00B7  ');
+    if (islReplyRow) islReplyRow.style.display = d.canReply ? 'flex' : 'none';
+    var lbls = d.custom || s.custom || [];
+    var ck = kind + '|' + lbls.join('|');
     if (ck !== islCustomKey) {
       islCustomKey = ck;
       if (islCustom) {
         islCustom.innerHTML = '';
-        (s.custom || []).forEach(function (label, idx) {
+        lbls.forEach(function (label, idx) {
           var b = document.createElement('button');
           b.className = 'islPill';
           b.textContent = label;
@@ -383,16 +409,23 @@
         });
       }
     }
+    if (kind === 'charging' && d.percent != null && d.percent >= 0) {
+      if (islPct) islPct.textContent = d.percent + '%';
+    }
+    if (!islWaveDrag) {
+      var sf = d.seek != null ? d.seek : s.seek;
+      if (sf != null && sf >= 0) { islSeekFrac = sf; drawWave(); }
+    }
     armIslIdle();
-    if (islEq) islEq.style.display = (s.kind === 'music' && s.playing) ? 'flex' : 'none';
-    if (s.percent != null && s.percent >= 0) islPct.textContent = s.percent + '%';
-    if (islCharge && s.percent != null && s.percent >= 0) {
-      islCharge.style.setProperty('--lvl', Math.max(4, Math.min(96, s.percent)) + '%');
-    }
-    if (!islWaveDrag && s.seek != null && s.seek >= 0) {
-      islSeekFrac = s.seek;
-      drawWave();
-    }
+  }
+  function islBtnGlow(kind, d) {
+    islBox.classList.toggle('glow', kind === 'charging');
+  }
+  window.NovaHome.setIsland = function (s) {
+    if (!s) return;
+    islData = s;
+    if (islKindSel && !(s.kinds && s.kinds[islKindSel])) islKindSel = null;
+    renderIsland();
   };
 
   buildRail();

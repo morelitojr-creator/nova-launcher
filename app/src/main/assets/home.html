@@ -10,43 +10,46 @@
 <body>
 <div id="scrim"></div>
 <div id="islandWrap">
-  <button id="island" aria-label="Dynamic Island">
-    <span id="islIcon">&#9679;</span>
-    <span id="islText"><b id="islTitle">NOVA</b><small id="islDetail"></small></span>
-    <span id="islEq"><i></i><i></i><i></i></span>
-  </button>
-  <div id="islandPanel">
-    <div id="islPanelTitle">NOVA</div>
-    <div id="islPanelDetail" class="dim"></div>
-    <div id="islMusic">
-      <div id="islHero">
-        <img id="islArt" alt="">
-        <div class="islHeroText">
-          <div id="islPrevLine" class="dim islLine"></div>
-          <div id="islLine" class="islLineNow"></div>
-          <div id="islNextLine" class="dim islLine"></div>
+  <div id="island">
+    <div id="islPillRow">
+      <span id="islIcon">&#9679;</span>
+      <span id="islText"><b id="islTitle">NOVA</b><small id="islDetail"></small></span>
+      <span id="islEq"><i></i><i></i><i></i></span>
+    </div>
+    <div id="islandPanel"><div id="islandPanelInner">
+      <div id="islPanelTitle">NOVA</div>
+      <div id="islPanelDetail" class="dim"></div>
+      <div id="islMusic">
+        <div id="islHero">
+          <img id="islArt" alt="">
+          <div class="islHeroText">
+            <div id="islPrevLine" class="dim islLine"></div>
+            <div id="islLine" class="islLineNow"></div>
+            <div id="islNextLine" class="dim islLine"></div>
+          </div>
+        </div>
+        <canvas id="islWave" width="640" height="56"></canvas>
+        <div class="islTimes"><span id="islCur">0:00</span><span id="islDur">0:00</span></div>
+        <div class="islTransport">
+          <button id="islPrev">Prev</button>
+          <button id="islPlay">Play</button>
+          <button id="islNext">Next</button>
         </div>
       </div>
-      <canvas id="islWave" width="640" height="56"></canvas>
-      <div class="islTimes"><span id="islCur">0:00</span><span id="islDur">0:00</span></div>
-      <div class="islTransport">
-        <button id="islPrev">Prev</button>
-        <button id="islPlay">Play</button>
-        <button id="islNext">Next</button>
-      </div>
-      <div id="islCustom"></div>
-      <div id="islReplyRow"><input id="islReply" type="text" placeholder="Reply" autocomplete="off"><button id="islSend">Send</button></div>
-    </div>
-    <div id="islTimerRow"><button id="islTimerToggle">Pause</button><button id="islStop2">Stop</button></div>
+      <div id="islTimerRow"><button id="islTimerToggle">Pause</button><button id="islStop2">Stop</button></div>
+      <div id="islCharge"><i class="bub"></i><i class="bub"></i><i class="bub"></i><i class="bub"></i><i class="bub"></i><span id="islPct">--%</span><span class="dim">Charging</span><span id="islStats" class="dim"></span></div>
       <div class="islTransport">
         <button id="islStop">Stop</button>
         <button id="islOpen">Open</button>
         <button id="islQuick">QC</button>
         <button id="islDismiss">Dismiss</button>
       </div>
-    <div id="islCharge"><i class="bub"></i><i class="bub"></i><i class="bub"></i><i class="bub"></i><i class="bub"></i><span id="islPct">--%</span><span class="dim">Charging</span><span id="islStats" class="dim"></span></div>
+      <div id="islCustom"></div>
+      <div id="islReplyRow"><input id="islReply" type="text" placeholder="Reply" autocomplete="off"><button id="islSend">Send</button></div>
+    </div></div>
   </div>
 </div>
+
 <main id="home">
 
   <header id="head">
