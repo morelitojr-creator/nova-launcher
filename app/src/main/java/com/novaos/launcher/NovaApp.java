@@ -6,6 +6,7 @@ import android.app.Application;
 public final class NovaApp extends Application {
     @Override public void onCreate() {
         super.onCreate();
+        CrashLog.install(this);
         NovaType.init(this);
         NovaTheme.refresh(this);
     }
