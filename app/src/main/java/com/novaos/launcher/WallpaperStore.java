@@ -34,6 +34,11 @@ final class WallpaperStore {
             {0xFF17121E, 0xFF30243C},
             {0xFF0D1714, 0xFF20362C}
     };
+    static final int[] STOCK = {
+            R.drawable.wallpaper_stock_1, R.drawable.wallpaper_stock_2,
+            R.drawable.wallpaper_stock_3, R.drawable.wallpaper_stock_4,
+            R.drawable.wallpaper_stock_5, R.drawable.wallpaper_stock_6
+    };
     private static final String PREFS = "nova_home";
     private static final String MODE = "wall_mode";
     private static final String SOLID = "wall_solid";
@@ -42,6 +47,7 @@ final class WallpaperStore {
     private static final String BLUR = "drawer_blur";
     private static final String PARALLAX = "wall_parallax";
     private static final String IMAGE = "launcher_wallpaper.jpg";
+    private static final String STOCK_INDEX = "wall_stock";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile Bitmap cachedWallpaper;
     private static volatile long cachedWallpaperModified;
@@ -93,6 +99,35 @@ final class WallpaperStore {
     }
 
     static void setImageMode(Context context) { prefs(context).edit().putString(MODE, "image").apply(); }
+
+    static int stockIndex(Context context) {
+        return prefs(context).getInt(STOCK_INDEX, -1);
+    }
+
+    /** Copies a bundled stock wallpaper into the image slot (same pipeline as a picked image). */
+    static void setStock(final Context context, final int index) {
+        if (index < 0 || index >= STOCK.length) return;
+        final Context app = context.getApplicationContext();
+        WORKER.execute(() -> {
+            boolean ok = false;
+            Bitmap decoded = null;
+            try {
+                decoded = BitmapFactory.decodeResource(app.getResources(), STOCK[index]);
+                if (decoded != null) {
+                    File out = new File(app.getFilesDir(), IMAGE);
+                    try (BufferedOutputStream stream = new BufferedOutputStream(new FileOutputStream(out))) {
+                        ok = decoded.compress(Bitmap.CompressFormat.JPEG, 88, stream);
+                    }
+                }
+            } catch (Exception | OutOfMemoryError ignored) { }
+            finally { if (decoded != null && !decoded.isRecycled()) decoded.recycle(); }
+            if (ok) {
+                cachedWallpaper = null;
+                cachedWallpaperModified = 0L;
+                prefs(app).edit().putString(MODE, "image").putInt(STOCK_INDEX, index).apply();
+            }
+        });
+    }
 
     static void loadImageAsync(Context context, BitmapCallback callback) {
         final File file = new File(context.getFilesDir(), IMAGE);
@@ -170,7 +205,7 @@ final class WallpaperStore {
             if (ok) {
                 cachedWallpaper = null;
                 cachedWallpaperModified = 0L;
-                prefs(app).edit().putString(MODE, "image").apply();
+                prefs(app).edit().putString(MODE, "image").remove(STOCK_INDEX).apply();
             }
             final boolean result = ok;
             if (callback != null) MAIN.post(() -> callback.onFinished(result));

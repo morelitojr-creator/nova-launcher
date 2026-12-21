@@ -9,6 +9,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.CheckBox;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -109,6 +110,33 @@ public final class WallpaperActivity extends Activity {
 
         section("IMAGE");
         row("Pick image", "", false, this::pickImage);
+        for (int i = 0; i < WallpaperStore.STOCK.length; i++) {
+            final int index = i;
+            LinearLayout stockRow = new LinearLayout(this);
+            stockRow.setGravity(Gravity.CENTER_VERTICAL);
+            stockRow.setPadding(dp(14), dp(9), dp(14), dp(9));
+            stockRow.setBackground(NovaTheme.pill(this, 16, NovaTheme.SOFT_SURFACE, 0));
+            ImageView thumb = new ImageView(this);
+            thumb.setImageResource(WallpaperStore.STOCK[i]);
+            thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            thumb.setContentDescription("Stock " + (i + 1));
+            LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(dp(46), dp(46));
+            thumbLp.rightMargin = dp(12);
+            stockRow.addView(thumb, thumbLp);
+            TextView stockLabel = text("Stock " + (i + 1), 14, NovaTheme.TEXT, true);
+            stockRow.addView(stockLabel, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            if ("image".equals(WallpaperStore.mode(this))
+                    && WallpaperStore.stockIndex(this) == i) {
+                stockRow.addView(text("\u2713", 18, NovaTheme.ACCENT, true));
+            }
+            stockRow.setClickable(true);
+            stockRow.setOnClickListener(v -> {
+                WallpaperStore.setStock(this, index);
+                build();
+            });
+            addCard(stockRow);
+        }
 
         section("APPEARANCE");
         addDimRow();
