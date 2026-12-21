@@ -215,18 +215,107 @@
   var islWrap = $('islandWrap'), islBtn = $('island'), islIcon = $('islIcon'),
       islTitle = $('islTitle'), islDetail = $('islDetail'),
       islPanelTitle = $('islPanelTitle'), islPanelDetail = $('islPanelDetail'),
-      islSeek = $('islSeek'), islPlay = $('islPlay'), islPct = $('islPct'),
+      islPlay = $('islPlay'), islPct = $('islPct'),
       islEq = $('islEq'), islCharge = $('islCharge');
   var islOpen = false;
   var KIND_ICON = { charging: '\u26A1', music: '\u266A', timer: '\u25F7', notification: '\u25CF', recording: '\u25CF', battery: '\u25B0' };
   islBtn.addEventListener('click', function () {
+    if (islWrap.classList.contains('merged')) {
+      islWrap.classList.remove('merged');
+      armIslIdle();
+      return;
+    }
     islOpen = !islOpen;
     islWrap.classList.toggle('open', islOpen);
+    if (!islOpen) armIslIdle(); else clearTimeout(islIdleTimer);
   });
   $('islPrev').addEventListener('click', function () { bridge('prev'); });
   $('islNext').addEventListener('click', function () { bridge('next'); });
   islPlay.addEventListener('click', function () { bridge('playPause'); });
-  islSeek.addEventListener('input', function () { bridge('seekTo', islSeek.value / 1000); });
+  var islWave = $('islWave'), islCtx = islWave ? islWave.getContext('2d') : null;
+  var islArt = $('islArt'), islPrevLine = $('islPrevLine'), islLine = $('islLine'),
+      islNextLine = $('islNextLine'), islCustom = $('islCustom'), islStats = $('islStats'),
+      islReplyRow = $('islReplyRow'), islCur = $('islCur'), islDur = $('islDur');
+  var islSeekFrac = 0, islWaveDrag = false, islWaveRaf = 0, islPhase = 0,
+      islPlaying = false, islDurMs = 0, islPosMs = 0, islPkg = '', islAccent = '#FFB224';
+  var islIdleTimer = 0, islCustomKey = '';
+  var _sa = window.NovaHome.setAccent;
+  window.NovaHome.setAccent = function (c) { if (_sa) _sa(c); islAccent = c || islAccent; };
+  function setLine(el, txt) { if (!el) return; el.textContent = txt || ''; el.style.display = txt ? '' : 'none'; }
+  function armIslIdle() {
+    clearTimeout(islIdleTimer);
+    islIdleTimer = setTimeout(function () { if (!islOpen) islWrap.classList.add('merged'); }, 5000);
+  }
+  function fmtClock(ms) { var s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
+  function drawWave() {
+    if (!islCtx) return;
+    var w = islWave.width, h = islWave.height, cy = h / 2, amp = h * 0.30, lam = Math.max(70, w / 5);
+    islCtx.clearRect(0, 0, w, h);
+    function waveY(x) { return cy + Math.sin((x / lam) * Math.PI * 2 + islPhase * Math.PI * 2) * amp; }
+    islCtx.beginPath();
+    islCtx.moveTo(0, waveY(0));
+    for (var x = 8; x <= w; x += 8) islCtx.lineTo(x, waveY(x));
+    islCtx.strokeStyle = 'rgba(255,255,255,.28)';
+    islCtx.lineWidth = 3;
+    islCtx.stroke();
+    var headX = islSeekFrac * w;
+    islCtx.save();
+    islCtx.beginPath(); islCtx.rect(0, 0, headX, h); islCtx.clip();
+    islCtx.beginPath();
+    islCtx.moveTo(0, waveY(0));
+    for (var x2 = 8; x2 <= w; x2 += 8) islCtx.lineTo(x2, waveY(x2));
+    islCtx.lineTo(w, h); islCtx.lineTo(0, h); islCtx.closePath();
+    islCtx.fillStyle = islAccent;
+    islCtx.fill();
+    islCtx.restore();
+    islCtx.beginPath();
+    islCtx.arc(headX, waveY(headX), 7, 0, 7);
+    islCtx.fillStyle = '#fff';
+    islCtx.fill();
+  }
+  function waveLoop() {
+    if (islWrap.getAttribute('data-kind') !== 'music') { islWaveRaf = 0; return; }
+    if (islPlaying && !islWaveDrag) {
+      islPhase = (islPhase + 0.012) % 1;
+      islPosMs += 33;
+      if (islDurMs > 0 && islPosMs >= islDurMs) islPosMs = 0;
+      if (islDurMs > 0) islSeekFrac = islPosMs / islDurMs;
+      if (islCur) islCur.textContent = fmtClock(islPosMs);
+    }
+    drawWave();
+    islWaveRaf = requestAnimationFrame(waveLoop);
+  }
+  function ensureWaveLoop() { if (!islWaveRaf) islWaveRaf = requestAnimationFrame(waveLoop); }
+  function waveSeekFromEvent(e) {
+    var r = islWave.getBoundingClientRect();
+    var f = (e.clientX - r.left) / r.width;
+    f = Math.max(0, Math.min(1, f));
+    islSeekFrac = f;
+    islPosMs = Math.round(f * islDurMs);
+    if (islCur) islCur.textContent = fmtClock(islPosMs);
+    drawWave();
+  }
+  if (islWave) {
+    islWave.addEventListener('pointerdown', function (e) {
+      islWaveDrag = true;
+      try { islWave.setPointerCapture(e.pointerId); } catch (x) {}
+      waveSeekFromEvent(e);
+    });
+    islWave.addEventListener('pointermove', function (e) { if (islWaveDrag) waveSeekFromEvent(e); });
+    islWave.addEventListener('pointerup', function () { if (islWaveDrag) { islWaveDrag = false; bridge('seekTo', islSeekFrac); } });
+    islWave.addEventListener('pointercancel', function () { islWaveDrag = false; });
+  }
+  var bStop = $('islStop'), bOpen = $('islOpen'), bQuick = $('islQuick'), bDismiss = $('islDismiss');
+  if (bStop) bStop.addEventListener('click', function () { bridge('stopIsland'); });
+  if (bOpen) bOpen.addEventListener('click', function () { bridge('openPackage', islPkg); });
+  if (bQuick) bQuick.addEventListener('click', function () { bridge('openQc'); });
+  if (bDismiss) bDismiss.addEventListener('click', function () { bridge('dismissNotification'); });
+  var islSendBtn = $('islSend');
+  if (islSendBtn) islSendBtn.addEventListener('click', function () {
+    var v = $('islReply') ? $('islReply').value : '';
+    if (v) { bridge('reply', v); $('islReply').value = ''; }
+  });
+
   window.NovaHome.setIsland = function (s) {
     if (!s) return;
     islWrap.setAttribute('data-kind', s.kind || 'battery');
@@ -241,13 +330,38 @@
     islPanelDetail.textContent = s.detail || '';
     islBtn.classList.toggle('glow', !!(s.charging && s.kind === 'charging'));
     islPlay.textContent = s.playing ? 'Pause' : 'Play';
+    islPlaying = !!s.playing;
+    islPkg = s.pkg || '';
+    if (s.posMs != null) islPosMs = s.posMs;
+    if (s.durMs != null) islDurMs = s.durMs;
+    if (s.kind === 'music') { ensureWaveLoop(); if (islCur) islCur.textContent = fmtClock(islPosMs); if (islDur) islDur.textContent = fmtClock(islDurMs); }
+    if (islArt) { if (s.art) { islArt.src = s.art; islArt.style.display = ''; } else { islArt.style.display = 'none'; } }
+    setLine(islPrevLine, s.prevLine); setLine(islLine, s.line); setLine(islNextLine, s.nextLine);
+    if (islStats) islStats.textContent = [s.volts, s.watts, s.temp].filter(Boolean).join('  \u00B7  ');
+    if (islReplyRow) islReplyRow.style.display = s.canReply ? 'flex' : 'none';
+    var ck = (s.custom || []).join('|');
+    if (ck !== islCustomKey) {
+      islCustomKey = ck;
+      if (islCustom) {
+        islCustom.innerHTML = '';
+        (s.custom || []).forEach(function (label, idx) {
+          var b = document.createElement('button');
+          b.className = 'islPill';
+          b.textContent = label;
+          b.addEventListener('click', function () { bridge('customAction', idx); });
+          islCustom.appendChild(b);
+        });
+      }
+    }
+    armIslIdle();
     if (islEq) islEq.style.display = (s.kind === 'music' && s.playing) ? 'flex' : 'none';
     if (s.percent != null && s.percent >= 0) islPct.textContent = s.percent + '%';
     if (islCharge && s.percent != null && s.percent >= 0) {
       islCharge.style.setProperty('--lvl', Math.max(4, Math.min(96, s.percent)) + '%');
     }
-    if (document.activeElement !== islSeek && s.seek != null && s.seek >= 0) {
-      islSeek.value = Math.round(s.seek * 1000);
+    if (!islWaveDrag && s.seek != null && s.seek >= 0) {
+      islSeekFrac = s.seek;
+      drawWave();
     }
   };
 

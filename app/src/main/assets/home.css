@@ -157,3 +157,28 @@ body.searching #head,body.searching #strip,body.searching #pager,body.searching 
 @keyframes sheenSweep{0%{left:-60%}55%,100%{left:115%}}
 #islPct{animation:pctPulse 2s ease-in-out infinite}
 @keyframes pctPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}
+
+/* island parity v2: merged circle morph, hero, wave seek, custom pills */
+#island{transition:width .45s cubic-bezier(.3,1.25,.35,1),height .45s cubic-bezier(.3,1.25,.35,1),border-radius .45s cubic-bezier(.3,1.25,.35,1),padding .3s ease,transform .18s cubic-bezier(.3,1.2,.4,1),box-shadow .3s ease}
+#islandWrap.merged #island{width:38px;height:38px;min-height:38px;border-radius:50%;padding:0;justify-content:center}
+#islText{transition:opacity .25s ease}
+#islandWrap.merged #islText,#islandWrap.merged #islEq{opacity:0;width:0;overflow:hidden;margin:0}
+#islHero{display:none;gap:12px;align-items:center;margin-top:10px}
+#islandWrap[data-kind="music"] #islHero{display:flex}
+#islArt{width:52px;height:52px;border-radius:14px;background:#1E2126;object-fit:cover;flex:none}
+#islArt[src=""]{display:none}
+.islHeroText{min-width:0;flex:1}
+.islLine{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.75}
+.islLineNow{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:2px 0}
+#islWave{width:100%;height:28px;display:block;touch-action:none;margin-top:8px}
+.islTimes{display:flex;justify-content:space-between;font-size:11px;color:var(--dim);margin-top:2px;font-variant-numeric:tabular-nums}
+#islCustom{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+#islCustom:empty{display:none}
+.islPill{height:34px;border-radius:999px;background:#1E2126;color:var(--text);padding:0 14px;font-size:12px}
+#islDismiss{display:none}
+#islandWrap[data-kind="notification"] #islDismiss{display:block}
+#islReplyRow{display:none;gap:8px;margin-top:10px}
+#islReply{flex:1;min-width:0;height:40px;border-radius:12px;background:#1E2126;padding:0 12px;color:var(--text);font-size:13px;user-select:text;-webkit-user-select:text}
+#islSend{height:40px;border-radius:12px;background:var(--accent);color:#0A0B0D;font-weight:700;padding:0 16px}
+#islCharge{flex-wrap:wrap}
+#islStats{width:100%;font-size:12px;margin-top:2px}

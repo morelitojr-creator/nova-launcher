@@ -57,6 +57,8 @@ public final class LauncherActivity extends Activity implements
     private float htmlSwipeDownY;
     private boolean htmlDrawerSwipeFired;
     private final java.util.Map<String, String> homeIconCache = new java.util.HashMap<String, String>();
+    private String lastIslandArtKey;
+    private String lastIslandArtUri;
     private HomeWorkspace workspace;
     private LinearLayout dock;
     private LauncherPageIndicator pageDots;
@@ -999,6 +1001,31 @@ public final class LauncherActivity extends Activity implements
         @android.webkit.JavascriptInterface public void seekTo(float fraction) {
             DynamicIslandService.seekToFraction(fraction);
         }
+        @android.webkit.JavascriptInterface public void customAction(int index) {
+            DynamicIslandService.invokeCustomAction(index);
+        }
+        @android.webkit.JavascriptInterface public void dismissNotification() {
+            DynamicIslandService.dismissLatestNotification();
+        }
+        @android.webkit.JavascriptInterface public void reply(String text) {
+            if (text != null && !text.isEmpty()) DynamicIslandService.replyToLatest(text);
+        }
+        @android.webkit.JavascriptInterface public void openPackage(String pkg) {
+            runOnUiThread(() -> {
+                if (pkg == null || pkg.isEmpty()) return;
+                Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
+                if (launch == null) return;
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try { startActivity(launch); } catch (RuntimeException ignored) { }
+            });
+        }
+        @android.webkit.JavascriptInterface public void openQc() {
+            runOnUiThread(() -> startActivity(new Intent(LauncherActivity.this, QuickControlsActivity.class)));
+        }
+        @android.webkit.JavascriptInterface public void stopIsland() {
+            if (ScreenRecordService.isRecording()) ScreenRecordService.stop(LauncherActivity.this);
+            else DynamicIslandService.cancelPomodoro(LauncherActivity.this);
+        }
         @android.webkit.JavascriptInterface public void ready() {
             runOnUiThread(LauncherActivity.this::pushHomeState);
         }
@@ -1023,6 +1050,9 @@ public final class LauncherActivity extends Activity implements
         String detail = "";
         boolean charging = false;
         int percent = -1;
+        int voltageMv = -1;
+        int tempTenths = Integer.MIN_VALUE;
+        int currentMa = 0;
         try {
             Intent bi = registerReceiver(null,
                     new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
@@ -1030,6 +1060,15 @@ public final class LauncherActivity extends Activity implements
                 int lvl = bi.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1);
                 int sc = bi.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1);
                 if (lvl >= 0 && sc > 0) percent = Math.round(lvl * 100f / sc);
+                voltageMv = bi.getIntExtra(android.os.BatteryManager.EXTRA_VOLTAGE, -1);
+                tempTenths = bi.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, Integer.MIN_VALUE);
+                try {
+                    android.os.BatteryManager bm = (android.os.BatteryManager)
+                            getSystemService(android.os.BatteryManager.class);
+                    if (bm != null) {
+                        currentMa = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) / 1000;
+                    }
+                } catch (RuntimeException ignored) { }
                 int status = bi.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1);
                 charging = status == android.os.BatteryManager.BATTERY_STATUS_CHARGING
                         || status == android.os.BatteryManager.BATTERY_STATUS_FULL;
@@ -1053,6 +1092,36 @@ public final class LauncherActivity extends Activity implements
         } else if (percent >= 0) {
             kind = "battery"; title = "Battery"; detail = percent + "%";
         }
+        String artUri = "";
+        if (st.musicArt != null && st.musicTitle != null) {
+            String artKey = st.musicTitle + "|" + st.musicDurationMs;
+            if (!artKey.equals(lastIslandArtKey)) {
+                try {
+                    android.graphics.Bitmap scaled = android.graphics.Bitmap.createScaledBitmap(
+                            st.musicArt, 96, 96, true);
+                    java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                    scaled.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, bos);
+                    lastIslandArtUri = "data:image/png;base64,"
+                            + android.util.Base64.encodeToString(bos.toByteArray(), android.util.Base64.NO_WRAP);
+                    lastIslandArtKey = artKey;
+                    if (scaled != st.musicArt) scaled.recycle();
+                } catch (RuntimeException ignored) { }
+            }
+            artUri = lastIslandArtUri == null ? "" : lastIslandArtUri;
+        }
+        String volts = "-- V";
+        String watts = "-- W";
+        String temp = "--\u00B0C";
+        if (voltageMv > 0) {
+            volts = (voltageMv / 1000) + "." + ((voltageMv % 1000) / 100) + " V";
+            if (currentMa != 0) {
+                int mw = (voltageMv * Math.abs(currentMa)) / 1000;
+                watts = (mw / 1000) + "." + ((mw % 1000) / 100) + " W";
+            }
+        }
+        if (tempTenths != Integer.MIN_VALUE) {
+            temp = (tempTenths / 10) + "." + Math.abs(tempTenths % 10) + "\u00B0C";
+        }
         org.json.JSONObject o = new org.json.JSONObject();
         try {
             o.put("kind", kind);
@@ -1062,6 +1131,22 @@ public final class LauncherActivity extends Activity implements
             o.put("seek", st.seekFraction);
             o.put("percent", percent);
             o.put("charging", charging);
+            o.put("art", artUri);
+            o.put("prevLine", st.musicPrevLyrics == null ? "" : st.musicPrevLyrics);
+            o.put("line", st.musicLyrics == null ? "" : st.musicLyrics);
+            o.put("nextLine", st.musicNextLyrics == null ? "" : st.musicNextLyrics);
+            o.put("posMs", st.musicPositionMs);
+            o.put("durMs", st.musicDurationMs);
+            o.put("pkg", st.musicPackage == null ? "" : st.musicPackage);
+            o.put("canReply", st.notificationCanReply);
+            o.put("volts", volts);
+            o.put("watts", watts);
+            o.put("temp", temp);
+            org.json.JSONArray custom = new org.json.JSONArray();
+            if (st.customActionLabels != null) {
+                for (String label : st.customActionLabels) custom.put(label);
+            }
+            o.put("custom", custom);
         } catch (Exception ignored) { }
         homeWebView.evaluateJavascript("window.NovaHome&&NovaHome.setIsland(" + o.toString() + ")", null);
     }
