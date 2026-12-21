@@ -297,8 +297,6 @@ final class QuickControls {
                     .getBoolean("qc_solid", false)) {
                 cardBg.setColor(0xFF14161A);
             }
-            float r = dp(8);
-            cardBg.setCornerRadii(new float[]{0, 0, 0, 0, r, r, r, r});
             panelCard.setBackground(cardBg);
             panelCard.setMinimumHeight(activity.getResources().getDisplayMetrics().heightPixels / 4);
         }
@@ -994,6 +992,13 @@ final class QuickControls {
                     && (panelScroll == null || !panelScroll.canScrollVertically(-1))
                     && (contentScroll == null || !contentScroll.canScrollVertically(-1));
             return false;
+        }
+        if (swipeExpandEligible && ev.getActionMasked() == MotionEvent.ACTION_MOVE
+                && ev.getRawY() - swipeDownY > dp(56)) {
+            swipeTracking = false;
+            swipeExpandEligible = false;
+            toggleExpanded();
+            return true;
         }
         if (!swipeScrubbed) {
             if (panelScroll != null && panelScroll.canScrollVertically(1)) return false;
