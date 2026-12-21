@@ -776,6 +776,7 @@ final class NovaMusicPane extends NovaToolPane {
         v.setBackground(bg);
         v.setContentDescription(desc);
         v.setOnClickListener(listener);
+        if (!"Play or pause".equals(desc)) Motion.applyPressSoft(v);
         return v;
     }
 
@@ -1603,10 +1604,32 @@ final class NovaMusicPane extends NovaToolPane {
         }
     }
 
+    /** Mini player rises in the first time it appears. */
+    private void showPlayerBar() {
+        if (playerBar == null) return;
+        boolean wasHidden = playerBar.getVisibility() != VISIBLE;
+        playerBar.setVisibility(VISIBLE);
+        if (wasHidden && ValueAnimator.areAnimatorsEnabled()) {
+            playerBar.animate().cancel();
+            playerBar.setAlpha(0f);
+            playerBar.setTranslationY(dp(40));
+            playerBar.animate().alpha(1f).translationY(0f).setDuration(380L)
+                    .setInterpolator(new android.view.animation.OvershootInterpolator(1.1f))
+                    .start();
+        }
+    }
+
     private void refreshTransportLabels() {
         if (playPause != null && npPlayBtn != null) {
             String t = String.valueOf(playPause.getText());
             npPlayBtn.setText(t.startsWith("Pause") ? "\u2016" : "\u25b6");
+            if (sheetArt != null) {
+                float to = t.startsWith("Pause") ? 1f : 0.9f;
+                sheetArt.animate().cancel();
+                sheetArt.animate().scaleX(to).scaleY(to).setDuration(340L)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                        .start();
+            }
         }
         String sh = shuffleMode ? "Shuffle on" : "Shuffle off";
         if (barShuffleBtn != null) barShuffleBtn.setText(sh);
@@ -4303,6 +4326,14 @@ final class NovaMusicPane extends NovaToolPane {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.bottomMargin = dp(8);
             list.addView(rowItem, lp);
+            if (index < 12 && ValueAnimator.areAnimatorsEnabled()) {
+                rowItem.setAlpha(0f);
+                rowItem.setTranslationY(dp(18));
+                rowItem.animate().alpha(1f).translationY(0f).setStartDelay(index * 30L)
+                        .setDuration(300L)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                        .start();
+            }
         }
         list.animate().alpha(1f).setDuration(180L).start();
         highlightPlayingRow();
@@ -4741,7 +4772,7 @@ final class NovaMusicPane extends NovaToolPane {
         embedHost.setVisibility(GONE);
         lastEmbedPlaying = false;
         embedHost.post(() -> syncEmbedWindow());
-        playerBar.setVisibility(VISIBLE);
+        showPlayerBar();
         nowPlaying.setText(track.title);
         updateSheetLabels();
         playPause.setText("Loading\u2026");
@@ -4937,7 +4968,7 @@ final class NovaMusicPane extends NovaToolPane {
         currentTitle = track.title;
         nowPlaying.setText(track.title);
         updateSheetLabels();
-        playerBar.setVisibility(VISIBLE);
+        showPlayerBar();
         playPause.setText("Loading\u2026");
         publishSession(false);
         if (track.localUri != null) {
