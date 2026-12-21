@@ -108,6 +108,13 @@ public final class LiteActivity extends Activity {
                     .putBoolean("island_solid", !solid).apply();
             build();
         });
+        final boolean qcSolid = getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE)
+                .getBoolean("qc_solid", false);
+        row("Solid Quick Controls", qcSolid ? "On" : "Off", qcSolid, () -> {
+            getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE).edit()
+                    .putBoolean("qc_solid", !qcSolid).apply();
+            build();
+        });
         final boolean circle = getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE)
                 .getBoolean("island_circle", false);
         row("Circle island", circle ? "On" : "Off", circle, () -> {

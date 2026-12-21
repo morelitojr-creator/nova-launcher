@@ -289,6 +289,10 @@ final class QuickControls {
             android.graphics.drawable.GradientDrawable cardBg = new android.graphics.drawable.GradientDrawable(
                     android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
                     new int[]{0xFA1C1C1E, 0xFA050505});
+            if (activity.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+                    .getBoolean("qc_solid", false)) {
+                cardBg.setColor(0xFF14161A);
+            }
             float r = dp(22);
             cardBg.setCornerRadii(new float[]{0, 0, 0, 0, r, r, r, r});
             panelCard.setBackground(cardBg);
