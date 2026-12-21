@@ -211,6 +211,38 @@
   });
   document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 
+  /* ---------------- HTML island (home only; native island outside home) ---------------- */
+  var islWrap = $('islandWrap'), islBtn = $('island'), islIcon = $('islIcon'),
+      islTitle = $('islTitle'), islDetail = $('islDetail'),
+      islPanelTitle = $('islPanelTitle'), islPanelDetail = $('islPanelDetail'),
+      islSeek = $('islSeek'), islPlay = $('islPlay'), islPct = $('islPct');
+  var islOpen = false;
+  var KIND_ICON = { charging: '\u26A1', music: '\u266A', timer: '\u25F7', notification: '\u25CF', recording: '\u25CF', battery: '\u25B0' };
+  islBtn.addEventListener('click', function () {
+    islOpen = !islOpen;
+    islWrap.classList.toggle('open', islOpen);
+  });
+  $('islPrev').addEventListener('click', function () { bridge('prev'); });
+  $('islNext').addEventListener('click', function () { bridge('next'); });
+  islPlay.addEventListener('click', function () { bridge('playPause'); });
+  islSeek.addEventListener('input', function () { bridge('seekTo', islSeek.value / 1000); });
+  window.NovaHome.setIsland = function (s) {
+    if (!s) return;
+    islWrap.setAttribute('data-kind', s.kind || 'battery');
+    islIcon.textContent = KIND_ICON[s.kind] || '\u25CF';
+    islIcon.style.color = s.kind === 'recording' ? '#FF6B6B' : '';
+    islTitle.textContent = s.title || 'NOVA';
+    islDetail.textContent = s.detail || '';
+    islPanelTitle.textContent = s.title || 'NOVA';
+    islPanelDetail.textContent = s.detail || '';
+    islBtn.classList.toggle('glow', !!(s.charging && s.kind === 'charging'));
+    islPlay.textContent = s.playing ? 'Pause' : 'Play';
+    if (s.percent != null && s.percent >= 0) islPct.textContent = s.percent + '%';
+    if (document.activeElement !== islSeek && s.seek != null && s.seek >= 0) {
+      islSeek.value = Math.round(s.seek * 1000);
+    }
+  };
+
   buildRail();
   lw = pager.clientWidth; lh = pager.clientHeight;
   loop();

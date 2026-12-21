@@ -107,3 +107,27 @@ body.searching #head,body.searching #strip,body.searching #pager,body.searching 
 @media (prefers-reduced-motion:reduce){
   #track.snap,.tile,.app,#dots i,#search{transition:none}
 }
+
+/* ---------- HTML island (home only; native island outside home) ---------- */
+#islandWrap{position:absolute;top:calc(var(--top) + 6px);left:50%;transform:translateX(-50%);z-index:30;display:flex;flex-direction:column;align-items:center;pointer-events:none;width:min(88vw,420px)}
+#island{pointer-events:auto;display:flex;align-items:center;gap:8px;max-width:100%;background:#000;color:var(--text);border:1px solid var(--line);border-radius:999px;padding:7px 14px;min-height:34px;text-align:left}
+#island.glow{border-color:#2FBE6B;animation:glowPulse 1.7s ease-in-out infinite}
+@keyframes glowPulse{0%,100%{box-shadow:0 0 0 0 rgba(47,190,107,0)}50%{box-shadow:0 0 14px 1px rgba(47,190,107,.45)}}
+#islIcon{color:var(--accent);font-size:14px;line-height:1;flex:none}
+#island.glow #islIcon{color:#2FBE6B}
+#islText{display:flex;flex-direction:column;align-items:flex-start;min-width:0}
+#islTitle{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:52vw}
+#islDetail{font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:52vw}
+#islandPanel{pointer-events:auto;display:none;width:100%;margin-top:8px;background:var(--bg);border:1px solid var(--line);border-radius:18px;padding:14px}
+#islandWrap.open #islandPanel{display:block}
+#islPanelTitle{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#islPanelDetail{margin-top:2px}
+#islMusic{display:none;margin-top:10px}
+#islandWrap[data-kind="music"] #islMusic{display:block}
+#islSeek{width:100%;accent-color:var(--accent);height:28px}
+.islTransport{display:flex;gap:8px;margin-top:6px}
+.islTransport button{flex:1;height:40px;border-radius:12px;background:#1E2126;color:var(--text);font-size:13px}
+#islPlay{background:var(--accent);color:#0A0B0D;font-weight:700}
+#islCharge{display:none;margin-top:10px;align-items:baseline;gap:10px;background:#0B2E1B;border-radius:12px;padding:12px}
+#islandWrap[data-kind="charging"] #islCharge{display:flex}
+#islPct{font-size:30px;font-weight:600;color:#7BE3A8}

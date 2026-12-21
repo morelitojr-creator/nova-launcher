@@ -47,6 +47,12 @@ public final class LauncherActivity extends Activity implements
     private boolean htmlHome = true;
     private boolean htmlHomeFailed;
     private boolean htmlSwipeLock;
+    private final android.content.BroadcastReceiver islandStateReceiver =
+            new android.content.BroadcastReceiver() {
+                @Override public void onReceive(android.content.Context c, android.content.Intent i) {
+                    pushIslandState();
+                }
+            };
     private float htmlSwipeDownX;
     private float htmlSwipeDownY;
     private boolean htmlDrawerSwipeFired;
@@ -285,6 +291,8 @@ public final class LauncherActivity extends Activity implements
         filter.addAction(Intent.ACTION_PACKAGE_REPLACED);
         filter.addDataScheme("package");
         registerReceiver(packageReceiver, filter);
+        registerReceiver(islandStateReceiver,
+                new android.content.IntentFilter(DynamicIslandService.ACTION_UPDATED));
         packageReceiverRegistered = true;
     }
 
@@ -976,6 +984,18 @@ public final class LauncherActivity extends Activity implements
         @android.webkit.JavascriptInterface public void swipeLock(boolean lock) {
             htmlSwipeLock = lock;
         }
+        @android.webkit.JavascriptInterface public void playPause() {
+            DynamicIslandService.playPause();
+        }
+        @android.webkit.JavascriptInterface public void next() {
+            DynamicIslandService.skipNext();
+        }
+        @android.webkit.JavascriptInterface public void prev() {
+            DynamicIslandService.skipPrevious();
+        }
+        @android.webkit.JavascriptInterface public void seekTo(float fraction) {
+            DynamicIslandService.seekToFraction(fraction);
+        }
         @android.webkit.JavascriptInterface public void ready() {
             runOnUiThread(LauncherActivity.this::pushHomeState);
         }
@@ -991,8 +1011,61 @@ public final class LauncherActivity extends Activity implements
         applyWallpaper();
     }
 
+    /** Mirrors the native island snapshot into the HTML island (home only). */
+    private void pushIslandState() {
+        if (homeWebView == null || !htmlHome || htmlHomeFailed) return;
+        DynamicIslandService.Snapshot st = DynamicIslandService.snapshot();
+        String kind = "battery";
+        String title = "NOVA";
+        String detail = "";
+        boolean charging = false;
+        int percent = -1;
+        try {
+            Intent bi = registerReceiver(null,
+                    new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (bi != null) {
+                int lvl = bi.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1);
+                int sc = bi.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1);
+                if (lvl >= 0 && sc > 0) percent = Math.round(lvl * 100f / sc);
+                int status = bi.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1);
+                charging = status == android.os.BatteryManager.BATTERY_STATUS_CHARGING
+                        || status == android.os.BatteryManager.BATTERY_STATUS_FULL;
+            }
+        } catch (RuntimeException ignored) { }
+        if (ScreenRecordService.isRecording()) {
+            kind = "recording"; title = "Screen recording";
+        } else if (st.timerLabel != null && !st.timerLabel.isEmpty()) {
+            kind = "timer"; title = st.timerLabel;
+            detail = st.pomodoroLabel != null ? st.pomodoroLabel : "Timer";
+        } else if (st.musicTitle != null && !st.musicTitle.isEmpty()) {
+            kind = "music"; title = st.musicTitle;
+            detail = st.musicPlaying ? "Now playing" : "Paused";
+        } else if (charging) {
+            kind = "charging"; title = "Charging";
+            detail = percent >= 0 ? percent + "% \u00B7 plugged in" : "Plugged in";
+        } else if (st.notificationTitle != null && !st.notificationTitle.isEmpty()
+                && !QuickControls.dnd(this)) {
+            kind = "notification"; title = st.notificationTitle;
+            detail = st.notificationDetail != null ? st.notificationDetail : "";
+        } else if (percent >= 0) {
+            kind = "battery"; title = "Battery"; detail = percent + "%";
+        }
+        org.json.JSONObject o = new org.json.JSONObject();
+        try {
+            o.put("kind", kind);
+            o.put("title", title);
+            o.put("detail", detail == null ? "" : detail);
+            o.put("playing", st.musicPlaying);
+            o.put("seek", st.seekFraction);
+            o.put("percent", percent);
+            o.put("charging", charging);
+        } catch (Exception ignored) { }
+        homeWebView.evaluateJavascript("window.NovaHome&&NovaHome.setIsland(" + o.toString() + ")", null);
+    }
+
     private void pushHomeState() {
         if (homeWebView == null || !htmlHome || htmlHomeFailed) return;
+        pushIslandState();
         String accent = String.format("#%06X", NovaTheme.ACCENT & 0xFFFFFF);
         homeWebView.evaluateJavascript("window.NovaHome&&NovaHome.setAccent('" + accent + "')", null);
         homeWebView.evaluateJavascript("window.NovaHome&&NovaHome.setWallpaperDim(" + WallpaperStore.dim(this) + ")", null);

@@ -9,6 +9,25 @@
 </head>
 <body>
 <div id="scrim"></div>
+<div id="islandWrap">
+  <button id="island" aria-label="Dynamic Island">
+    <span id="islIcon">&#9679;</span>
+    <span id="islText"><b id="islTitle">NOVA</b><small id="islDetail"></small></span>
+  </button>
+  <div id="islandPanel">
+    <div id="islPanelTitle">NOVA</div>
+    <div id="islPanelDetail" class="dim"></div>
+    <div id="islMusic">
+      <input id="islSeek" type="range" min="0" max="1000" value="0" aria-label="Seek">
+      <div class="islTransport">
+        <button id="islPrev">Prev</button>
+        <button id="islPlay">Play</button>
+        <button id="islNext">Next</button>
+      </div>
+    </div>
+    <div id="islCharge"><span id="islPct">--%</span><span class="dim">Charging</span></div>
+  </div>
+</div>
 <main id="home">
 
   <header id="head">
