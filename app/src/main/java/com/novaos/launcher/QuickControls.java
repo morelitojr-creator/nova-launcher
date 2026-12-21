@@ -170,6 +170,7 @@ final class QuickControls {
     private boolean sliderDragging;
     private boolean swipeExpandEligible;
     private boolean swipeCollapseEligible;
+    private boolean pendingToggle;
     private long lastExpandUptime;
     private SeekBar volume;
     private TextView brightnessNote;
@@ -1003,13 +1004,13 @@ final class QuickControls {
             if (swipeExpandEligible && dyMove > dp(56)) {
                 swipeTracking = false;
                 swipeExpandEligible = false;
-                toggleExpanded();
+                pendingToggle = true;
                 return true;
             }
             if (swipeCollapseEligible && -dyMove > dp(72)) {
                 swipeTracking = false;
                 swipeCollapseEligible = false;
-                toggleExpanded();
+                pendingToggle = true;
                 return true;
             }
         }
@@ -1027,7 +1028,7 @@ final class QuickControls {
                         if (downDyn > dp(56)) {
                             swipeTracking = false;
                             swipeExpandEligible = false;
-                            toggleExpanded();
+                            pendingToggle = true;
                             return true;
                         }
                     }
@@ -1044,7 +1045,7 @@ final class QuickControls {
                     if (down > dp(56)) {
                         swipeTracking = false;
                         swipeExpandEligible = false;
-                        toggleExpanded();
+                        pendingToggle = true;
                         return true;
                     }
                 }
@@ -1056,6 +1057,15 @@ final class QuickControls {
                 return false;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
+                if (ev.getActionMasked() == MotionEvent.ACTION_UP && pendingToggle) {
+                    pendingToggle = false;
+                    swipeTracking = false;
+                    swipeExpandEligible = false;
+                    swipeCollapseEligible = false;
+                    toggleExpanded();
+                    return true;
+                }
+                pendingToggle = false;
                 swipeTracking = false;
                 swipeExpandEligible = false;
                 swipeCollapseEligible = false;
