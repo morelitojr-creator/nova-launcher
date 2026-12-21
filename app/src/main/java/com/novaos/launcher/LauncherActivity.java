@@ -47,6 +47,9 @@ public final class LauncherActivity extends Activity implements
     private boolean htmlHome = true;
     private boolean htmlHomeFailed;
     private boolean htmlSwipeLock;
+    private float htmlSwipeDownX;
+    private float htmlSwipeDownY;
+    private boolean htmlDrawerSwipeFired;
     private final java.util.Map<String, String> homeIconCache = new java.util.HashMap<String, String>();
     private HomeWorkspace workspace;
     private LinearLayout dock;
@@ -850,6 +853,24 @@ public final class LauncherActivity extends Activity implements
                 && drawer != null && drawer.getVisibility() == View.GONE
                 && drawerProgress > 0.02f) {
             setDrawerProgress(0f);
+        }
+        if (htmlHome && !htmlHomeFailed && drawer != null && drawer.getVisibility() != View.VISIBLE) {
+            int act = event.getActionMasked();
+            if (act == MotionEvent.ACTION_DOWN) {
+                htmlSwipeDownY = event.getRawY();
+                htmlSwipeDownX = event.getRawX();
+                htmlDrawerSwipeFired = false;
+            } else if (act == MotionEvent.ACTION_MOVE && !htmlDrawerSwipeFired) {
+                float dyUp = htmlSwipeDownY - event.getRawY();
+                float dxAbs = Math.abs(event.getRawX() - htmlSwipeDownX);
+                if (dyUp > dp(80) && dyUp > dxAbs) {
+                    htmlDrawerSwipeFired = true;
+                    openDrawer();
+                    return true;
+                }
+            } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                htmlDrawerSwipeFired = false;
+            }
         }
         return super.dispatchTouchEvent(event);
     }

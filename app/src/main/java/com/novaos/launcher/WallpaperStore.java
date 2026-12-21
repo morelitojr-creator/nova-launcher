@@ -37,7 +37,7 @@ final class WallpaperStore {
     static final int[] STOCK = {
             R.drawable.wallpaper_stock_1, R.drawable.wallpaper_stock_2,
             R.drawable.wallpaper_stock_3, R.drawable.wallpaper_stock_4,
-            R.drawable.wallpaper_stock_5, R.drawable.wallpaper_stock_6
+            R.drawable.wallpaper_stock_5, R.drawable.wallpaper_stock_6, R.drawable.wallpaper_stock_7
     };
     private static final String PREFS = "nova_home";
     private static final String MODE = "wall_mode";

@@ -139,7 +139,7 @@
     if (s.drag) {
       bridge('swipeLock', false);
       var dx = (e ? e.clientX : s.lx) - s.x0, w = pager.clientWidth, n = page;
-      if (dx < -w * 0.25 || s.vx < -0.5) n = page + 1; else if (dx > w * 0.25 || s.vx > 0.5) n = page - 1;
+      if (dx < -w * 0.12 || s.vx < -0.35) n = page + 1; else if (dx > w * 0.12 || s.vx > 0.35) n = page - 1;
       goPage(n, true);
       return;
     }
