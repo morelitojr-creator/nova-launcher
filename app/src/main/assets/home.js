@@ -263,7 +263,7 @@
     var p = 0, pv = 0, last = performance.now();
     function step(now) {
       var dt = Math.min(0.032, Math.max(0.001, (now - last) / 1000)); last = now;
-      var a = -180 * (p - 1) - 15 * pv; pv += a * dt; p += pv * dt;
+      var a = -260 * (p - 1) - 19 * pv; pv += a * dt; p += pv * dt;
       islBox.style.width = Math.max(38, startW + (natW - startW) * p) + 'px';
       islBox.style.height = Math.max(34, startH + (natH - startH) * p) + 'px';
       islBox.style.borderRadius = Math.max(19, Math.min(999, startR + (tgtR - startR) * p)) + 'px';
@@ -378,7 +378,8 @@
     }
   });
   islPillRow.addEventListener('pointercancel', function () { clearTimeout(islLpTimer); });
-  islPillRow.addEventListener('click', function () {
+  islPillRow.addEventListener('click', function (e) {
+    e.stopPropagation();
     if (islSwipeFired) { islSwipeFired = false; return; }
     if (islWrap.classList.contains('merged')) {
       springToIsland('pill');
@@ -387,6 +388,12 @@
     } else {
       springToIsland('panel');
     }
+  });
+  islBox.addEventListener('click', function (e) {
+    if (!islOpen) return;
+    var t = e.target;
+    if (t.closest && t.closest('button,input,canvas,#islCustom,#islReplyRow')) return;
+    springToIsland('pill');
   });
   function renderIsland() {
     var s = islData || {};
