@@ -170,7 +170,6 @@ final class QuickControls {
     private boolean sliderDragging;
     private boolean swipeExpandEligible;
     private boolean swipeCollapseEligible;
-    private boolean pendingToggle;
     private long lastExpandUptime;
     private SeekBar volume;
     private TextView brightnessNote;
@@ -398,7 +397,15 @@ final class QuickControls {
                     }
                     return true;
                 }
-                if (up > dp(24)) close();
+                if (!scrubbed[0]) {
+                    if (up > dp(24)) {
+                        scrubbed[0] = true;
+                        if (expanded) setExpanded(false); else close();
+                    } else if (-up > dp(24) && !expanded) {
+                        scrubbed[0] = true;
+                        setExpanded(true);
+                    }
+                }
                 return true;
             }
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
@@ -986,6 +993,13 @@ final class QuickControls {
     boolean onDispatchTouch(MotionEvent ev) {
         if (panel == null || !isOpen() || editing) return false;
         if (sliderDragging) return false;
+        if (swipeConsumed) {
+            int a = ev.getActionMasked();
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                swipeConsumed = false;
+            }
+            return true;
+        }
         if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
             swipeDownY = ev.getRawY();
             swipeTracking = true;
@@ -1004,13 +1018,15 @@ final class QuickControls {
             if (swipeExpandEligible && dyMove > dp(56)) {
                 swipeTracking = false;
                 swipeExpandEligible = false;
-                pendingToggle = true;
+                swipeConsumed = true;
+                setExpanded(true);
                 return true;
             }
             if (swipeCollapseEligible && -dyMove > dp(72)) {
                 swipeTracking = false;
                 swipeCollapseEligible = false;
-                pendingToggle = true;
+                swipeConsumed = true;
+                setExpanded(false);
                 return true;
             }
         }
@@ -1028,7 +1044,8 @@ final class QuickControls {
                         if (downDyn > dp(56)) {
                             swipeTracking = false;
                             swipeExpandEligible = false;
-                            pendingToggle = true;
+                            swipeConsumed = true;
+                            setExpanded(true);
                             return true;
                         }
                     }
@@ -1045,27 +1062,24 @@ final class QuickControls {
                     if (down > dp(56)) {
                         swipeTracking = false;
                         swipeExpandEligible = false;
-                        pendingToggle = true;
+                        swipeConsumed = true;
+                        setExpanded(true);
                         return true;
                     }
                 }
                 if (up > dp(72)) {
                     swipeTracking = false;
-                    close();
+                    if (expanded && !morphOpenActive) {
+                        swipeConsumed = true;
+                        setExpanded(false);
+                    } else {
+                        close();
+                    }
                     return true;
                 }
                 return false;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
-                if (ev.getActionMasked() == MotionEvent.ACTION_UP && pendingToggle) {
-                    pendingToggle = false;
-                    swipeTracking = false;
-                    swipeExpandEligible = false;
-                    swipeCollapseEligible = false;
-                    toggleExpanded();
-                    return true;
-                }
-                pendingToggle = false;
                 swipeTracking = false;
                 swipeExpandEligible = false;
                 swipeCollapseEligible = false;
@@ -1646,13 +1660,23 @@ final class QuickControls {
         return tile == null ? id : tile.title;
     }
 
-    private void toggleExpanded() {
+    private boolean swipeConsumed;
+
+    /** Drag down opens the full set of tiles, drag up folds back to the default. */
+    private void setExpanded(boolean e) {
+        if (expanded == e) return;
         lastExpandUptime = android.os.SystemClock.uptimeMillis();
-        expanded = !expanded;
+        expanded = e;
         saveConfig();
         rebuildContent();
         fadeContent();
         refresh();
+        if (content != null) {
+            content.setTranslationY(e ? -dp(28) : dp(20));
+            content.animate().translationY(0f).setDuration(260L)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                    .start();
+        }
         // If the island morph is still measuring (card not yet shown), the
         // sheet height just changed: re-report the new rect so the island
         // morphs to the expanded/collapsed size, not the stale one.
@@ -1661,6 +1685,10 @@ final class QuickControls {
             cacheSheetRect();
             morphListener.onSheetMeasured(sheetRectNow());
         }
+    }
+
+    private void toggleExpanded() {
+        setExpanded(!expanded);
     }
 
     private void toggleEdit() {
