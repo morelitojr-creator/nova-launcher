@@ -1,5 +1,8 @@
 package com.novaos.launcher;
 
+import android.graphics.RectF;
+import android.graphics.Paint;
+import android.graphics.Canvas;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
@@ -164,7 +167,7 @@ final class QuickControls {
     private LinearLayout content;
     private TextView modeChip;
     private TextView editChip;
-    private SeekBar brightness;
+    private AnimatedSliderView brightness;
     private SeekBar volume;
     private TextView brightnessNote;
     private TextView volumeNote;
@@ -494,12 +497,11 @@ final class QuickControls {
         column.setOrientation(LinearLayout.VERTICAL);
 
         brightnessNote = label("Brightness");
-        brightness = new SeekBar(activity);
-        tintSlider(brightness);
+        brightness = new AnimatedSliderView(activity);
         brightness.setMax(245); // 10..255, never fully black
         brightness.setPadding(dp(8), dp(6), dp(8), dp(6));
-        brightness.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+        brightness.setListener(new AnimatedSliderView.Listener() {
+            @Override public void onProgress(int progress, boolean fromUser) {
                 if (!fromUser || updatingSlider) return;
                 if (!Settings.System.canWrite(activity)) return;
                 try {
@@ -512,8 +514,7 @@ final class QuickControls {
                     toast("Can't change brightness");
                 }
             }
-            @Override public void onStartTrackingTouch(SeekBar bar) { }
-            @Override public void onStopTrackingTouch(SeekBar bar) {
+            @Override public void onStop() {
                 if (!Settings.System.canWrite(activity)) {
                     refreshBrightness();
                     actions.requestWriteSettings();
@@ -1132,7 +1133,7 @@ final class QuickControls {
                     Settings.System.SCREEN_BRIGHTNESS, 128);
         } catch (RuntimeException ignored) { }
         updatingSlider = true;
-        brightness.setProgress(Math.max(0, Math.min(245, cur - 10)));
+        brightness.setValueProgrammatic(Math.max(0, Math.min(245, cur - 10)));
         updatingSlider = false;
         boolean can = Settings.System.canWrite(activity);
         if (brightnessNote != null) {
@@ -1735,4 +1736,156 @@ final class QuickControls {
         button.setLayoutParams(lp);
         return button;
     }
+    /** Brightness bar: thick pill track with an animated amber fill, a white
+     *  thumb that grows while dragging, and a soft glow at the thumb. The
+     *  fill animates (280ms) to programmatic values; while dragging it
+     *  follows the finger directly. */
+    private static final class AnimatedSliderView extends View {
+        interface Listener {
+            void onProgress(int value, boolean fromUser);
+            void onStop();
+        }
+
+        private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint thumbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF pill = new RectF();
+        private Listener listener;
+        private int max = 245;
+        private float value;
+        private float display;
+        private boolean touching;
+        private float thumbScale = 1f;
+        private ValueAnimator anim;
+        private ValueAnimator scaleAnim;
+
+        AnimatedSliderView(Context c) {
+            super(c);
+            trackPaint.setColor(0x33FFFFFF);
+            fillPaint.setColor(NovaTheme.ACCENT);
+            thumbPaint.setColor(0xFFFFFFFF);
+            shadowPaint.setColor(0x40000000);
+            glowPaint.setColor((0x33 << 24) | (NovaTheme.ACCENT & 0xFFFFFF));
+            setFocusable(true);
+        }
+
+        private float dp(float v) {
+            return v * getResources().getDisplayMetrics().density;
+        }
+
+        void setMax(int m) { max = Math.max(1, m); }
+
+        void setListener(Listener l) { listener = l; }
+
+        void setValueProgrammatic(int v) {
+            value = v;
+            animateDisplay(v, 280L);
+        }
+
+        private void animateDisplay(float target, long durationMs) {
+            if (anim != null) anim.cancel();
+            anim = ValueAnimator.ofFloat(display, target);
+            anim.setDuration(durationMs);
+            anim.setInterpolator(new DecelerateInterpolator(1.6f));
+            anim.addUpdateListener(a -> {
+                display = (Float) a.getAnimatedValue();
+                invalidate();
+            });
+            anim.start();
+        }
+
+        private void animateThumbScale(float to) {
+            if (scaleAnim != null) scaleAnim.cancel();
+            scaleAnim = ValueAnimator.ofFloat(thumbScale, to);
+            scaleAnim.setDuration(130L);
+            scaleAnim.setInterpolator(new DecelerateInterpolator(1.6f));
+            scaleAnim.addUpdateListener(a -> {
+                thumbScale = (Float) a.getAnimatedValue();
+                invalidate();
+            });
+            scaleAnim.start();
+        }
+
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            super.onMeasure(widthSpec, heightSpec);
+            setMeasuredDimension(getMeasuredWidth(), Math.max(getMeasuredHeight(), (int) dp(32)));
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float padL = getPaddingLeft();
+            float innerW = w - padL - getPaddingRight();
+            if (innerW <= 0) return;
+            float cy = h / 2f;
+            float trackH = dp(10);
+            float r = trackH / 2f;
+            float frac = max > 0 ? display / max : 0f;
+            if (frac < 0f) frac = 0f;
+            if (frac > 1f) frac = 1f;
+            float thumbR = dp(9) * thumbScale;
+            float thumbX = padL + frac * innerW;
+            glowPaint.setAlpha(touching ? 110 : 55);
+            canvas.drawCircle(thumbX, cy, thumbR * 1.7f, glowPaint);
+            canvas.drawCircle(thumbX, cy + dp(1), thumbR, shadowPaint);
+            pill.set(padL, cy - trackH / 2, padL + innerW, cy + trackH / 2);
+            canvas.drawRoundRect(pill, r, r, trackPaint);
+            float fillRight = Math.max(padL + trackH, thumbX);
+            pill.set(padL, cy - trackH / 2, fillRight, cy + trackH / 2);
+            canvas.drawRoundRect(pill, r, r, fillPaint);
+            canvas.drawCircle(thumbX, cy, thumbR, thumbPaint);
+        }
+
+        private void updateFromX(float x) {
+            float padL = getPaddingLeft();
+            float innerW = getWidth() - padL - getPaddingRight();
+            if (innerW <= 0) return;
+            float frac = (x - padL) / innerW;
+            if (frac < 0f) frac = 0f;
+            if (frac > 1f) frac = 1f;
+            int v = Math.round(frac * max);
+            value = v;
+            display = v;
+            invalidate();
+            if (listener != null) listener.onProgress(v, true);
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent ev) {
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    touching = true;
+                    if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                    animateThumbScale(1.3f);
+                    updateFromX(ev.getX());
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (touching) updateFromX(ev.getX());
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    touching = false;
+                    animateThumbScale(1f);
+                    if (listener != null) listener.onStop();
+                    performClick();
+                    return true;
+                default:
+                    return super.onTouchEvent(ev);
+            }
+        }
+
+        @Override public void onInitializeAccessibilityNodeInfo(
+                android.view.accessibility.AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            info.setClassName(android.widget.SeekBar.class.getName());
+            info.setRangeInfo(android.view.accessibility.AccessibilityNodeInfo.RangeInfo.obtain(
+                    android.view.accessibility.AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_INT,
+                    0, max, value));
+            info.setContentDescription("Brightness");
+        }
+    }
+
 }
