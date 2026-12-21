@@ -300,6 +300,12 @@ final class QuickControls {
             panelCard.setBackground(NovaTheme.pill(activity, 0,
                     qcSolid ? 0xFF14161A : 0xFF101216, 0));
             panelCard.setMinimumHeight(activity.getResources().getDisplayMetrics().heightPixels / 4);
+            panelCard.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> {
+                if (morphOpenActive && panelCard.getAlpha() >= 1f) {
+                    cacheSheetRect();
+                    if (morphListener != null) morphListener.onSheetMeasured(sheetRectNow());
+                }
+            });
         }
         NovaTheme.elevate(panelCard, activity, 20);
         LinearLayout.LayoutParams cardLp;
@@ -816,7 +822,20 @@ final class QuickControls {
 
     /** Finger-driven close: card + backdrop fade while the host island morphs back. */
     /** Touch-driven scrub: cancels any running animated close without its end listener firing. */
+    private void cancelExpandHeight() {
+        if (expandHeightAnim != null) {
+            expandHeightAnim.cancel();
+            expandHeightAnim = null;
+        }
+        if (panelCard != null && panelCard.getLayoutParams() != null
+                && panelCard.getLayoutParams().height != ViewGroup.LayoutParams.WRAP_CONTENT) {
+            panelCard.getLayoutParams().height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            panelCard.setLayoutParams(panelCard.getLayoutParams());
+        }
+    }
+
     void scrubCloseFromTouch(float progress) {
+        cancelExpandHeight();
         if (closeAnim != null) {
             closeAnim.removeAllListeners();
             closeAnim.cancel();
@@ -891,6 +910,7 @@ final class QuickControls {
 
     void close() {
         if (panel == null || panel.getVisibility() != View.VISIBLE) return;
+        cancelExpandHeight();
         if (morphOpenActive) {
             closeMorphAnimated();
             return;

@@ -190,6 +190,10 @@ public final class IslandOverlayService extends Service {
         }
         qcSheet.set(rect);
         qcSheetTopMargin = rect.top;
+        // Card already shown: the island stays hidden and simply tracks
+        // QC's current size (expand/retract) so the close morph starts
+        // from the right rect. No morph restart, no re-crossfade.
+        if (qcCardShown) return;
         int curW = islandChildLp != null && islandChildLp.width > 0
                 ? islandChildLp.width : (island != null ? island.getWidth() : 0);
         int curH = islandChildLp != null && islandChildLp.height > 0
