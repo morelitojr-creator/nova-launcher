@@ -525,7 +525,7 @@ public final class IslandOverlayService extends Service {
         boolean hiddenMode = isIslandHidden() && !homeVisible && !movieMode;
         // On the home screen this island is GONE (shown=false) and the home
         // island takes the taps; over other apps this touch window is the target.
-        boolean shown = !hiddenMode && !movieMode
+        boolean shown = !hiddenMode && !movieMode && !qcCardShown
                 && island.getVisibility() == View.VISIBLE
                 && island.getWidth() > 0 && island.getHeight() > 0 && !morphing;
         int w = 1;
@@ -1919,14 +1919,11 @@ public final class IslandOverlayService extends Service {
         qcCardShown = true;
         handler.removeCallbacks(qcOpenTimeout);
         island.animate().cancel();
-        final int gen = ++qcPhaseGen;
-        island.animate().alpha(0f).setDuration(150L).withEndAction(() -> {
-            if (gen != qcPhaseGen) return;
-            qcOpenPhase = true;
-            island.setVisibility(View.GONE);
-            island.setAlpha(1f);
-            handler.post(syncTouch);
-        }).start();
+        qcPhaseGen++;
+        qcOpenPhase = true;
+        island.setVisibility(View.GONE);
+        island.setAlpha(1f);
+        handler.post(syncTouch);
     }
 
     void qcRevealScrub(float p) {
@@ -1961,17 +1958,13 @@ public final class IslandOverlayService extends Service {
     void qcHideIslandAgain() {
         if (island == null) return;
         island.animate().cancel();
-        qcSpringbackPending = true;
-        final int gen = ++qcPhaseGen;
-        island.animate().alpha(0f).setDuration(120L).withEndAction(() -> {
-            if (gen != qcPhaseGen) return;
-            qcSpringbackPending = false;
-            qcOpenPhase = true;
-            qcRevealed = false;
-            island.setVisibility(View.GONE);
-            island.setAlpha(1f);
-            handler.post(syncTouch);
-        }).start();
+        qcSpringbackPending = false;
+        qcPhaseGen++;
+        qcOpenPhase = true;
+        qcRevealed = false;
+        island.setVisibility(View.GONE);
+        island.setAlpha(1f);
+        handler.post(syncTouch);
     }
 
     void qcLandedClosed() {
@@ -2187,7 +2180,7 @@ public final class IslandOverlayService extends Service {
         if (island == null) return;
         applyIslandSurface();
         if (qcMorphActive) {
-            island.setVisibility(qcOpenPhase ? View.GONE : View.VISIBLE);
+            island.setVisibility(qcOpenPhase || qcCardShown ? View.GONE : View.VISIBLE);
             if (islandRestore != null) islandRestore.setVisibility(View.GONE);
             handler.post(syncTouch);
             return;

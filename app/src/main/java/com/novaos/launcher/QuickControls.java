@@ -1,5 +1,6 @@
 package com.novaos.launcher;
 
+import android.util.Log;
 import android.graphics.RectF;
 import android.graphics.Paint;
 import android.graphics.Canvas;
@@ -945,6 +946,7 @@ final class QuickControls {
 
     void close() {
         if (panel == null || panel.getVisibility() != View.VISIBLE) return;
+        android.util.Log.d("NOVAQC", "close() morph=" + morphOpenActive);
         if (morphOpenActive) {
             closeMorphAnimated();
             return;
@@ -1000,8 +1002,10 @@ final class QuickControls {
             int a = ev.getActionMasked();
             if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
                 swipeConsumed = false;
+                return true;
             }
-            return true;
+            if (a != MotionEvent.ACTION_DOWN) return true;
+            swipeConsumed = false; // stale from an interrupted gesture: start fresh
         }
         if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
             swipeDownY = ev.getRawY();
@@ -1014,6 +1018,12 @@ final class QuickControls {
             swipeCollapseEligible = expanded
                     && (panelScroll == null || !panelScroll.canScrollVertically(1))
                     && (contentScroll == null || !contentScroll.canScrollVertically(1));
+            android.util.Log.d("NOVAQC", "DOWN exp=" + expanded + " morph=" + morphOpenActive
+                    + " eligE=" + swipeExpandEligible + " eligC=" + swipeCollapseEligible
+                    + " pUp=" + (panelScroll != null && panelScroll.canScrollVertically(-1))
+                    + " cUp=" + (contentScroll != null && contentScroll.canScrollVertically(-1))
+                    + " pDn=" + (panelScroll != null && panelScroll.canScrollVertically(1))
+                    + " cDn=" + (contentScroll != null && contentScroll.canScrollVertically(1)));
             return false;
         }
         if (ev.getActionMasked() == MotionEvent.ACTION_MOVE) {
@@ -1022,6 +1032,7 @@ final class QuickControls {
                 swipeTracking = false;
                 swipeExpandEligible = false;
                 swipeConsumed = true;
+                android.util.Log.d("NOVAQC", "EXPAND preguard dy=" + dyMove);
                 setExpanded(true);
                 return true;
             }
@@ -1029,6 +1040,7 @@ final class QuickControls {
                 swipeTracking = false;
                 swipeCollapseEligible = false;
                 swipeConsumed = true;
+                android.util.Log.d("NOVAQC", "COLLAPSE preguard dy=" + dyMove);
                 setExpanded(false);
                 return true;
             }
@@ -1667,6 +1679,7 @@ final class QuickControls {
 
     /** Drag down opens the full set of tiles, drag up folds back to the default. */
     private void setExpanded(boolean e) {
+        android.util.Log.d("NOVAQC", "setExpanded " + e + " was=" + expanded + " morph=" + morphOpenActive);
         if (expanded == e) return;
         if (panelCard != null) panelCard.setAlpha(1f);
         lastExpandUptime = android.os.SystemClock.uptimeMillis();
