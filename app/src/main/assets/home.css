@@ -210,3 +210,9 @@ body.searching #head,body.searching #strip,body.searching #pager,body.searching 
 #islandWrap #islandPanel{background:transparent;border:0;border-radius:0;padding:0}
 #islandWrap #islandPanelInner{background:transparent}
 #islandWrap.open #island{border-radius:26px}
+
+/* island v5: true pill geometry (fit-content pill; only expanded grows) */
+#islandWrap{width:auto;max-width:92vw;align-items:center}
+#island{width:auto}
+#islandWrap.open #island{width:min(92vw,420px)}
+#islandWrap.merged #island{width:38px}
