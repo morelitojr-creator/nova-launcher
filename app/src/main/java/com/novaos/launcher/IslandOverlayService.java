@@ -149,6 +149,27 @@ public final class IslandOverlayService extends Service {
     private Runnable qcOpenTimeout;
 
     /** Called by QuickControlsActivity when it goes away without a morph close. */
+    /** Bridge entry (HTML island on home): cycle kinds like a sideways swipe. */
+    public static void cycleIslandPublic(int delta) {
+        IslandOverlayService s = instance;
+        if (s != null) s.cycleIslandBySwipe(delta);
+    }
+
+    public static String currentKindPublic() {
+        IslandOverlayService s = instance;
+        return s == null ? null : s.islandKind;
+    }
+
+    public static boolean isIslandHiddenStatic() {
+        IslandOverlayService s = instance;
+        return s != null && s.isIslandHidden();
+    }
+
+    public static void hideIslandPublic() {
+        IslandOverlayService s = instance;
+        if (s != null) s.setIslandHidden(true);
+    }
+
     static void notifyQcActivityOpened() {
         IslandOverlayService s = instance;
         if (s != null) {

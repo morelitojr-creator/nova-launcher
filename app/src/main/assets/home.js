@@ -205,6 +205,11 @@
   });
   var lw = 0, lh = 0;
   window.addEventListener('resize', function () {
+    if (islOpen && lh > 0 && window.innerHeight < lh * 0.8) {
+      islOpen = false;
+      islWrap.classList.remove('open');
+      armIslIdle();
+    }
     if (pager.clientWidth === lw && pager.clientHeight === lh) return; /* real layout change only (rotation, IME) */
     lw = pager.clientWidth; lh = pager.clientHeight;
     var n = page; render(); goPage(n, false);
@@ -216,10 +221,29 @@
       islTitle = $('islTitle'), islDetail = $('islDetail'),
       islPanelTitle = $('islPanelTitle'), islPanelDetail = $('islPanelDetail'),
       islPlay = $('islPlay'), islPct = $('islPct'),
-      islEq = $('islEq'), islCharge = $('islCharge');
+      islEq = $('islEq'), islCharge = $('islCharge'), islTimerToggle = $('islTimerToggle');
   var islOpen = false;
   var KIND_ICON = { charging: '\u26A1', music: '\u266A', timer: '\u25F7', notification: '\u25CF', recording: '\u25CF', battery: '\u25B0' };
+  var islSwipeFired = false, islDownX = 0, islDownY = 0, islLpTimer = 0;
+  islBtn.addEventListener('pointerdown', function (e) {
+    islDownX = e.clientX; islDownY = e.clientY; islSwipeFired = false;
+    clearTimeout(islLpTimer);
+    islLpTimer = setTimeout(function () { islSwipeFired = true; bridge('hideIsland'); }, 900);
+  });
+  islBtn.addEventListener('pointerup', function (e) {
+    clearTimeout(islLpTimer);
+    var dx = e.clientX - islDownX, dy = e.clientY - islDownY;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      islSwipeFired = true;
+      bridge('cycleIsland', dx < 0 ? 1 : -1);
+    } else if (dy > 40 && dy > Math.abs(dx) * 1.4) {
+      islSwipeFired = true;
+      bridge('openQc');
+    }
+  });
+  islBtn.addEventListener('pointercancel', function () { clearTimeout(islLpTimer); });
   islBtn.addEventListener('click', function () {
+    if (islSwipeFired) { islSwipeFired = false; return; }
     if (islWrap.classList.contains('merged')) {
       islWrap.classList.remove('merged');
       armIslIdle();
@@ -311,6 +335,10 @@
   if (bQuick) bQuick.addEventListener('click', function () { bridge('openQc'); });
   if (bDismiss) bDismiss.addEventListener('click', function () { bridge('dismissNotification'); });
   var islSendBtn = $('islSend');
+  var islTimerBtn = $('islTimerToggle');
+  if (islTimerBtn) islTimerBtn.addEventListener('click', function () { bridge('timerToggle'); });
+  var islStop2 = $('islStop2');
+  if (islStop2) islStop2.addEventListener('click', function () { bridge('stopIsland'); });
   if (islSendBtn) islSendBtn.addEventListener('click', function () {
     var v = $('islReply') ? $('islReply').value : '';
     if (v) { bridge('reply', v); $('islReply').value = ''; }
@@ -319,6 +347,8 @@
   window.NovaHome.setIsland = function (s) {
     if (!s) return;
     islWrap.setAttribute('data-kind', s.kind || 'battery');
+    islWrap.style.display = s.hidden ? 'none' : '';
+    if (islTimerToggle) islTimerToggle.textContent = s.timerRunning ? 'Pause' : 'Resume';
     if (islWrap.getAttribute('data-kind') !== (s.kind || 'battery')) {
       islBtn.classList.remove('bump'); void islBtn.offsetWidth; islBtn.classList.add('bump');
     }

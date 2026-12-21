@@ -1001,6 +1001,20 @@ public final class LauncherActivity extends Activity implements
         @android.webkit.JavascriptInterface public void seekTo(float fraction) {
             DynamicIslandService.seekToFraction(fraction);
         }
+        @android.webkit.JavascriptInterface public void cycleIsland(int dir) {
+            IslandOverlayService.cycleIslandPublic(dir);
+            pushIslandState();
+        }
+        @android.webkit.JavascriptInterface public void hideIsland() {
+            IslandOverlayService.hideIslandPublic();
+        }
+        @android.webkit.JavascriptInterface public void timerToggle() {
+            if (DynamicIslandService.timerRunning(LauncherActivity.this)) {
+                DynamicIslandService.pauseTimer(LauncherActivity.this);
+            } else {
+                DynamicIslandService.resumeTimer(LauncherActivity.this);
+            }
+        }
         @android.webkit.JavascriptInterface public void customAction(int index) {
             DynamicIslandService.invokeCustomAction(index);
         }
@@ -1074,23 +1088,34 @@ public final class LauncherActivity extends Activity implements
                         || status == android.os.BatteryManager.BATTERY_STATUS_FULL;
             }
         } catch (RuntimeException ignored) { }
-        if (ScreenRecordService.isRecording()) {
-            kind = "recording"; title = "Screen recording";
-        } else if (st.timerLabel != null && !st.timerLabel.isEmpty()) {
-            kind = "timer"; title = st.timerLabel;
+        java.util.ArrayList<String> available = new java.util.ArrayList<String>();
+        if (ScreenRecordService.isRecording()) available.add("recording");
+        if (st.timerLabel != null && !st.timerLabel.isEmpty()) available.add("timer");
+        if (st.musicTitle != null && !st.musicTitle.isEmpty()) available.add("music");
+        if (charging) available.add("charging");
+        if (st.notificationTitle != null && !st.notificationTitle.isEmpty()
+                && !QuickControls.dnd(this)) available.add("notification");
+        if (percent >= 0) available.add("battery");
+        if (available.isEmpty()) available.add("battery");
+        String nativeKind = IslandOverlayService.currentKindPublic();
+        kind = (nativeKind != null && available.contains(nativeKind))
+                ? nativeKind : available.get(0);
+        if ("recording".equals(kind)) {
+            title = "Screen recording";
+        } else if ("timer".equals(kind)) {
+            title = st.timerLabel;
             detail = st.pomodoroLabel != null ? st.pomodoroLabel : "Timer";
-        } else if (st.musicTitle != null && !st.musicTitle.isEmpty()) {
-            kind = "music"; title = st.musicTitle;
+        } else if ("music".equals(kind)) {
+            title = st.musicTitle;
             detail = st.musicPlaying ? "Now playing" : "Paused";
-        } else if (charging) {
-            kind = "charging"; title = "Charging";
+        } else if ("charging".equals(kind)) {
+            title = "Charging";
             detail = percent >= 0 ? percent + "% \u00B7 plugged in" : "Plugged in";
-        } else if (st.notificationTitle != null && !st.notificationTitle.isEmpty()
-                && !QuickControls.dnd(this)) {
-            kind = "notification"; title = st.notificationTitle;
+        } else if ("notification".equals(kind)) {
+            title = st.notificationTitle;
             detail = st.notificationDetail != null ? st.notificationDetail : "";
-        } else if (percent >= 0) {
-            kind = "battery"; title = "Battery"; detail = percent + "%";
+        } else {
+            title = "Battery"; detail = percent >= 0 ? percent + "%" : "";
         }
         String artUri = "";
         if (st.musicArt != null && st.musicTitle != null) {
@@ -1131,6 +1156,8 @@ public final class LauncherActivity extends Activity implements
             o.put("seek", st.seekFraction);
             o.put("percent", percent);
             o.put("charging", charging);
+            o.put("hidden", IslandOverlayService.isIslandHiddenStatic());
+            o.put("timerRunning", st.timerRunning);
             o.put("art", artUri);
             o.put("prevLine", st.musicPrevLyrics == null ? "" : st.musicPrevLyrics);
             o.put("line", st.musicLyrics == null ? "" : st.musicLyrics);
