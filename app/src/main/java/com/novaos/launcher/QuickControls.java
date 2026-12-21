@@ -723,7 +723,9 @@ final class QuickControls {
         editing = false;
         rebuildContent();
         refresh();
-        if (panel.getVisibility() != View.VISIBLE) FrostedGlass.capture(parent);
+        boolean qcSolid = activity.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+                .getBoolean("qc_solid", false);
+        if (panel.getVisibility() != View.VISIBLE && !qcSolid) FrostedGlass.capture(parent);
         panel.setVisibility(View.VISIBLE);
         panel.animate().cancel();
         panel.setAlpha(1f);
@@ -734,7 +736,7 @@ final class QuickControls {
         float startOff = panelCard.getHeight() > 0
                 ? -(panelCard.getHeight() + dp(4)) : -dp(360);
         panelCard.setTranslationY(startOff);
-        panelCard.animate().translationY(0f).setDuration(340L)
+        panelCard.animate().translationY(0f).setDuration(180L)
                 .setInterpolator(new DecelerateInterpolator(1.6f)).start();
         panelCard.post(this::cacheSheetRect);
     }
@@ -910,7 +912,7 @@ final class QuickControls {
         if (panel == null || panel.getVisibility() != View.VISIBLE) return;
         if (closeAnim != null && closeAnim.isRunning()) return;
         closeAnim = ValueAnimator.ofFloat(closeProgress, 1f);
-        closeAnim.setDuration(closeProgress > 0.02f ? 170L : 190L);
+        closeAnim.setDuration(closeProgress > 0.02f ? 110L : 120L);
         closeAnim.addUpdateListener(a -> scrubClose((Float) a.getAnimatedValue()));
         closeAnim.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
@@ -937,7 +939,7 @@ final class QuickControls {
         float offscreen = panelCard.getHeight() > 0
                 ? -(panelCard.getHeight() + dp(4)) : -dp(360);
         closeCompleted = false;
-        panelCard.animate().translationY(offscreen).setDuration(200L)
+        panelCard.animate().translationY(offscreen).setDuration(120L)
                 .setInterpolator(new DecelerateInterpolator(1.4f))
                 .withEndAction(this::completeClose).start();
         panelCard.removeCallbacks(closeSafety);
