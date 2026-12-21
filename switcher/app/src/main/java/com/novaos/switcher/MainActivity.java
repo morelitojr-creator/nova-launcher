@@ -105,37 +105,41 @@ public final class MainActivity extends Activity {
         build();
         postIo(() -> {
             ArrayList<String[]> parsed = null;
-            try {
-                HttpURLConnection connection =
-                        (HttpURLConnection) new URL(VERSIONS_URL).openConnection();
-                connection.setConnectTimeout(5000);
-                connection.setReadTimeout(10000);
-                if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) {
-                    throw new IllegalStateException("HTTP " + connection.getResponseCode());
-                }
-                StringBuilder text = new StringBuilder();
-                try (InputStream in = connection.getInputStream()) {
-                    byte[] buffer = new byte[8192];
-                    int read;
-                    while ((read = in.read(buffer)) >= 0) {
-                        if (read > 0) text.append(new String(buffer, 0, read, "UTF-8"));
+            // The tunnel/server can be briefly down (USB replug, server
+            // restart); retry a few times before declaring "Not connected".
+            for (int attempt = 0; attempt < 3 && parsed == null; attempt++) {
+                try {
+                    HttpURLConnection connection =
+                            (HttpURLConnection) new URL(VERSIONS_URL).openConnection();
+                    connection.setConnectTimeout(5000);
+                    connection.setReadTimeout(10000);
+                    if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) {
+                        throw new IllegalStateException("HTTP " + connection.getResponseCode());
                     }
+                    StringBuilder text = new StringBuilder();
+                    try (InputStream in = connection.getInputStream()) {
+                        byte[] buffer = new byte[8192];
+                        int read;
+                        while ((read = in.read(buffer)) >= 0) {
+                            if (read > 0) text.append(new String(buffer, 0, read, "UTF-8"));
+                        }
+                    }
+                    JSONArray array = new JSONArray(text.toString());
+                    parsed = new ArrayList<>();
+                    for (int i = 0; i < array.length(); i++) {
+                        JSONObject item = array.getJSONObject(i);
+                        String label = item.optString("label", item.optString("file", "version"));
+                        String file = item.optString("file", "");
+                        if (file.isEmpty()) continue;
+                        long size = item.optLong("size", 0L);
+                        String state = item.optString("package", "") + " " + item.optString("versionName", "");
+                        if (size > 0) state += " " + (size / (1024 * 1024)) + "." + ((size / 102400) % 10) + " MB";
+                        parsed.add(new String[]{label.trim(), file.trim(), state.trim()});
+                    }
+                } catch (Exception e) {
+                    android.util.Log.e("NovaVersions", "fetch failed (attempt " + attempt + ")", e);
+                    try { Thread.sleep(800L << attempt); } catch (InterruptedException ignored) { }
                 }
-                JSONArray array = new JSONArray(text.toString());
-                parsed = new ArrayList<>();
-                for (int i = 0; i < array.length(); i++) {
-                    JSONObject item = array.getJSONObject(i);
-                    String label = item.optString("label", item.optString("file", "version"));
-                    String file = item.optString("file", "");
-                    if (file.isEmpty()) continue;
-                    long size = item.optLong("size", 0L);
-                    String state = item.optString("package", "") + " " + item.optString("versionName", "");
-                    if (size > 0) state += " " + (size / (1024 * 1024)) + "." + ((size / 102400) % 10) + " MB";
-                    parsed.add(new String[]{label.trim(), file.trim(), state.trim()});
-                }
-            } catch (Exception e) {
-                android.util.Log.e("NovaVersions", "fetch failed", e);
-                parsed = null;
             }
             final ArrayList<String[]> fetched = parsed;
             runOnUiThread(() -> {
@@ -167,55 +171,61 @@ public final class MainActivity extends Activity {
         build();
         postIo(() -> {
             File outFile = null;
-            try {
-                File dir = new File(getFilesDir(), "versions");
-                dir.mkdirs();
-                outFile = new File(dir, fileName);
-                HttpURLConnection connection =
-                        (HttpURLConnection) new URL(VERSIONS_BASE + fileName).openConnection();
-                connection.setConnectTimeout(5000);
-                connection.setReadTimeout(30000);
-                if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) {
-                    throw new IllegalStateException("HTTP " + connection.getResponseCode());
-                }
-                long total = connection.getContentLengthLong();
-                long done = 0;
-                int lastPercent = -1;
-                try (InputStream in = connection.getInputStream();
-                     FileOutputStream out = new FileOutputStream(outFile)) {
-                    byte[] buffer = new byte[16384];
-                    int read;
-                    while ((read = in.read(buffer)) >= 0) {
-                        if (read <= 0) continue;
-                        out.write(buffer, 0, read);
-                        done += read;
-                        if (total > 0) {
-                            int percent = (int) (done * 100 / total);
-                            if (percent >= lastPercent + 10) {
-                                lastPercent = percent;
-                                final String status = "Downloading " + percent + "%";
-                                runOnUiThread(() -> { versionStatus = status; build(); });
+            boolean ok = false;
+            // Retry the whole download: tunnel drops mid-transfer are common
+            // on flaky USB; a fresh attempt usually completes.
+            for (int attempt = 0; attempt < 3 && !ok; attempt++) {
+                try {
+                    File dir = new File(getFilesDir(), "versions");
+                    dir.mkdirs();
+                    outFile = new File(dir, fileName);
+                    HttpURLConnection connection =
+                            (HttpURLConnection) new URL(VERSIONS_BASE + fileName).openConnection();
+                    connection.setConnectTimeout(5000);
+                    connection.setReadTimeout(30000);
+                    if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) {
+                        throw new IllegalStateException("HTTP " + connection.getResponseCode());
+                    }
+                    long total = connection.getContentLengthLong();
+                    long done = 0;
+                    int lastPercent = -1;
+                    try (InputStream in = connection.getInputStream();
+                         FileOutputStream out = new FileOutputStream(outFile)) {
+                        byte[] buffer = new byte[16384];
+                        int read;
+                        while ((read = in.read(buffer)) >= 0) {
+                            if (read <= 0) continue;
+                            out.write(buffer, 0, read);
+                            done += read;
+                            if (total > 0) {
+                                int percent = (int) (done * 100 / total);
+                                if (percent >= lastPercent + 10) {
+                                    lastPercent = percent;
+                                    final String status = "Downloading " + percent + "%";
+                                    runOnUiThread(() -> { versionStatus = status; build(); });
+                                }
                             }
                         }
                     }
+                    ok = true;
+                } catch (Exception e) {
+                    android.util.Log.e("NovaVersions", "download failed (attempt " + attempt + ")", e);
+                    if (outFile != null) outFile.delete();
+                    try { Thread.sleep(800L << attempt); } catch (InterruptedException ignored) { }
                 }
-            } catch (Exception e) {
-                final File failed = outFile;
-                runOnUiThread(() -> {
-                    versionBusy = false;
-                    versionStatus = "Download failed";
-                    if (failed != null) failed.delete();
-                    build();
-                    toast("Can't download " + label);
-                });
-                return;
             }
-            final File downloaded = outFile;
+            final File downloaded = ok ? outFile : null;
             runOnUiThread(() -> {
                 versionBusy = false;
-                versionStatus = "Downloaded";
-                build();
-                openInstaller(downloaded);
+                if (downloaded != null) {
+                    versionStatus = "Downloaded";
+                    build();
+                    openInstaller(downloaded);
+                } else {
+                    versionStatus = "Download failed";
+                    build();
+                    toast("Can't download " + label);
+                }
             });
         });
     }
