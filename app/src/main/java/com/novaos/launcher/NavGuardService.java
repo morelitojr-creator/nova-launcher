@@ -56,13 +56,17 @@ public final class NavGuardService extends Service {
             channel.setSound(null, null);
             manager.createNotificationChannel(channel);
         }
+        if (!goForeground()) stopSelf();
+    }
+
+    private Notification buildNotification() {
         Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? new Notification.Builder(this, CHANNEL)
                 : new Notification.Builder(this);
         PendingIntent open = PendingIntent.getActivity(this, 0,
                 new Intent(this, LiteActivity.class),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Notification notification = builder
+        return builder
                 .setSmallIcon(R.drawable.ic_sparkle)
                 .setContentTitle("NOVA is running")
                 .setContentText("Navigation and island stay available")
@@ -71,12 +75,25 @@ public final class NavGuardService extends Service {
                 .setShowWhen(false)
                 .setPriority(Notification.PRIORITY_MIN)
                 .build();
+    }
+
+    private boolean goForeground() {
         try {
-            startForeground(NOTIFICATION_ID, notification);
-        } catch (RuntimeException ignored) { }
+            startForeground(NOTIFICATION_ID, buildNotification());
+            return true;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        // Every startForegroundService delivery needs a fresh startForeground()
+        // within ~5s or the system kills the process
+        // (RemoteServiceException). Failures stop the service cleanly instead.
+        if (!goForeground()) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         boolean island = getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE)
                 .getBoolean(IslandOverlayService.KEY_OVERLAY_ON, false);
         if (!enabled(this) || (!island && !navigationEnabled())) {
