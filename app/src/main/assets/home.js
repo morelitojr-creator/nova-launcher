@@ -216,7 +216,7 @@
   });
   document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 
-  /* ---------------- HTML island v3: one morphing surface (bezel -> pill -> expanded) ---------------- */
+  /* ---------------- HTML island v4: JS spring morph (bezel -> pill -> expanded) ---------------- */
   var islWrap = $('islandWrap'), islBox = $('island'), islPillRow = $('islPillRow'),
       islIcon = $('islIcon'), islTitle = $('islTitle'), islDetail = $('islDetail'),
       islPanelTitle = $('islPanelTitle'), islPanelDetail = $('islPanelDetail'),
@@ -229,16 +229,56 @@
   var islCtx = islWave ? islWave.getContext('2d') : null;
   var islOpen = false, islData = null, islKindSel = null, islPhase = 0, islWaveRaf = 0,
       islWaveDrag = false, islSeekFrac = 0, islPosMs = 0, islDurMs = 0,
-      islPlaying = false, islPkg = '', islAccent = '#FFB224', islCustomKey = '', islIdleTimer = 0;
+      islPlaying = false, islPkg = '', islAccent = '#FFB224', islCustomKey = '', islIdleTimer = 0,
+      islSpringRaf = 0, islPrevKind = '';
   var KIND_ICON = { charging: '\u26A1', music: '\u266A', timer: '\u25F7', notification: '\u25CF', recording: '\u25CF', battery: '\u25B0' };
-  var _sa3 = window.NovaHome.setAccent;
-  window.NovaHome.setAccent = function (c) { if (_sa3) _sa3(c); islAccent = c || islAccent; };
+  var _sa4 = window.NovaHome.setAccent;
+  window.NovaHome.setAccent = function (c) { if (_sa4) _sa4(c); islAccent = c || islAccent; };
   function setLine(el, txt) { if (!el) return; el.textContent = txt || ''; el.style.display = txt ? '' : 'none'; }
+  function fmtClock(ms) { var s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
   function armIslIdle() {
     clearTimeout(islIdleTimer);
-    islIdleTimer = setTimeout(function () { if (!islOpen) islWrap.classList.add('merged'); }, 5000);
+    islIdleTimer = setTimeout(function () { if (!islOpen) springToIsland('merged'); }, 5000);
   }
-  function fmtClock(ms) { var s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
+  /* Spring morph: measure the natural size in the target state, then
+     integrate width/height/radius springs (underdamped = overshoot)
+     and write explicit sizes each frame. Works on any WebView
+     version — no reliance on CSS size transitions. */
+  function springToIsland(state) {
+    var curW = islBox.offsetWidth, curH = islBox.offsetHeight;
+    islOpen = state === 'panel';
+    islWrap.classList.toggle('open', islOpen);
+    islWrap.classList.toggle('merged', state === 'merged');
+    if (islOpen) clearTimeout(islIdleTimer); else armIslIdle();
+    if (curW <= 0 || curH <= 0) return;
+    islBox.style.width = ''; islBox.style.height = '';
+    var natW = state === 'merged' ? 38 : islBox.offsetWidth;
+    var natH = state === 'merged' ? 38 : islBox.offsetHeight;
+    var curR = parseFloat(getComputedStyle(islBox).borderRadius) || 999;
+    var tgtR = state === 'merged' ? 19 : (state === 'panel' ? 26 : 999);
+    if (Math.abs(natW - curW) < 1 && Math.abs(natH - curH) < 1) return;
+    cancelAnimationFrame(islSpringRaf);
+    var panelInner = $('islandPanelInner');
+    var startW = curW, startH = curH, startR = curR;
+    var p = 0, pv = 0, last = performance.now();
+    function step(now) {
+      var dt = Math.min(0.032, Math.max(0.001, (now - last) / 1000)); last = now;
+      var a = -180 * (p - 1) - 15 * pv; pv += a * dt; p += pv * dt;
+      islBox.style.width = Math.max(38, startW + (natW - startW) * p) + 'px';
+      islBox.style.height = Math.max(34, startH + (natH - startH) * p) + 'px';
+      islBox.style.borderRadius = Math.max(19, Math.min(999, startR + (tgtR - startR) * p)) + 'px';
+      if (panelInner) panelInner.style.opacity = String(Math.max(0, Math.min(1, p)));
+      var done = Math.abs(p - 1) < 0.002 && Math.abs(pv) < 0.02;
+      if (done) {
+        islBox.style.width = ''; islBox.style.height = ''; islBox.style.borderRadius = '';
+        if (panelInner) panelInner.style.opacity = '';
+        islSpringRaf = 0;
+      } else {
+        islSpringRaf = requestAnimationFrame(step);
+      }
+    }
+    islSpringRaf = requestAnimationFrame(step);
+  }
   function drawWave() {
     if (!islCtx) return;
     var w = islWave.width, h = islWave.height, cy = h / 2, amp = h * 0.30, lam = Math.max(70, w / 5);
@@ -327,8 +367,7 @@
         bridge('cycleIsland', dx < 0 ? 1 : -1);
       } else if (islData && islData.order && islData.order.length > 1) {
         var idx = islData.order.indexOf(cur);
-        var nxt = islData.order[(idx + (dx < 0 ? 1 : -1) + islData.order.length) % islData.order.length];
-        islKindSel = nxt;
+        islKindSel = islData.order[(idx + (dx < 0 ? 1 : -1) + islData.order.length) % islData.order.length];
         renderIsland();
       } else {
         bridge('cycleIsland', dx < 0 ? 1 : -1);
@@ -342,13 +381,12 @@
   islPillRow.addEventListener('click', function () {
     if (islSwipeFired) { islSwipeFired = false; return; }
     if (islWrap.classList.contains('merged')) {
-      islWrap.classList.remove('merged');
-      armIslIdle();
-      return;
+      springToIsland('pill');
+    } else if (islOpen) {
+      springToIsland('pill');
+    } else {
+      springToIsland('panel');
     }
-    islOpen = !islOpen;
-    islWrap.classList.toggle('open', islOpen);
-    if (!islOpen) armIslIdle(); else clearTimeout(islIdleTimer);
   });
   function renderIsland() {
     var s = islData || {};
@@ -364,6 +402,10 @@
     if (islKindSel && !(kinds && kinds[islKindSel])) islKindSel = null;
     islWrap.setAttribute('data-kind', kind);
     islWrap.style.display = s.hidden ? 'none' : '';
+    if (kind !== islPrevKind) {
+      islPrevKind = kind;
+      islBox.classList.remove('bump'); void islBox.offsetWidth; islBox.classList.add('bump');
+    }
     islIcon.textContent = KIND_ICON[kind] || '\u25CF';
     islIcon.style.color = kind === 'recording' ? '#FF6B6B' : '';
     var title = d.title || s.title || 'NOVA';
@@ -372,7 +414,7 @@
     islDetail.textContent = detail;
     islPanelTitle.textContent = title;
     islPanelDetail.textContent = detail;
-    islBtnGlow(kind, d);
+    islBox.classList.toggle('glow', kind === 'charging');
     islPlaying = !!(d.playing != null ? d.playing : s.playing);
     islPlay.textContent = islPlaying ? 'Pause' : 'Play';
     if (islEq) islEq.style.display = (kind === 'music' && islPlaying) ? 'flex' : 'none';
@@ -417,9 +459,6 @@
       if (sf != null && sf >= 0) { islSeekFrac = sf; drawWave(); }
     }
     armIslIdle();
-  }
-  function islBtnGlow(kind, d) {
-    islBox.classList.toggle('glow', kind === 'charging');
   }
   window.NovaHome.setIsland = function (s) {
     if (!s) return;
