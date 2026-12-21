@@ -261,15 +261,11 @@ public final class IslandOverlayService extends Service {
     private final BroadcastReceiver batteryReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             updateBattery(i);
-            if (islandMerged && (batteryPercent != mergedBattery || charging != mergedCharging)) {
-                setIslandMerged(false);
-            }
             render();
         }
     };
     private final BroadcastReceiver islandReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
-            if (islandMerged && mergedContentChanged()) setIslandMerged(false);
             render();
         }
     };
