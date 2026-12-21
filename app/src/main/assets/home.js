@@ -205,11 +205,7 @@
   });
   var lw = 0, lh = 0;
   window.addEventListener('resize', function () {
-    if (islOpen && lh > 0 && window.innerHeight < lh * 0.8) {
-      islOpen = false;
-      islWrap.classList.remove('open');
-      armIslIdle();
-    }
+    if (islOpen && lh > 0 && window.innerHeight < lh * 0.8) springToIsland('pill');
     if (pager.clientWidth === lw && pager.clientHeight === lh) return; /* real layout change only (rotation, IME) */
     lw = pager.clientWidth; lh = pager.clientHeight;
     var n = page; render(); goPage(n, false);
@@ -245,37 +241,72 @@
      and write explicit sizes each frame. Works on any WebView
      version — no reliance on CSS size transitions. */
   function springToIsland(state) {
-    var curW = islBox.offsetWidth, curH = islBox.offsetHeight;
+    var startW = islBox.offsetWidth, startH = islBox.offsetHeight;
+    if (startW <= 0 || startH <= 0) {
+      islOpen = state === 'panel';
+      islWrap.classList.toggle('open', islOpen);
+      islWrap.classList.toggle('merged', state === 'merged');
+      return;
+    }
+    var startR = parseFloat(getComputedStyle(islBox).borderRadius) || 999;
+    if (startR > startH / 2 + 1) startR = startH / 2;
+    var wasOpen = islWrap.classList.contains('open');
     islOpen = state === 'panel';
+    if (islOpen) clearTimeout(islIdleTimer); else armIslIdle();
+    cancelAnimationFrame(islSpringRaf);
+    /* Measure the natural target size with classes in their END state.
+       All synchronous (no paint in between) and CSS no longer transitions
+       width/height/grid rows (v6 CSS), so this reads the true pill/panel/
+       circle size instead of a mid-transition value. */
+    islBox.style.width = ''; islBox.style.height = ''; islBox.style.borderRadius = '';
     islWrap.classList.toggle('open', islOpen);
     islWrap.classList.toggle('merged', state === 'merged');
-    if (islOpen) clearTimeout(islIdleTimer); else armIslIdle();
-    if (curW <= 0 || curH <= 0) return;
-    islBox.style.width = ''; islBox.style.height = '';
-    var natW = state === 'merged' ? 38 : islBox.offsetWidth;
-    var natH = state === 'merged' ? 38 : islBox.offsetHeight;
-    var curR = parseFloat(getComputedStyle(islBox).borderRadius) || 999;
+    var natW = islBox.offsetWidth, natH = islBox.offsetHeight;
+    if (!natW || !natH) return;
     var tgtR = state === 'merged' ? 19 : (state === 'panel' ? 26 : 999);
-    if (Math.abs(natW - curW) < 1 && Math.abs(natH - curH) < 1) return;
-    cancelAnimationFrame(islSpringRaf);
+    function finish() {
+      islBox.style.width = ''; islBox.style.height = ''; islBox.style.borderRadius = '';
+      islWrap.classList.toggle('open', islOpen);
+      islWrap.classList.toggle('merged', state === 'merged');
+      var pi = $('islandPanelInner'); if (pi) pi.style.opacity = '';
+      islSpringRaf = 0;
+    }
+    if (Math.abs(natW - startW) < 1 && Math.abs(natH - startH) < 1) { finish(); return; }
+    /* Restore the FROM-state layout for the duration of the morph so the
+       panel stays laid out and simply clips inside the shrinking surface
+       (pill -> seek reverse), instead of vanishing up front. First paint
+       after this block already shows start size = pre-tap appearance. */
+    if (state !== 'panel') {
+      islWrap.classList.toggle('merged', false);
+      islWrap.classList.toggle('open', wasOpen);
+    }
+    islBox.style.width = startW + 'px';
+    islBox.style.height = startH + 'px';
+    islBox.style.borderRadius = startR + 'px';
+    /* One synchronized underdamped spring drives width+height+radius
+       together. Native island tuning (CLAUDE.md 5.3): expand zeta .62,
+       collapse .82, merge 1.0. Substepped integration stays accurate
+       and lands on time even at low fps; failsafe finish at 900ms. */
+    var K = 320, zeta = state === 'panel' ? 0.62 : (state === 'merged' ? 1.0 : 0.82);
+    var C = 2 * zeta * Math.sqrt(K);
     var panelInner = $('islandPanelInner');
-    var startW = curW, startH = curH, startR = curR;
-    var p = 0, pv = 0, last = performance.now();
+    var p = 0, pv = 0, last = performance.now(), t0 = last;
     function step(now) {
-      var dt = Math.min(0.032, Math.max(0.001, (now - last) / 1000)); last = now;
-      var a = -260 * (p - 1) - 19 * pv; pv += a * dt; p += pv * dt;
-      islBox.style.width = Math.max(38, startW + (natW - startW) * p) + 'px';
-      islBox.style.height = Math.max(34, startH + (natH - startH) * p) + 'px';
-      islBox.style.borderRadius = Math.max(19, Math.min(999, startR + (tgtR - startR) * p)) + 'px';
-      if (panelInner) panelInner.style.opacity = String(Math.max(0, Math.min(1, p)));
-      var done = Math.abs(p - 1) < 0.002 && Math.abs(pv) < 0.02;
-      if (done) {
-        islBox.style.width = ''; islBox.style.height = ''; islBox.style.borderRadius = '';
-        if (panelInner) panelInner.style.opacity = '';
-        islSpringRaf = 0;
-      } else {
-        islSpringRaf = requestAnimationFrame(step);
-      }
+      var dtMs = Math.min(100, Math.max(1, now - last)); last = now;
+      var dt = dtMs / 1000, n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n, i, a;
+      for (i = 0; i < n; i++) { a = -K * (p - 1) - C * pv; pv += a * h; p += pv * h; }
+      var w = startW + (natW - startW) * p;
+      var hh = startH + (natH - startH) * p;
+      var r = startR + (tgtR - startR) * p;
+      var rCap = Math.max(19, hh / 2);
+      islBox.style.width = Math.max(38, w) + 'px';
+      islBox.style.height = Math.max(34, hh) + 'px';
+      islBox.style.borderRadius = Math.max(19, Math.min(rCap + 80, r)) + 'px';
+      if (panelInner) panelInner.style.opacity = state === 'panel'
+        ? String(Math.max(0, Math.min(1, p * 1.6))) : '';
+      var done = (Math.abs(p - 1) < 0.01 && Math.abs(pv) < 0.12) || (now - t0 > 750);
+      if (done) finish();
+      else islSpringRaf = requestAnimationFrame(step);
     }
     islSpringRaf = requestAnimationFrame(step);
   }

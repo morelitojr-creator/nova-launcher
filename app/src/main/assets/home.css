@@ -216,3 +216,8 @@ body.searching #head,body.searching #strip,body.searching #pager,body.searching 
 #island{width:auto}
 #islandWrap.open #island{width:min(92vw,420px)}
 #islandWrap.merged #island{width:38px}
+
+/* island v6: JS spring owns the morph; CSS transitions must not fight it */
+#island{transition:transform .18s cubic-bezier(.3,1.2,.4,1),box-shadow .3s ease}
+#islandPanel{transition:none}
+#islandWrap.open #islandPanel{animation:none}
