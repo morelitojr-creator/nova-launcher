@@ -293,14 +293,12 @@ final class QuickControls {
         panelCard.setPadding(dp(14), dp(6), dp(14), dp(2));
         panelCard.setClickable(true);
         {
-            android.graphics.drawable.GradientDrawable cardBg = new android.graphics.drawable.GradientDrawable(
-                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{0xFA1C1C1E, 0xFA050505});
-            if (activity.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
-                    .getBoolean("qc_solid", false)) {
-                cardBg.setColor(0xFF14161A);
-            }
-            panelCard.setBackground(cardBg);
+            // Opaque pill surface (proven fill in Setup rows): the previous
+            // GradientDrawable could render transparent after setColor().
+            boolean qcSolid = activity.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+                    .getBoolean("qc_solid", false);
+            panelCard.setBackground(NovaTheme.pill(activity, 0,
+                    qcSolid ? 0xFF14161A : 0xFF101216, 0));
             panelCard.setMinimumHeight(activity.getResources().getDisplayMetrics().heightPixels / 4);
         }
         NovaTheme.elevate(panelCard, activity, 20);
@@ -1670,6 +1668,7 @@ final class QuickControls {
     /** Drag down opens the full set of tiles, drag up folds back to the default. */
     private void setExpanded(boolean e) {
         if (expanded == e) return;
+        if (panelCard != null) panelCard.setAlpha(1f);
         lastExpandUptime = android.os.SystemClock.uptimeMillis();
         expanded = e;
         saveConfig();
