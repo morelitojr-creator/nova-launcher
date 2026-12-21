@@ -982,9 +982,13 @@ final class QuickControls {
             swipeExpandEligible = !expanded
                     && (panelScroll == null || !panelScroll.canScrollVertically(-1))
                     && (contentScroll == null || !contentScroll.canScrollVertically(-1));
+            // In morph-open, swipe-up must fold More -> compact first
+            // (island silently tracks the compact sheet); only a second
+            // swipe-up (now compact) morphs back to the island pill.
             swipeCollapseEligible = expanded
-                    && (panelScroll == null || !panelScroll.canScrollVertically(1))
-                    && (contentScroll == null || !contentScroll.canScrollVertically(1));
+                    && (morphOpenActive
+                    || ((panelScroll == null || !panelScroll.canScrollVertically(1))
+                    && (contentScroll == null || !contentScroll.canScrollVertically(1))));
             return false;
         }
         if (ev.getActionMasked() == MotionEvent.ACTION_MOVE) {
