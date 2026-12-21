@@ -131,6 +131,7 @@ public final class IslandOverlayService extends Service {
     private boolean qcOpenPhase;
     private boolean qcRevealed;
     private boolean qcCardShown;
+    private volatile boolean qcActivityOpen;
     private boolean qcScrubbing;
     private float qcScrubProgress;
     private boolean qcDragTouch;
@@ -148,12 +149,22 @@ public final class IslandOverlayService extends Service {
     private Runnable qcOpenTimeout;
 
     /** Called by QuickControlsActivity when it goes away without a morph close. */
+    static void notifyQcActivityOpened() {
+        IslandOverlayService s = instance;
+        if (s != null) {
+            s.qcActivityOpen = true;
+            s.handler.post(s.syncTouch);
+            s.render();
+        }
+    }
+
     static void notifyQcActivityClosed() {
         IslandOverlayService s = instance;
         if (s != null) s.onQcActivityGone();
     }
 
     private void onQcActivityGone() {
+        qcActivityOpen = false;
         if (!qcMorphActive) return;
         qcPhaseGen++;
         qcSpringbackPending = false;
@@ -526,10 +537,10 @@ public final class IslandOverlayService extends Service {
             }
             return;
         }
-        boolean hiddenMode = isIslandHidden() && !homeVisible && !movieMode;
+        boolean hiddenMode = isIslandHidden() && !homeVisible && !movieMode && !qcActivityOpen;
         // On the home screen this island is GONE (shown=false) and the home
         // island takes the taps; over other apps this touch window is the target.
-        boolean shown = !hiddenMode && !movieMode && !qcCardShown
+        boolean shown = !hiddenMode && !movieMode && !qcCardShown && !qcActivityOpen
                 && island.getVisibility() == View.VISIBLE
                 && island.getWidth() > 0 && island.getHeight() > 0 && !morphing;
         int w = 1;
@@ -2189,7 +2200,7 @@ public final class IslandOverlayService extends Service {
             handler.post(syncTouch);
             return;
         }
-        boolean hidden = isIslandHidden() || homeVisible || movieMode;
+        boolean hidden = isIslandHidden() || homeVisible || movieMode || qcActivityOpen;
         island.setVisibility(hidden ? View.GONE : View.VISIBLE);
         if (!hidden) island.setAlpha(1f);
         if (islandRestore != null) {

@@ -64,6 +64,7 @@ public final class QuickControlsActivity extends Activity {
         });
         quickControls.setOnClose(this::finish);
         quickControls.build();
+        IslandOverlayService.notifyQcActivityOpened();
         quickControls.setMorphListener(new QuickControls.MorphListener() {
             @Override public void onSheetMeasured(android.graphics.Rect rect) {
                 IslandOverlayService o = IslandOverlayService.instance;

@@ -386,6 +386,7 @@ final class QuickControls {
 
     private void rebuildContent() {
         if (content == null) return;
+        if (panelCard != null) panelCard.setAlpha(1f);
         content.removeAllViews();
         if (contentScroll != null) contentScroll.scrollTo(0, 0);
         if (editBtn != null) {
@@ -988,14 +989,14 @@ final class QuickControls {
         }
         if (ev.getActionMasked() == MotionEvent.ACTION_MOVE) {
             float dyMove = ev.getRawY() - swipeDownY;
-            if (swipeExpandEligible && dyMove > dp(56)) {
+            if (swipeExpandEligible && dyMove > dp(40)) {
                 swipeTracking = false;
                 swipeExpandEligible = false;
                 swipeConsumed = true;
                 setExpanded(true);
                 return true;
             }
-            if (swipeCollapseEligible && -dyMove > dp(72)) {
+            if (swipeCollapseEligible && -dyMove > dp(48)) {
                 swipeTracking = false;
                 swipeCollapseEligible = false;
                 swipeConsumed = true;
@@ -1014,7 +1015,7 @@ final class QuickControls {
                 if (morphOpenActive) {
                     if (swipeExpandEligible) {
                         float downDyn = ev.getRawY() - swipeDownY;
-                        if (downDyn > dp(56)) {
+                        if (downDyn > dp(40)) {
                             swipeTracking = false;
                             swipeExpandEligible = false;
                             swipeConsumed = true;
@@ -1032,7 +1033,7 @@ final class QuickControls {
                 }
                 if (swipeExpandEligible) {
                     float down = ev.getRawY() - swipeDownY;
-                    if (down > dp(56)) {
+                    if (down > dp(40)) {
                         swipeTracking = false;
                         swipeExpandEligible = false;
                         swipeConsumed = true;
@@ -1040,7 +1041,7 @@ final class QuickControls {
                         return true;
                     }
                 }
-                if (up > dp(72)) {
+                if (up > dp(48)) {
                     swipeTracking = false;
                     if (expanded && !morphOpenActive) {
                         swipeConsumed = true;
