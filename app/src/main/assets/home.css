@@ -131,3 +131,29 @@ body.searching #head,body.searching #strip,body.searching #pager,body.searching 
 #islCharge{display:none;margin-top:10px;align-items:baseline;gap:10px;background:#0B2E1B;border-radius:12px;padding:12px}
 #islandWrap[data-kind="charging"] #islCharge{display:flex}
 #islPct{font-size:30px;font-weight:600;color:#7BE3A8}
+
+/* island heavy motion: springy morph bump, panel spring-in, charging wave, EQ */
+#island{transition:transform .18s cubic-bezier(.3,1.2,.4,1), box-shadow .3s ease}
+#island:active{transform:scale(.96)}
+#island.bump{animation:islBump .45s cubic-bezier(.3,1.3,.35,1)}
+@keyframes islBump{0%{transform:scale(.82)}55%{transform:scale(1.06)}100%{transform:scale(1)}}
+#islEq{display:none;align-items:flex-end;gap:3px;height:14px;flex:none;margin-left:2px}
+#islEq i{width:3px;background:var(--accent);border-radius:2px;display:block;animation:eqBounce .7s ease-in-out infinite alternate}
+#islEq i:nth-child(1){height:7px}
+#islEq i:nth-child(2){height:13px;animation-delay:.18s}
+#islEq i:nth-child(3){height:10px;animation-delay:.36s}
+@keyframes eqBounce{from{transform:scaleY(.35)}to{transform:scaleY(1)}}
+#islandWrap.open #islandPanel{animation:islPanelIn .4s cubic-bezier(.3,1.25,.35,1);transform-origin:top center}
+@keyframes islPanelIn{from{opacity:0;transform:scaleY(.5) scaleX(.92) translateY(-8px)}to{opacity:1;transform:none}}
+#islCharge{position:relative;overflow:hidden;--lvl:50%}
+#islCharge>*{position:relative;z-index:1}
+#islCharge::before{content:'';position:absolute;left:-10%;right:-10%;top:calc(100% - var(--lvl));height:60px;
+  background:radial-gradient(circle at 12px -4px, transparent 13px, #0E7A3D 14px) repeat-x;
+  background-size:44px 22px;animation:waveSlide 1.8s linear infinite;transition:top .6s ease}
+#islCharge::after{content:'';position:absolute;top:0;bottom:0;width:45%;left:-60%;
+  background:linear-gradient(100deg,transparent,rgba(255,255,255,.10),transparent);
+  animation:sheenSweep 2.8s ease-in-out infinite}
+@keyframes waveSlide{from{background-position-x:0}to{background-position-x:44px}}
+@keyframes sheenSweep{0%{left:-60%}55%,100%{left:115%}}
+#islPct{animation:pctPulse 2s ease-in-out infinite}
+@keyframes pctPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}
