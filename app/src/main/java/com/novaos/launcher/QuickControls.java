@@ -391,7 +391,15 @@ final class QuickControls {
                     }
                     return true;
                 }
-                if (up > dp(24)) close();
+                if (!scrubbed[0]) {
+                    if (up > dp(24)) {
+                        scrubbed[0] = true;
+                        if (expanded) setExpanded(false); else close();
+                    } else if (-up > dp(24) && !expanded) {
+                        scrubbed[0] = true;
+                        setExpanded(true);
+                    }
+                }
                 return true;
             }
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
@@ -973,6 +981,13 @@ final class QuickControls {
      */
     boolean onDispatchTouch(MotionEvent ev) {
         if (panel == null || !isOpen() || editing) return false;
+        if (swipeConsumed) {
+            int a = ev.getActionMasked();
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                swipeConsumed = false;
+            }
+            return true;
+        }
         if (!swipeScrubbed) {
             if (panelScroll != null && panelScroll.canScrollVertically(1)) return false;
             if (contentScroll != null && contentScroll.canScrollVertically(1)) return false;
@@ -982,6 +997,7 @@ final class QuickControls {
                 swipeDownY = ev.getRawY();
                 swipeTracking = true;
                 swipeScrubbed = false;
+                swipeConsumed = false;
                 swipeProg = 0f;
                 return false;
             case MotionEvent.ACTION_MOVE:
@@ -996,9 +1012,20 @@ final class QuickControls {
                     }
                     return false;
                 }
+                if (!morphOpenActive && !expanded && -up > dp(56)) {
+                    swipeTracking = false;
+                    swipeConsumed = true;
+                    setExpanded(true);
+                    return true;
+                }
                 if (up > dp(72)) {
                     swipeTracking = false;
-                    close();
+                    if (expanded && !morphOpenActive) {
+                        swipeConsumed = true;
+                        setExpanded(false);
+                    } else {
+                        close();
+                    }
                     return true;
                 }
                 return false;
@@ -1582,6 +1609,24 @@ final class QuickControls {
     private static String titleOf(String id) {
         Tile tile = findTile(id);
         return tile == null ? id : tile.title;
+    }
+
+    private boolean swipeConsumed;
+
+    /** Drag down opens the full set of tiles, drag up folds back to the default. */
+    private void setExpanded(boolean e) {
+        if (expanded == e) return;
+        expanded = e;
+        saveConfig();
+        rebuildContent();
+        fadeContent();
+        refresh();
+        if (content != null) {
+            content.setTranslationY(e ? -dp(28) : dp(20));
+            content.animate().translationY(0f).setDuration(260L)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                    .start();
+        }
     }
 
     private void toggleExpanded() {
