@@ -1,6 +1,5 @@
 package com.novaos.launcher;
 
-import android.util.Log;
 import android.graphics.RectF;
 import android.graphics.Paint;
 import android.graphics.Canvas;
@@ -371,61 +370,7 @@ final class QuickControls {
                 dp(36), dp(4), Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
         pillLp.bottomMargin = dp(4);
         handle.addView(pill, pillLp);
-        final float[] downY = {0f};
-        final float[] downX = {0f};
-        final boolean[] scrubbed = {false};
-        final float[] prog = {0f};
-        handle.setOnTouchListener((v, event) -> {
-            int action = event.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN) {
-                downY[0] = event.getRawY();
-                downX[0] = event.getRawX();
-                scrubbed[0] = false;
-                prog[0] = 0f;
-                return true;
-            }
-            if (action == MotionEvent.ACTION_MOVE) {
-                float up = downY[0] - event.getRawY();
-                if (morphOpenActive) {
-                    if (!scrubbed[0] && up > dp(8)
-                            && up > Math.abs(event.getRawX() - downX[0])) {
-                        scrubbed[0] = true;
-                    }
-                    if (scrubbed[0]) {
-                        prog[0] = Math.min(1f, up / dp(150));
-                        scrubCloseFromTouch(prog[0]);
-                    }
-                    return true;
-                }
-                if (!scrubbed[0]) {
-                    if (up > dp(24)) {
-                        scrubbed[0] = true;
-                        if (expanded) setExpanded(false); else close();
-                    } else if (-up > dp(24) && !expanded) {
-                        scrubbed[0] = true;
-                        setExpanded(true);
-                    }
-                }
-                return true;
-            }
-            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                if (morphOpenActive && scrubbed[0]) {
-                    finishCloseScrub(prog[0] > 0.32f);
-                } else if (morphOpenActive && closeScrubbing
-                        && action == MotionEvent.ACTION_CANCEL) {
-                    // Synthetic cancel from the activity dispatch scrub: that path
-                    // owns this gesture and will finish/spring back on UP.
-                } else if (scrubbed[0]) {
-                    // Expand/collapse already fired on MOVE; do not close on
-                    // lift-off (or on the synthetic cancel the activity
-                    // dispatch sends when it consumes the gesture).
-                } else if (action == MotionEvent.ACTION_UP) {
-                    close();
-                }
-                return true;
-            }
-            return true;
-        });
+        handle.setOnClickListener(v -> close());
         handle.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(14)));
         return handle;
@@ -734,7 +679,7 @@ final class QuickControls {
         morphOpenActive = false;
         closeProgress = 0f;
         closeScrubbing = false;
-        if (panelBg != null) panelBg.setAlpha(0x99);
+        animatePanelBgTo(0x99, 180L);
         loadConfig();
         editing = false;
         rebuildContent();
@@ -946,11 +891,11 @@ final class QuickControls {
 
     void close() {
         if (panel == null || panel.getVisibility() != View.VISIBLE) return;
-        android.util.Log.d("NOVAQC", "close() morph=" + morphOpenActive);
         if (morphOpenActive) {
             closeMorphAnimated();
             return;
         }
+        animatePanelBgTo(0, 120L);
         panel.animate().cancel();
         panelCard.animate().cancel();
         float offscreen = panelCard.getHeight() > 0
@@ -1007,6 +952,7 @@ final class QuickControls {
             if (a != MotionEvent.ACTION_DOWN) return true;
             swipeConsumed = false; // stale from an interrupted gesture: start fresh
         }
+        if (morphOpenActive && panelCard != null && panelCard.getAlpha() < 1f) return false;
         if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
             swipeDownY = ev.getRawY();
             swipeTracking = true;
@@ -1018,12 +964,6 @@ final class QuickControls {
             swipeCollapseEligible = expanded
                     && (panelScroll == null || !panelScroll.canScrollVertically(1))
                     && (contentScroll == null || !contentScroll.canScrollVertically(1));
-            android.util.Log.d("NOVAQC", "DOWN exp=" + expanded + " morph=" + morphOpenActive
-                    + " eligE=" + swipeExpandEligible + " eligC=" + swipeCollapseEligible
-                    + " pUp=" + (panelScroll != null && panelScroll.canScrollVertically(-1))
-                    + " cUp=" + (contentScroll != null && contentScroll.canScrollVertically(-1))
-                    + " pDn=" + (panelScroll != null && panelScroll.canScrollVertically(1))
-                    + " cDn=" + (contentScroll != null && contentScroll.canScrollVertically(1)));
             return false;
         }
         if (ev.getActionMasked() == MotionEvent.ACTION_MOVE) {
@@ -1032,7 +972,6 @@ final class QuickControls {
                 swipeTracking = false;
                 swipeExpandEligible = false;
                 swipeConsumed = true;
-                android.util.Log.d("NOVAQC", "EXPAND preguard dy=" + dyMove);
                 setExpanded(true);
                 return true;
             }
@@ -1040,7 +979,6 @@ final class QuickControls {
                 swipeTracking = false;
                 swipeCollapseEligible = false;
                 swipeConsumed = true;
-                android.util.Log.d("NOVAQC", "COLLAPSE preguard dy=" + dyMove);
                 setExpanded(false);
                 return true;
             }
@@ -1679,7 +1617,6 @@ final class QuickControls {
 
     /** Drag down opens the full set of tiles, drag up folds back to the default. */
     private void setExpanded(boolean e) {
-        android.util.Log.d("NOVAQC", "setExpanded " + e + " was=" + expanded + " morph=" + morphOpenActive);
         if (expanded == e) return;
         if (panelCard != null) panelCard.setAlpha(1f);
         lastExpandUptime = android.os.SystemClock.uptimeMillis();
