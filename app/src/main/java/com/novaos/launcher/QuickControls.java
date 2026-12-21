@@ -169,6 +169,8 @@ final class QuickControls {
     private AnimatedSliderView brightness;
     private boolean sliderDragging;
     private boolean swipeExpandEligible;
+    private boolean swipeCollapseEligible;
+    private long lastExpandUptime;
     private SeekBar volume;
     private TextView brightnessNote;
     private TextView volumeNote;
@@ -270,12 +272,12 @@ final class QuickControls {
         panel.setBackground(panelBg);
         panel.setVisibility(View.GONE);
         panel.setFitsSystemWindows(true);
-        panel.setOnClickListener(v -> close());
+        panel.setOnClickListener(v -> { if (android.os.SystemClock.uptimeMillis() - lastExpandUptime > 400L) close(); });
 
         panelScroll = new ScrollView(activity);
         panelScroll.setClipToPadding(false);
         panelScroll.setFillViewport(false);
-        panelScroll.setOnClickListener(v -> close()); // empty space around the card closes
+        panelScroll.setOnClickListener(v -> { if (android.os.SystemClock.uptimeMillis() - lastExpandUptime > 400L) close(); }); // empty space around the card closes
         panel.addView(panelScroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -991,14 +993,25 @@ final class QuickControls {
             swipeExpandEligible = !expanded
                     && (panelScroll == null || !panelScroll.canScrollVertically(-1))
                     && (contentScroll == null || !contentScroll.canScrollVertically(-1));
+            swipeCollapseEligible = expanded
+                    && (panelScroll == null || !panelScroll.canScrollVertically(1))
+                    && (contentScroll == null || !contentScroll.canScrollVertically(1));
             return false;
         }
-        if (swipeExpandEligible && ev.getActionMasked() == MotionEvent.ACTION_MOVE
-                && ev.getRawY() - swipeDownY > dp(56)) {
-            swipeTracking = false;
-            swipeExpandEligible = false;
-            toggleExpanded();
-            return true;
+        if (ev.getActionMasked() == MotionEvent.ACTION_MOVE) {
+            float dyMove = ev.getRawY() - swipeDownY;
+            if (swipeExpandEligible && dyMove > dp(56)) {
+                swipeTracking = false;
+                swipeExpandEligible = false;
+                toggleExpanded();
+                return true;
+            }
+            if (swipeCollapseEligible && -dyMove > dp(72)) {
+                swipeTracking = false;
+                swipeCollapseEligible = false;
+                toggleExpanded();
+                return true;
+            }
         }
         if (!swipeScrubbed) {
             if (panelScroll != null && panelScroll.canScrollVertically(1)) return false;
@@ -1045,6 +1058,7 @@ final class QuickControls {
             case MotionEvent.ACTION_CANCEL:
                 swipeTracking = false;
                 swipeExpandEligible = false;
+                swipeCollapseEligible = false;
                 if (swipeScrubbed && morphOpenActive) {
                     float p = swipeProg;
                     swipeScrubbed = false;
@@ -1623,6 +1637,7 @@ final class QuickControls {
     }
 
     private void toggleExpanded() {
+        lastExpandUptime = android.os.SystemClock.uptimeMillis();
         expanded = !expanded;
         saveConfig();
         rebuildContent();
