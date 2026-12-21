@@ -168,6 +168,7 @@ final class QuickControls {
     private ImageView editBtn;
     private AnimatedSliderView brightness;
     private boolean sliderDragging;
+    private ValueAnimator expandHeightAnim;
     private boolean swipeExpandEligible;
     private boolean swipeCollapseEligible;
     private long lastExpandUptime;
@@ -1672,14 +1673,44 @@ final class QuickControls {
         lastExpandUptime = android.os.SystemClock.uptimeMillis();
         expanded = e;
         saveConfig();
+        if (expandHeightAnim != null) expandHeightAnim.cancel();
+        int oldPanelH = panelCard != null ? panelCard.getHeight() : 0;
         rebuildContent();
         fadeContent();
         refresh();
-        if (content != null) {
-            content.setTranslationY(e ? -dp(28) : dp(20));
-            content.animate().translationY(0f).setDuration(260L)
-                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
-                    .start();
+        // Animate the card height old -> new so retracting/expanding grows
+        // or shrinks smoothly instead of snapping (the old content
+        // translation slide fought the instant height change and glitched).
+        // Skipped while the card is still invisible (morph stage 1): the
+        // island morph carries the visuals then, and the re-measure below
+        // must see the final wrap-content height.
+        if (panelCard != null && oldPanelH > 0 && panelCard.getAlpha() >= 1f) {
+            android.view.ViewGroup.LayoutParams lp = panelCard.getLayoutParams();
+            lp.height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+            int wSpec = android.view.View.MeasureSpec.makeMeasureSpec(
+                    Math.max(1, panelCard.getWidth()), android.view.View.MeasureSpec.EXACTLY);
+            int hSpec = android.view.View.MeasureSpec.makeMeasureSpec(
+                    0, android.view.View.MeasureSpec.UNSPECIFIED);
+            panelCard.measure(wSpec, hSpec);
+            final int newPanelH = panelCard.getMeasuredHeight();
+            if (newPanelH > 0 && newPanelH != oldPanelH) {
+                lp.height = oldPanelH;
+                panelCard.setLayoutParams(lp);
+                expandHeightAnim = ValueAnimator.ofInt(oldPanelH, newPanelH);
+                expandHeightAnim.setDuration(180L);
+                expandHeightAnim.setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f));
+                expandHeightAnim.addUpdateListener(a -> {
+                    lp.height = (Integer) a.getAnimatedValue();
+                    panelCard.setLayoutParams(lp);
+                });
+                expandHeightAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+                    @Override public void onAnimationEnd(android.animation.Animator animation) {
+                        lp.height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+                        panelCard.setLayoutParams(lp);
+                    }
+                });
+                expandHeightAnim.start();
+            }
         }
         // If the island morph is still measuring (card not yet shown), the
         // sheet height just changed: re-report the new rect so the island
