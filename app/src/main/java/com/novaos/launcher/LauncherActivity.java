@@ -302,6 +302,7 @@ public final class LauncherActivity extends Activity implements
             if (drawer != null) drawer.setApps(apps);
             if (workspace != null) reloadWorkspace();
             if (dock != null) rebuildDock();
+            pushHomeState();
         });
     }
 
@@ -893,6 +894,7 @@ public final class LauncherActivity extends Activity implements
     @Override protected void onResume() {
         super.onResume();
         CrashLog.showIfAny(this);
+        IslandOverlayService.setHomeVisible(htmlHome && !htmlHomeFailed);
         if (homeWebView != null && htmlHome && !htmlHomeFailed) {
             homeWebView.evaluateJavascript("window.NovaHome&&NovaHome.resume()", null);
             pushHomeState();
@@ -940,6 +942,7 @@ public final class LauncherActivity extends Activity implements
     }
 
     @Override protected void onDestroy() {
+        IslandOverlayService.setHomeVisible(false);
         mainHandler.removeCallbacks(edgePageTask);
         mainHandler.removeCallbacks(applyDropTask);
         if (drawerAnimator != null) drawerAnimator.cancel();
