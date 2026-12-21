@@ -205,3 +205,8 @@ body.searching #head,body.searching #strip,body.searching #pager,body.searching 
 #islandWrap.merged #island{width:38px;height:38px;min-height:38px;border-radius:50%;padding:0;margin:0 auto;justify-content:center}
 #islandWrap.merged #islText,#islandWrap.merged #islEq{opacity:0;width:0;overflow:hidden;margin:0}
 #islandWrap.merged #islandPanel{display:none}
+
+/* island v4: panel is part of the pill surface, not a second card */
+#islandWrap #islandPanel{background:transparent;border:0;border-radius:0;padding:0}
+#islandWrap #islandPanelInner{background:transparent}
+#islandWrap.open #island{border-radius:26px}
