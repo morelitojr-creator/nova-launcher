@@ -415,7 +415,11 @@ final class QuickControls {
                         && action == MotionEvent.ACTION_CANCEL) {
                     // Synthetic cancel from the activity dispatch scrub: that path
                     // owns this gesture and will finish/spring back on UP.
-                } else {
+                } else if (scrubbed[0]) {
+                    // Expand/collapse already fired on MOVE; do not close on
+                    // lift-off (or on the synthetic cancel the activity
+                    // dispatch sends when it consumes the gesture).
+                } else if (action == MotionEvent.ACTION_UP) {
                     close();
                 }
                 return true;
