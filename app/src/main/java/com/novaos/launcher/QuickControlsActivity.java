@@ -211,7 +211,7 @@ public final class QuickControlsActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (isFinishing()) IslandOverlayService.notifyQcActivityClosed();
+        IslandOverlayService.notifyQcActivityClosed(); // always: task dismissal skips isFinishing
         super.onDestroy();
     }
 
