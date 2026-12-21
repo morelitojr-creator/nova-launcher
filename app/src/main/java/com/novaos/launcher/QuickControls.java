@@ -168,6 +168,7 @@ final class QuickControls {
     private ImageView editBtn;
     private AnimatedSliderView brightness;
     private boolean sliderDragging;
+    private boolean swipeExpandEligible;
     private SeekBar volume;
     private TextView brightnessNote;
     private TextView volumeNote;
@@ -984,21 +985,34 @@ final class QuickControls {
     boolean onDispatchTouch(MotionEvent ev) {
         if (panel == null || !isOpen() || editing) return false;
         if (sliderDragging) return false;
+        if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            swipeDownY = ev.getRawY();
+            swipeTracking = true;
+            swipeScrubbed = false;
+            swipeProg = 0f;
+            swipeExpandEligible = !expanded
+                    && (panelScroll == null || !panelScroll.canScrollVertically(-1))
+                    && (contentScroll == null || !contentScroll.canScrollVertically(-1));
+            return false;
+        }
         if (!swipeScrubbed) {
             if (panelScroll != null && panelScroll.canScrollVertically(1)) return false;
             if (contentScroll != null && contentScroll.canScrollVertically(1)) return false;
         }
         switch (ev.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                swipeDownY = ev.getRawY();
-                swipeTracking = true;
-                swipeScrubbed = false;
-                swipeProg = 0f;
-                return false;
             case MotionEvent.ACTION_MOVE:
                 if (!swipeTracking) return false;
                 float up = swipeDownY - ev.getRawY();
                 if (morphOpenActive) {
+                    if (swipeExpandEligible) {
+                        float downDyn = ev.getRawY() - swipeDownY;
+                        if (downDyn > dp(56)) {
+                            swipeTracking = false;
+                            swipeExpandEligible = false;
+                            toggleExpanded();
+                            return true;
+                        }
+                    }
                     if (!swipeScrubbed && up > dp(10)) swipeScrubbed = true;
                     if (swipeScrubbed) {
                         swipeProg = Math.min(1f, up / dp(150));
@@ -1007,10 +1021,11 @@ final class QuickControls {
                     }
                     return false;
                 }
-                if (!expanded) {
+                if (swipeExpandEligible) {
                     float down = ev.getRawY() - swipeDownY;
                     if (down > dp(56)) {
                         swipeTracking = false;
+                        swipeExpandEligible = false;
                         toggleExpanded();
                         return true;
                     }
@@ -1024,6 +1039,7 @@ final class QuickControls {
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
                 swipeTracking = false;
+                swipeExpandEligible = false;
                 if (swipeScrubbed && morphOpenActive) {
                     float p = swipeProg;
                     swipeScrubbed = false;
