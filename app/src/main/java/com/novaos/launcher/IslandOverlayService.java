@@ -78,7 +78,6 @@ public final class IslandOverlayService extends Service {
     private LinearLayout islandCustomRow;
     private android.widget.HorizontalScrollView islandCustomScroll;
     private android.widget.FrameLayout islandCustomWrap;
-    private View islandCustomFadeL;
     private LinearLayout islandMusicRow;
     private LinearLayout islandMainRow;
     private ChargingWaveView chargingWave;
@@ -942,15 +941,6 @@ public final class IslandOverlayService extends Service {
         android.widget.FrameLayout islandCustomWrap = new android.widget.FrameLayout(this);
         islandCustomWrap.addView(islandCustomScroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        View fadeRight = makeCustomFade(true);
-        islandCustomWrap.addView(fadeRight, new FrameLayout.LayoutParams(dp(36),
-                dp(32), Gravity.END | Gravity.CENTER_VERTICAL));
-        islandCustomFadeL = makeCustomFade(false);
-        islandCustomWrap.addView(islandCustomFadeL, new FrameLayout.LayoutParams(dp(36),
-                dp(32), Gravity.START | Gravity.CENTER_VERTICAL));
-        islandCustomFadeL.setAlpha(0f);
-        islandCustomScroll.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) ->
-                islandCustomFadeL.setAlpha(scrollX > 0 ? 1f : 0f));
         this.islandCustomWrap = islandCustomWrap;
         LinearLayout.LayoutParams customWrapLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1477,14 +1467,6 @@ public final class IslandOverlayService extends Service {
     }
 
     /** Edge fade for the custom-action row: pills dissolve into the glass at the edges. */
-    private View makeCustomFade(boolean rightEdge) {
-        View fade = new View(this);
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                rightEdge ? new int[]{0x00000000, 0x80141E30, 0xF0141E30}
-                        : new int[]{0xF0141E30, 0x80141E30, 0x00000000});
-        fade.setBackground(g);
-        return fade;
-    }
 
     private ImageView islandControlButton(int iconRes, String description, Runnable action) {
         ImageView button = new ImageView(this);
