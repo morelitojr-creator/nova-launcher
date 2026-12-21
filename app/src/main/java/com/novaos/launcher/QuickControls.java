@@ -165,9 +165,9 @@ final class QuickControls {
     private LinearLayout panelCard;
     private ScrollView contentScroll;
     private LinearLayout content;
-    private TextView modeChip;
-    private TextView editChip;
+    private ImageView editBtn;
     private AnimatedSliderView brightness;
+    private boolean sliderDragging;
     private SeekBar volume;
     private TextView brightnessNote;
     private TextView volumeNote;
@@ -296,7 +296,7 @@ final class QuickControls {
                     .getBoolean("qc_solid", false)) {
                 cardBg.setColor(0xFF14161A);
             }
-            float r = dp(22);
+            float r = dp(8);
             cardBg.setCornerRadii(new float[]{0, 0, 0, 0, r, r, r, r});
             panelCard.setBackground(cardBg);
             panelCard.setMinimumHeight(activity.getResources().getDisplayMetrics().heightPixels / 4);
@@ -351,10 +351,8 @@ final class QuickControls {
         titles.addView(clock);
         header.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        modeChip = chip(expanded ? "Less" : "More", this::toggleExpanded);
-        editChip = chip("Edit", this::toggleEdit);
-        header.addView(modeChip);
-        header.addView(editChip);
+        editBtn = iconButton(R.drawable.ic_add, "Edit tiles", this::toggleEdit);
+        header.addView(editBtn);
         header.addView(iconButton(R.drawable.ic_settings, "NOVA settings",
                 () -> actions.openNovaSettings()));
         header.addView(iconButton(R.drawable.ic_win_close, "Close Quick Controls", this::close));
@@ -426,8 +424,11 @@ final class QuickControls {
         if (content == null) return;
         content.removeAllViews();
         if (contentScroll != null) contentScroll.scrollTo(0, 0);
-        if (modeChip != null) modeChip.setVisibility(editing ? View.GONE : View.VISIBLE);
-        if (editChip != null) editChip.setText(editing ? "Done" : "Edit");
+        if (editBtn != null) {
+            editBtn.setImageResource(editing ? R.drawable.ic_check : R.drawable.ic_add);
+            editBtn.setContentDescription(editing ? "Done editing" : "Edit tiles");
+            editBtn.setVisibility(expanded || editing ? View.VISIBLE : View.GONE);
+        }
         if (editing) {
             content.addView(buildEditor());
             return;
@@ -499,9 +500,10 @@ final class QuickControls {
         brightnessNote = label("Brightness");
         brightness = new AnimatedSliderView(activity);
         brightness.setMax(245); // 10..255, never fully black
-        brightness.setPadding(dp(8), dp(6), dp(8), dp(6));
+        brightness.setPadding(dp(20), dp(6), dp(20), dp(6));
         brightness.setListener(new AnimatedSliderView.Listener() {
             @Override public void onProgress(int progress, boolean fromUser) {
+                if (fromUser) sliderDragging = true;
                 if (!fromUser || updatingSlider) return;
                 if (!Settings.System.canWrite(activity)) return;
                 try {
@@ -515,6 +517,7 @@ final class QuickControls {
                 }
             }
             @Override public void onStop() {
+                sliderDragging = false;
                 if (!Settings.System.canWrite(activity)) {
                     refreshBrightness();
                     actions.requestWriteSettings();
@@ -524,7 +527,7 @@ final class QuickControls {
             }
         });
         LinearLayout.LayoutParams briLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(32));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
         briLp.topMargin = dp(2);
         column.addView(brightness, briLp);
 
@@ -550,8 +553,8 @@ final class QuickControls {
                     toast("Can't change volume");
                 }
             }
-            @Override public void onStartTrackingTouch(SeekBar bar) { }
-            @Override public void onStopTrackingTouch(SeekBar bar) { }
+            @Override public void onStartTrackingTouch(SeekBar bar) { sliderDragging = true; }
+            @Override public void onStopTrackingTouch(SeekBar bar) { sliderDragging = false; }
         });
         column.addView(sliderRow(volumeNote, volume));
 
@@ -980,6 +983,7 @@ final class QuickControls {
      */
     boolean onDispatchTouch(MotionEvent ev) {
         if (panel == null || !isOpen() || editing) return false;
+        if (sliderDragging) return false;
         if (!swipeScrubbed) {
             if (panelScroll != null && panelScroll.canScrollVertically(1)) return false;
             if (contentScroll != null && contentScroll.canScrollVertically(1)) return false;
@@ -1002,6 +1006,14 @@ final class QuickControls {
                         return true;
                     }
                     return false;
+                }
+                if (!expanded) {
+                    float down = ev.getRawY() - swipeDownY;
+                    if (down > dp(56)) {
+                        swipeTracking = false;
+                        toggleExpanded();
+                        return true;
+                    }
                 }
                 if (up > dp(72)) {
                     swipeTracking = false;
@@ -1064,11 +1076,9 @@ final class QuickControls {
 
     void refresh() {
         if (panel == null) return;
-        if (modeChip != null) {
-            modeChip.setText(expanded ? "Less" : "More");
-            styleChip(modeChip, expanded);
+        if (editBtn != null) {
+            editBtn.setColorFilter(editing ? NovaTheme.ACCENT : NovaTheme.TEXT);
         }
-        if (editChip != null) styleChip(editChip, editing);
         for (java.util.Map.Entry<String, TextView> entry : tileViews.entrySet()) {
             styleTile(entry.getValue(), entry.getKey());
         }
@@ -1812,7 +1822,7 @@ final class QuickControls {
 
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
             super.onMeasure(widthSpec, heightSpec);
-            setMeasuredDimension(getMeasuredWidth(), Math.max(getMeasuredHeight(), (int) dp(32)));
+            setMeasuredDimension(getMeasuredWidth(), Math.max(getMeasuredHeight(), (int) dp(44)));
         }
 
         @Override protected void onDraw(Canvas canvas) {
@@ -1832,7 +1842,7 @@ final class QuickControls {
             float thumbR = dp(9) * thumbScale;
             float thumbX = padL + frac * innerW;
             glowPaint.setAlpha(touching ? 110 : 55);
-            canvas.drawCircle(thumbX, cy, thumbR * 1.7f, glowPaint);
+            canvas.drawCircle(thumbX, cy, thumbR * 1.5f, glowPaint);
             canvas.drawCircle(thumbX, cy + dp(1), thumbR, shadowPaint);
             pill.set(padL, cy - trackH / 2, padL + innerW, cy + trackH / 2);
             canvas.drawRoundRect(pill, r, r, trackPaint);
