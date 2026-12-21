@@ -182,3 +182,13 @@ body.searching #head,body.searching #strip,body.searching #pager,body.searching 
 #islSend{height:40px;border-radius:12px;background:var(--accent);color:#0A0B0D;font-weight:700;padding:0 16px}
 #islCharge{flex-wrap:wrap}
 #islStats{width:100%;font-size:12px;margin-top:2px}
+
+#islTimerRow{display:none;gap:8px;margin-top:10px}
+#islandWrap[data-kind="timer"] #islTimerRow{display:flex}
+#islTimerRow button{flex:1;height:40px;border-radius:12px;background:#1E2126;color:var(--text);font-size:13px}
+#islTimerToggle{background:var(--accent);color:#0A0B0D;font-weight:700}
+.bub{position:absolute;bottom:8px;width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.35);animation:bubbleUp 2.8s linear infinite;z-index:0}
+.bub:nth-child(1){left:12%}.bub:nth-child(2){left:26%;animation-delay:.7s;width:6px;height:6px}
+.bub:nth-child(3){left:48%;animation-delay:1.3s}.bub:nth-child(4){left:66%;animation-delay:.4s;width:6px;height:6px}
+.bub:nth-child(5){left:84%;animation-delay:1.9s}
+@keyframes bubbleUp{0%{transform:translateY(0);opacity:0}15%{opacity:.85}100%{transform:translateY(-64px);opacity:0}}
