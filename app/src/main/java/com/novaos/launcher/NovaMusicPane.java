@@ -197,6 +197,9 @@ final class NovaMusicPane extends NovaToolPane {
     private boolean spotifyMode;
     private ScrollView lyricsScroll;
     private TextView lyricsView;
+    private LinearLayout lyricsCol;
+    private boolean lyricsSheet;
+    private android.animation.ValueAnimator lyricScrollAnim;
     private LinearLayout.LayoutParams listScrollLp;
     private LinearLayout.LayoutParams lyricsLp;
     private final java.util.List<Long> lyricTimes = new ArrayList<>();
@@ -282,15 +285,22 @@ final class NovaMusicPane extends NovaToolPane {
         queryInput.setTextColor(NovaTheme.TEXT);
         queryInput.setHintTextColor(NovaTheme.DIM);
         queryInput.setTextSize(14f);
-        queryInput.setPadding(dp(12), dp(8), dp(12), dp(8));
-        queryInput.setBackground(NovaTheme.glass(context, 14));
+        queryInput.setPadding(dp(18), dp(8), dp(18), dp(8));
+        {
+            android.graphics.drawable.GradientDrawable pill = new android.graphics.drawable.GradientDrawable();
+            pill.setColor(0xFF2A2A2A);
+            pill.setCornerRadius(dp(24));
+            queryInput.setBackground(pill);
+        }
         queryInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        toolbar.addView(queryInput, new LinearLayout.LayoutParams(0, dp(42), 1f));
+        toolbar.addView(queryInput, new LinearLayout.LayoutParams(0, dp(46), 1f));
         TextView go = deskButton("Search", true);
         LinearLayout.LayoutParams goLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(42));
         goLp.leftMargin = dp(8);
+        goLp.height = dp(46);
         toolbar.addView(go, goLp);
+        Motion.applyPress(go);
         TextView globeBtn = text("\u25ce", 17f, NovaTheme.DIM);
         globeBtn.setGravity(Gravity.CENTER);
         globeBtn.setContentDescription("Source");
@@ -341,9 +351,9 @@ final class NovaMusicPane extends NovaToolPane {
         status.setPadding(dp(4), dp(8), dp(4), dp(4));
         setStatus("");
 
-        TextView topMusic = text("Music", 13f, NovaTheme.TEXT);
+        TextView topMusic = text("Music", 26f, NovaTheme.TEXT);
         topMusic.setTypeface(NovaType.strong());
-        topMusic.setPadding(dp(4), dp(8), dp(4), dp(6));
+        topMusic.setPadding(dp(4), dp(10), dp(4), dp(4));
         page.addView(topMusic, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -362,32 +372,15 @@ final class NovaMusicPane extends NovaToolPane {
 
         lyricsScroll = new ScrollView(context);
         lyricsScroll.setVerticalScrollBarEnabled(false);
-        lyricsView = text("", 24f, NovaTheme.TEXT);
-        lyricsView.setTypeface(NovaType.strong());
-        lyricsView.setTextSize(15f);
-        lyricsView.setPadding(dp(8), dp(8), dp(8), dp(8));
-        lyricsView.setLineSpacing(dp(4), 1.1f);
-        lyricsView.setBackground(null);
+        lyricsView = text("", 15f, NovaTheme.TEXT);
+        lyricsCol = new LinearLayout(context);
+        lyricsCol.setOrientation(LinearLayout.VERTICAL);
+        lyricsCol.setPadding(dp(14), dp(8), dp(14), dp(40));
         lyricsScroll.setVerticalFadingEdgeEnabled(true);
         lyricsScroll.setFadingEdgeLength(dp(16));
-        lyricsScroll.addView(lyricsView, new ScrollView.LayoutParams(
+        lyricsScroll.addView(lyricsCol, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         lyricsScroll.setVisibility(GONE);
-        lyricsView.setOnTouchListener((v, ev) -> {
-            try {
-                if (ev.getAction() == android.view.MotionEvent.ACTION_DOWN) {
-                    lyricTouchY = ev.getY();
-                    lyricTouchAt = android.os.SystemClock.uptimeMillis();
-                } else if (ev.getAction() == android.view.MotionEvent.ACTION_UP
-                        && Math.abs(ev.getY() - lyricTouchY)
-                                < android.view.ViewConfiguration.get(context)
-                                        .getScaledTouchSlop()
-                        && android.os.SystemClock.uptimeMillis() - lyricTouchAt < 400) {
-                    seekLyricLine(ev.getY());
-                }
-            } catch (RuntimeException ignored) { }
-            return false;
-        });
         lyricsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.9f);
         lyricsLp.topMargin = dp(8);
@@ -1260,9 +1253,17 @@ final class NovaMusicPane extends NovaToolPane {
         LinearLayout.LayoutParams prevLp = new LinearLayout.LayoutParams(dp(56), dp(56));
         prevLp.leftMargin = dp(10);
         transport.addView(npPrevBtn, prevLp);
-        npPlayBtn = circleBtn("\u25b6", "Play or pause", 72, accent(36), 0xFF000000, 26f, v -> {
+        android.graphics.drawable.GradientDrawable whiteDisc = new android.graphics.drawable.GradientDrawable();
+        whiteDisc.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        whiteDisc.setColor(0xFFFFFFFF);
+        npPlayBtn = circleBtn("\u25b6", "Play or pause", 72, whiteDisc, 0xFF000000, 26f, v -> {
             togglePlay();
             refreshTransportLabels();
+            v.animate().cancel();
+            v.setScaleX(0.84f);
+            v.setScaleY(0.84f);
+            v.animate().scaleX(1f).scaleY(1f).setDuration(320L)
+                    .setInterpolator(new android.view.animation.OvershootInterpolator(3f)).start();
         });
         LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(dp(72), dp(72));
         playLp.leftMargin = dp(12);
@@ -1895,12 +1896,13 @@ final class NovaMusicPane extends NovaToolPane {
     }
 
     private void styleLyrics(boolean sheet) {
-        if (lyricsView == null || lyricsScroll == null) return;
-        lyricsView.setTextSize(sheet ? 24f : 15f);
-        int v = sheet ? dp(56) : dp(8);
-        lyricsView.setPadding(dp(8), v, dp(8), v);
-        lyricsView.setLineSpacing(sheet ? dp(10) : dp(4), 1.1f);
+        if (lyricsScroll == null || lyricsCol == null) return;
+        lyricsSheet = sheet;
+        lyricsCol.setPadding(dp(14), sheet ? dp(40) : dp(8), dp(14), sheet ? dp(220) : dp(40));
         lyricsScroll.setFadingEdgeLength(sheet ? dp(56) : dp(16));
+        lyricsCol.removeAllViews();
+        lyricShownIdx = -2;
+        if (!lyricLines.isEmpty()) renderLyricsHighlight();
     }
 
     private void moveLyricsToSheet() {
@@ -6898,10 +6900,8 @@ final class NovaMusicPane extends NovaToolPane {
         if (karaokeView != null && karaokeView.getVisibility() == VISIBLE) {
             karaokeView.setVisibility(GONE);
         }
-        if (lyricsView != null) {
-            lyricsView.setText("");
-            lyricsView.setVisibility(GONE);
-        }
+        if (lyricsCol != null) lyricsCol.removeAllViews();
+        if (lyricScrollAnim != null) lyricScrollAnim.cancel();
         if (lyricsScroll != null) lyricsScroll.setVisibility(GONE);
         if (listScrollLp != null) listScrollLp.weight = 1f;
         if (lyricsLp != null) lyricsLp.weight = 0f;
@@ -7176,105 +7176,106 @@ final class NovaMusicPane extends NovaToolPane {
     private int karaokeIdx = -2;
     private int karaokeCurIdx = -1, karaokeNextIdx = -1;
 
-    /** Tap a synced line to jump playback to its timestamp. */
-    private void seekLyricLine(float y) {
-        if (lyricTimes.isEmpty() || lyricTimes.get(0) < 0) return;
-        android.text.Layout layout = lyricsView == null ? null : lyricsView.getLayout();
-        if (layout == null || layout.getLineCount() == 0) return;
-        int line = layout.getLineForVertical((int) y - lyricsView.getPaddingTop());
-        if (line < 0) line = 0;
-        if (line > layout.getLineCount() - 1) line = layout.getLineCount() - 1;
-        CharSequence text = lyricsView.getText();
-        int offset = layout.getLineStart(line);
-        int idx = 0;
-        for (int i = 0; i < offset && i < text.length(); i++) {
-            if (text.charAt(i) == '\n') idx++;
+    private boolean lyricsSynced() {
+        return !lyricTimes.isEmpty() && lyricTimes.get(0) >= 0;
+    }
+
+    /** One big left-aligned line per lyric; the active one is lit and the
+     *  rest recede, with the block gliding so the active line stays put. */
+    private void buildLyricLines() {
+        if (lyricsCol == null) return;
+        lyricsCol.removeAllViews();
+        final boolean synced = lyricsSynced();
+        for (int i = 0; i < lyricLines.size(); i++) {
+            final int idx = i;
+            String line = lyricLines.get(i);
+            if (line == null || line.trim().isEmpty()) line = "\u266A";
+            TextView tv = new TextView(getContext());
+            tv.setText(line);
+            tv.setTypeface(NovaType.strong());
+            tv.setTextColor(0xFFFFFFFF);
+            tv.setTextSize(lyricsSheet ? 26f : 16f);
+            tv.setGravity(Gravity.START);
+            tv.setLineSpacing(dp(2), 1.05f);
+            int v = lyricsSheet ? dp(9) : dp(5);
+            tv.setPadding(dp(4), v, dp(4), v);
+            tv.setPivotX(0f);
+            tv.setAlpha(synced ? 0.38f : 0.92f);
+            if (synced) tv.setScaleX(0.92f);
+            if (synced) tv.setScaleY(0.92f);
+            tv.setOnClickListener(vw -> {
+                if (!synced || idx >= lyricTimes.size()) return;
+                long at = lyricTimes.get(idx);
+                if (at < 0) return;
+                seekToPosition((int) at);
+                lyricHighlighted = idx;
+                renderLyricsHighlight();
+            });
+            lyricsCol.addView(tv, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
-        if (idx >= lyricLines.size()) idx = lyricLines.size() - 1;
-        if (idx < 0 || idx >= lyricTimes.size()) return;
-        long at = lyricTimes.get(idx);
-        if (at < 0) return;
-        seekToPosition((int) at);
-        renderLyricsHighlight();
     }
 
     private void renderLyricsHighlight() {
-        if (lyricsView == null || lyricLines.isEmpty()) return;
-        if (lyricTimes.isEmpty() || lyricTimes.get(0) < 0) {
-            lyricsView.setTextColor(0xFFFFFFFF);
-            lyricsView.setText(android.text.TextUtils.join("\n\n", lyricLines));
-            return;
+        if (lyricsCol == null || lyricLines.isEmpty()) return;
+        if (lyricsCol.getChildCount() != lyricLines.size()) {
+            buildLyricLines();
+            lyricShownIdx = -2;
         }
+        if (!lyricsSynced()) return;
         final int from = lyricShownIdx;
         final int to = lyricHighlighted;
-        if (from == to && lyricsView.length() > 0) return;
+        if (from == to) return;
         lyricShownIdx = to;
-        if (lyricFade != null) lyricFade.cancel();
-        if (from == -2 || !ValueAnimator.areAnimatorsEnabled()) {
-            paintLyrics(from, to, 1f);
-        } else {
-            lyricFade = android.animation.ValueAnimator.ofFloat(0f, 1f);
-            lyricFade.setDuration(260L);
-            lyricFade.addUpdateListener(a -> paintLyrics(from, to, (float) a.getAnimatedValue()));
-            lyricFade.start();
+        final boolean instant = from == -2 || !ValueAnimator.areAnimatorsEnabled();
+        for (int i = 0; i < lyricsCol.getChildCount(); i++) {
+            View tv = lyricsCol.getChildAt(i);
+            float a = i == to ? 1f : (Math.abs(i - to) == 1 && to >= 0 ? 0.5f : 0.34f);
+            float sc = i == to ? 1f : 0.92f;
+            boolean near = (from >= 0 && Math.abs(i - from) <= 1)
+                    || (to >= 0 && Math.abs(i - to) <= 1);
+            tv.animate().cancel();
+            if (instant || !near) {
+                tv.setAlpha(a);
+                tv.setScaleX(sc);
+                tv.setScaleY(sc);
+            } else {
+                tv.animate().alpha(a).scaleX(sc).scaleY(sc).setDuration(320L)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                        .start();
+            }
         }
-        if (to >= 0) {
-            scheduleLyricsScroll(to, 0);
-        }
+        if (to >= 0) scheduleLyricsScroll(to, 0, instant);
     }
 
-    /** Scrolls the lyric block so line {@code idx} sits a third down. Waits
-     *  for a layout (re-applying/reparenting lyrics invalidates it, and the
-     *  old getLayout() gate silently dropped the jump — the sheet stayed
-     *  at the top after reopening the pane). Big jumps land instantly
-     *  instead of travelling through the whole block. */
-    private void scheduleLyricsScroll(int idx, int attempt) {
-        if (lyricsScroll == null || lyricsView == null) return;
-        lyricsScroll.post(() -> {
-            if (lyricsScroll == null || lyricsView == null) return;
-            android.text.Layout layout = lyricsView.getLayout();
-            if (layout == null || layout.getLineCount() == 0) {
+    /** Glides the block so line {@code idx} sits a third down. Waits for
+     *  layout (re-parenting invalidates it); big jumps land instantly. */
+    private void scheduleLyricsScroll(int idx, int attempt, boolean instant) {
+        if (lyricsScroll == null || lyricsCol == null) return;
+        lyricsScroll.postDelayed(() -> {
+            if (lyricsScroll == null || lyricsCol == null
+                    || idx >= lyricsCol.getChildCount()) return;
+            View line = lyricsCol.getChildAt(idx);
+            if (line.getHeight() == 0 || lyricsScroll.getHeight() == 0) {
                 if (attempt < 90 && isAttachedToWindow()) {
-                    scheduleLyricsScroll(idx, attempt + 1);
+                    scheduleLyricsScroll(idx, attempt + 1, instant);
                 }
                 return;
             }
-            // Map the lyric index to a layout line via its char offset, so
-            // wrapped lines above it don't skew the target.
-            int offset = 0;
-            for (int i = 0; i < idx && i < lyricLines.size(); i++) {
-                offset += lyricLines.get(i).length() + 1;
-            }
-            if (offset > lyricsView.length()) offset = lyricsView.length();
-            int top = layout.getLineTop(layout.getLineForOffset(offset));
-            int target = Math.max(0, top - lyricsScroll.getHeight() / 3);
-            if (Math.abs(target - lyricsScroll.getScrollY())
-                    > Math.max(1, lyricsScroll.getHeight())) {
+            int target = Math.max(0, line.getTop() - lyricsScroll.getHeight() / 3);
+            int cur = lyricsScroll.getScrollY();
+            if (lyricScrollAnim != null) lyricScrollAnim.cancel();
+            if (instant || Math.abs(target - cur) > lyricsScroll.getHeight() * 1.5f) {
                 lyricsScroll.scrollTo(0, target);
-            } else {
-                lyricsScroll.smoothScrollTo(0, target);
+                return;
             }
-        });
-    }
-
-    private static int mixAlpha(int a0, int a1, float t) {
-        return (int) (a0 + (a1 - a0) * t);
-    }
-
-    private void paintLyrics(int from, int to, float t) {
-        final int dim = 0x66, lit = 0xFF;
-        android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder();
-        for (int i = 0; i < lyricLines.size(); i++) {
-            int start = b.length();
-            b.append(lyricLines.get(i)).append("\n");
-            int a;
-            if (i == to) a = mixAlpha(from == to ? lit : dim, lit, t);
-            else if (i == from) a = mixAlpha(lit, dim, t);
-            else a = dim;
-            b.setSpan(new android.text.style.ForegroundColorSpan((a << 24) | 0xFFFFFF),
-                    start, b.length(), android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-        }
-        lyricsView.setText(b);
+            lyricScrollAnim = ValueAnimator.ofInt(cur, target);
+            lyricScrollAnim.setDuration(460L);
+            lyricScrollAnim.setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f));
+            lyricScrollAnim.addUpdateListener(a ->
+                    lyricsScroll.scrollTo(0, (int) a.getAnimatedValue()));
+            lyricScrollAnim.start();
+        }, attempt == 0 ? 0L : 16L);
     }
 
 
