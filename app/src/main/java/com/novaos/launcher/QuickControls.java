@@ -1653,6 +1653,14 @@ final class QuickControls {
         rebuildContent();
         fadeContent();
         refresh();
+        // If the island morph is still measuring (card not yet shown), the
+        // sheet height just changed: re-report the new rect so the island
+        // morphs to the expanded/collapsed size, not the stale one.
+        if (morphOpenActive && panelCard != null && panelCard.getAlpha() < 1f
+                && morphListener != null) {
+            cacheSheetRect();
+            morphListener.onSheetMeasured(sheetRectNow());
+        }
     }
 
     private void toggleEdit() {

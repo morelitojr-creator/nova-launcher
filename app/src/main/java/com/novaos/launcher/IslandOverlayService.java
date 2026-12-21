@@ -1989,6 +1989,32 @@ public final class IslandOverlayService extends Service {
         island.setAlpha(1f);
         if (islandIcon != null) islandIcon.setAlpha(1f);
         island.setVisibility(View.VISIBLE);
+        // Force-restore synchronously: a generation-cancelled restore
+        // animation (new morphs starting during close) previously left
+        // the island stranded at sheet size with faded-out rows.
+        if (islandLayoutAnimator != null) {
+            islandLayoutAnimator.cancel();
+            islandLayoutAnimator = null;
+        }
+        islandMerged = qcSavedMerged;
+        islandExpanded = qcSavedExpanded;
+        morphing = false;
+        if (islandChildLp != null) {
+            islandChildLp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+            islandChildLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            islandChildLp.topMargin = restingTop(islandMerged);
+            island.setLayoutParams(islandChildLp);
+        }
+        applyExpandedRows(islandExpanded);
+        if (islandLabels != null) {
+            islandLabels.setAlpha(islandMerged ? 0f : 1f);
+            islandLabels.setVisibility(islandMerged ? View.GONE : View.VISIBLE);
+        }
+        if (islandControls != null) islandControls.setAlpha(1f);
+        if (islandNavRow != null) islandNavRow.setAlpha(1f);
+        if (islandMusicRow != null) islandMusicRow.setAlpha(1f);
+        if (islandSeekRow != null) islandSeekRow.setAlpha(1f);
+        if (islandCustomWrap != null) islandCustomWrap.setAlpha(1f);
         animateIslandLayout();
         if (qcSavedExpanded) restartIslandCollapse();
         else if (!qcSavedMerged) scheduleIslandMerge();
