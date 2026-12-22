@@ -573,6 +573,17 @@ public final class IslandOverlayService extends Service {
     }
 
     /** Height of the display cutout so the floating island never covers the camera. */
+    /** On-screen bounds of the island pill, or null while it isn't laid out. */
+    static android.graphics.Rect islandBounds() {
+        IslandOverlayService s = instance;
+        if (s == null || s.island == null || s.island.getWidth() == 0
+                || s.island.getParent() == null) return null;
+        int[] loc = new int[2];
+        s.island.getLocationOnScreen(loc);
+        return new android.graphics.Rect(loc[0], loc[1],
+                loc[0] + s.island.getWidth(), loc[1] + s.island.getHeight());
+    }
+
     private int cutoutTop() {
         if (Build.VERSION.SDK_INT >= 30) {
             try {
@@ -1597,7 +1608,6 @@ public final class IslandOverlayService extends Service {
     /** Tabs the island can show for this snapshot, in cycle order. */
     private ArrayList<String> islandKindOptions(DynamicIslandService.Snapshot state) {
         ArrayList<String> options = new ArrayList<>();
-        if (ScreenRecordService.isRecording()) options.add("recording");
         if (!TextUtils.isEmpty(state.timerLabel)) options.add("timer");
         if (!TextUtils.isEmpty(state.musicTitle)) options.add("music");
         if (charging) options.add("charging");
