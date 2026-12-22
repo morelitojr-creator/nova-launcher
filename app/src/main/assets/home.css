@@ -305,3 +305,49 @@ body.searching #head,body.searching #strip,body.searching #pager,body.searching 
 @keyframes islIconPop{0%{transform:translateY(6px) scale(.6)}55%{transform:translateY(6px) scale(1.25)}100%{transform:translateY(6px) scale(1)}}
 #islCharge::before{bottom:0;background-color:transparent;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='100' viewBox='0 0 160 100' preserveAspectRatio='none'%3E%3Cpolygon points='0,34 20,12 20,100' fill='%23149653'/%3E%3Cpolygon points='0,34 20,100 0,100' fill='%230E7A3D'/%3E%3Cpolygon points='20,12 40,40 20,100' fill='%230A5E2E'/%3E%3Cpolygon points='40,40 40,100 20,100' fill='%23128A4C'/%3E%3Cpolygon points='40,40 60,16 60,100' fill='%2316A35E'/%3E%3Cpolygon points='40,40 60,100 40,100' fill='%230E7A3D'/%3E%3Cpolygon points='60,16 80,44 60,100' fill='%230D7A3C'/%3E%3Cpolygon points='80,44 80,100 60,100' fill='%2312A152'/%3E%3Cpolygon points='80,44 100,10 100,100' fill='%2318A862'/%3E%3Cpolygon points='80,44 100,100 80,100' fill='%230B6B34'/%3E%3Cpolygon points='100,10 120,36 100,100' fill='%230E7A3D'/%3E%3Cpolygon points='120,36 120,100 100,100' fill='%23149653'/%3E%3Cpolygon points='120,36 140,22 140,100' fill='%230A5E2E'/%3E%3Cpolygon points='120,36 140,100 120,100' fill='%2311A058'/%3E%3Cpolygon points='140,22 160,34 140,100' fill='%2312A152'/%3E%3Cpolygon points='160,34 160,100 140,100' fill='%230E7A3D'/%3E%3C/svg%3E");background-size:160px 100%;animation:waveSlide 2.6s linear infinite}
 @keyframes waveSlide{from{background-position-x:0}to{background-position-x:160px}}
+
+/* island v12: native geometry — closed panel takes no space (was inflating the pill),
+   native hero/seek/controls, canvas charging liquid */
+#island{padding:6px 12px}
+#islandWrap.open #island{padding:6px 12px}
+#islPillRow{min-height:0}
+#islTitle{line-height:1.25}
+#islDetail{line-height:1.3}
+#islandPanel{display:none;margin-top:0}
+#islandWrap.open #islandPanel{display:grid;grid-template-rows:1fr;opacity:1}
+#islandWrap[data-kind="music"] #islPanelTitle,#islandWrap[data-kind="music"] #islPanelDetail{display:none}
+#islHero{align-items:flex-start;margin-top:4px}
+.islHeroLeft{width:124px;flex:none;display:flex;flex-direction:column}
+.islHeroTile{width:76px;height:76px;border-radius:38px;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.16);position:relative;overflow:hidden;margin-bottom:4px;flex:none}
+#islArt{position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover;background:transparent;box-shadow:none}
+#island.spin #islArt{animation:islSpin 9s linear infinite}
+@keyframes islSpin{to{transform:rotate(360deg)}}
+#islHeroIcon{position:absolute;inset:0;margin:auto;width:36px;height:36px;color:var(--accent)}
+#islHeroDot{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#05070C;border:2px solid rgba(255,255,255,.2);display:none}
+#islHeroTitle{font-size:12px;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:124px;line-height:1.25}
+#islEq{margin-top:2px;height:10px;gap:2px;align-items:flex-end}
+#islEq i{width:3px;height:10px;margin:0;border-radius:2px}
+#islEq i:nth-child(4){animation-delay:.54s}
+.islHeroLyrics{flex:1;min-width:0;margin-left:14px;display:flex;flex-direction:column;justify-content:center}
+#islPrevLine,#islNextLine{font-size:12.5px;color:#9A9FA8;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
+#islLine{font-size:17px;font-weight:700;color:#fff;text-align:left;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.islHeroLyrics.roll{animation:islRoll .3s var(--ease)}
+@keyframes islRoll{from{transform:translateY(8px);opacity:.35}to{transform:none;opacity:1}}
+.islSeekRow{display:flex;align-items:center;gap:8px;margin-top:8px}
+.islSeekRow span{font-size:11px;color:var(--dim);min-width:30px;text-align:center;font-variant-numeric:tabular-nums}
+#islWave{flex:1;min-width:0;width:auto}
+#islCharge{height:118px;padding:0;background:#0B3D24;border-radius:26px;margin-top:2px}
+#islCharge::before,#islCharge::after{display:none}
+.bub{display:none}
+#islChargeCanvas{display:block;width:100%;height:100%}
+#islControlsRow{display:flex;justify-content:center;gap:8px;margin-top:8px}
+#islControlsRow button{width:38px;height:38px;flex:none;border-radius:12px;background:#1E2126;color:var(--text);display:flex;align-items:center;justify-content:center;box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 3px 8px rgba(0,0,0,.35);transition:transform .15s var(--ease),box-shadow .2s ease}
+#islControlsRow button:active{transform:scale(.9);box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 1px 4px rgba(0,0,0,.35)}
+#islControlsRow #islPlay{background:var(--accent);color:#0A0B0D}
+#islCustom{flex-wrap:nowrap;overflow-x:auto;justify-content:center;margin-top:8px;padding-top:0}
+#islCustom .islPill{flex:none}
+
+/* island v13: pillrow carries the heading (native has no separate panel title),
+   music pill shows 30dp art thumb instead of the kind glyph */
+#islPanelTitle,#islPanelDetail{display:none}
+#islPillArt{grid-column:1;justify-self:end;width:30px;height:30px;border-radius:10px;object-fit:cover;display:none}

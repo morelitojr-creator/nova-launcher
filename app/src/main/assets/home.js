@@ -219,14 +219,18 @@
       islArt = $('islArt'), islPrevLine = $('islPrevLine'), islLine = $('islLine'),
       islNextLine = $('islNextLine'), islWave = $('islWave'),
       islCur = $('islCur'), islDur = $('islDur'), islPlay = $('islPlay'),
-      islEq = $('islEq'), islPct = $('islPct'), islStats = $('islStats'),
+      islEq = $('islEq'),
       islCustom = $('islCustom'), islReplyRow = $('islReplyRow'),
-      islTimerToggle = $('islTimerToggle'), islChargeEl = $('islCharge');
+      islChargeEl = $('islCharge'), islHeroTitle = $('islHeroTitle'),
+      islHeroIcon = $('islHeroIcon'), islHeroDot = $('islHeroDot');
+  var islChargeCanvas = $('islChargeCanvas');
+  var islChargeCtx = islChargeCanvas ? islChargeCanvas.getContext('2d') : null;
   var islCtx = islWave ? islWave.getContext('2d') : null;
   var islOpen = false, islData = null, islKindSel = null, islPhase = 0, islWaveRaf = 0,
       islWaveDrag = false, islSeekFrac = 0, islPosMs = 0, islDurMs = 0,
       islPlaying = false, islPkg = '', islAccent = '#FFB224', islCustomKey = '', islIdleTimer = 0,
-      islSpringRaf = 0, islPrevKind = '';
+      islSpringRaf = 0, islPrevKind = '', islChargePhase = 0, islChargeRaf = 0,
+      islChargePct = -1, islChargeLast = 0, islLastLine = '';
   var KIND_ICON = { charging: '\u26A1', music: '\u266A', timer: '\u25F7', notification: '\u25CF', recording: '\u25CF', battery: '\u25B0' };
   var _sa4 = window.NovaHome.setAccent;
   window.NovaHome.setAccent = function (c) { if (_sa4) _sa4(c); islAccent = c || islAccent; };
@@ -252,6 +256,7 @@
     if (startR > startH / 2 + 1) startR = startH / 2;
     var wasOpen = islWrap.classList.contains('open');
     islOpen = state === 'panel';
+    if (islOpen && islWrap.getAttribute('data-kind') === 'charging') ensureChargeLoop();
     if (islOpen) clearTimeout(islIdleTimer); else armIslIdle();
     cancelAnimationFrame(islSpringRaf);
     /* Measure the natural target size with classes in their END state.
@@ -310,36 +315,34 @@
     }
     islSpringRaf = requestAnimationFrame(step);
   }
+  /* Beckman wavy seek (native WavySeekBar): faint track wave full width,
+     played portion filled under the same-phase wave, white dot riding it. */
   function drawWave() {
     if (!islCtx) return;
     var w = islWave.width, h = islWave.height, cy = h / 2, amp = h * 0.30, lam = Math.max(70, w / 5);
-    islCtx.clearRect(0, 0, w, h);
     function waveY(x) { return cy + Math.sin((x / lam) * Math.PI * 2 + islPhase * Math.PI * 2) * amp; }
-    islCtx.beginPath();
-    islCtx.moveTo(0, waveY(0));
-    for (var x = 8; x <= w; x += 8) islCtx.lineTo(x, waveY(x));
-    islCtx.strokeStyle = 'rgba(255,255,255,.28)';
+    var headX = islSeekFrac * w, step = lam / 8, x;
+    islCtx.clearRect(0, 0, w, h);
+    islCtx.beginPath(); islCtx.moveTo(0, waveY(0));
+    for (x = step; x < w; x += step) islCtx.lineTo(x, waveY(x));
+    islCtx.lineTo(w, waveY(w));
+    islCtx.strokeStyle = 'rgba(255,255,255,0.27)';
     islCtx.lineWidth = 3;
     islCtx.stroke();
-    var headX = islSeekFrac * w;
-    islCtx.save();
-    islCtx.beginPath(); islCtx.rect(0, 0, headX, h); islCtx.clip();
-    islCtx.beginPath();
-    islCtx.moveTo(0, waveY(0));
-    for (var x2 = 8; x2 <= w; x2 += 8) islCtx.lineTo(x2, waveY(x2));
-    islCtx.lineTo(w, h); islCtx.lineTo(0, h); islCtx.closePath();
+    islCtx.beginPath(); islCtx.moveTo(0, h); islCtx.lineTo(0, waveY(0));
+    for (x = step; x < headX; x += step) islCtx.lineTo(x, waveY(x));
+    islCtx.lineTo(headX, waveY(headX)); islCtx.lineTo(headX, h); islCtx.closePath();
     islCtx.fillStyle = islAccent;
     islCtx.fill();
-    islCtx.restore();
     islCtx.beginPath();
-    islCtx.arc(headX, waveY(headX), 7, 0, 7);
+    islCtx.arc(headX, waveY(headX), Math.max(5, h * 0.16), 0, 6.28318);
     islCtx.fillStyle = '#fff';
     islCtx.fill();
   }
   function waveLoop() {
     if (islWrap.getAttribute('data-kind') !== 'music') { islWaveRaf = 0; return; }
+    islPhase = (islPhase + 0.012) % 1;
     if (islPlaying && !islWaveDrag) {
-      islPhase = (islPhase + 0.012) % 1;
       islPosMs += 33;
       if (islDurMs > 0 && islPosMs >= islDurMs) islPosMs = 0;
       if (islDurMs > 0) islSeekFrac = islPosMs / islDurMs;
@@ -349,6 +352,68 @@
     islWaveRaf = requestAnimationFrame(waveLoop);
   }
   function ensureWaveLoop() { if (!islWaveRaf) islWaveRaf = requestAnimationFrame(waveLoop); }
+
+  /* Charging liquid (native ChargingWaveView port): dark base, vertical
+     gradient, two sine layers clipped at the level surface, rising
+     bubbles, big % left, V/W/temp stats right with bolt/wave/thermo icons. */
+  function rrPath(ctx, x, y, w, h, r) {
+    ctx.beginPath(); ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+  }
+  function chargeWavePath(ctx, w, h, surfaceY, ph, amp) {
+    var lam = w / 2.2, step = lam / 4, x;
+    ctx.beginPath(); ctx.moveTo(0, surfaceY + Math.sin(ph * 6.28318) * amp);
+    for (x = step; x <= w; x += step) ctx.lineTo(x, surfaceY + Math.sin((x / lam) * 6.28318 + ph * 6.28318) * amp);
+    ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
+  }
+  function drawCharge() {
+    if (!islChargeCtx || !islChargeCanvas) return;
+    var ctx = islChargeCtx, w = islChargeCanvas.clientWidth || 360, h = islChargeCanvas.clientHeight || 118;
+    var S = islChargeCanvas.width / w;
+    ctx.setTransform(S, 0, 0, S, 0, 0);
+    ctx.save(); rrPath(ctx, 0, 0, w, h, 26); ctx.clip();
+    ctx.fillStyle = '#0B3D24'; ctx.fillRect(0, 0, w, h);
+    var grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, '#63D68E'); grad.addColorStop(1, '#0E7A3D');
+    ctx.fillStyle = grad;
+    var level = islChargePct >= 0 ? islChargePct / 100 : 0;
+    var surfaceY = h * (0.84 - level * 0.62);
+    ctx.globalAlpha = 90 / 255; chargeWavePath(ctx, w, h, surfaceY + 3, islChargePhase + 1.7, 5); ctx.fill();
+    ctx.globalAlpha = 1; chargeWavePath(ctx, w, h, surfaceY, islChargePhase, 4); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    for (var i = 0; i < 9; i++) {
+      var bx = ((i * 37 + 13) % 97) / 97 * w, cyc = (islChargePhase * 0.9 + i * 0.173) % 1;
+      ctx.beginPath(); ctx.arc(bx, h - cyc * h, 2 + (i % 3), 0, 6.28318); ctx.fill();
+    }
+    var cd = (islData && islData.kinds && islData.kinds.charging) ? islData.kinds.charging : (islData || {});
+    ctx.fillStyle = '#fff';
+    ctx.font = '700 13px system-ui, sans-serif'; ctx.fillText('Charging', 16, 24);
+    ctx.font = '800 36px system-ui, sans-serif'; ctx.fillText(islChargePct >= 0 ? islChargePct + '%' : '--%', 16, 64);
+    ctx.font = '400 12px system-ui, sans-serif'; ctx.fillText('Charging', 16, h - 14);
+    var sx = w * 0.58;
+    ctx.font = '700 14px system-ui, sans-serif';
+    ctx.beginPath();
+    ctx.moveTo(sx + 7.15, 14); ctx.lineTo(sx + 1.04, 20.76); ctx.lineTo(sx + 4.94, 20.76);
+    ctx.lineTo(sx + 3.64, 27); ctx.lineTo(sx + 10.66, 19.46); ctx.lineTo(sx + 6.5, 19.46); ctx.closePath(); ctx.fill();
+    ctx.fillText(cd.volts || '-- V', sx + 16, 25);
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath();
+    ctx.moveTo(sx, 37); ctx.lineTo(sx + 3.25, 37); ctx.lineTo(sx + 5.2, 33);
+    ctx.lineTo(sx + 7.8, 41); ctx.lineTo(sx + 9.75, 37); ctx.lineTo(sx + 13, 37); ctx.stroke();
+    ctx.fillText(cd.watts || '-- W', sx + 16, 45);
+    rrPath(ctx, sx + 2, 53, 5, 11, 2.5); ctx.stroke();
+    ctx.beginPath(); ctx.arc(sx + 4.5, 65, 3.5, 0, 6.28318); ctx.fill();
+    ctx.fillText(cd.temp || '--\u00B0C', sx + 16, 65);
+    ctx.restore();
+  }
+  function chargeLoop(ts) {
+    if (islWrap.getAttribute('data-kind') !== 'charging' || !islOpen) { islChargeRaf = 0; return; }
+    var dt = Math.min(100, Math.max(1, ts - (islChargeLast || ts))); islChargeLast = ts;
+    islChargePhase = (islChargePhase + dt / 2600) % 1;
+    drawCharge();
+    islChargeRaf = requestAnimationFrame(chargeLoop);
+  }
+  function ensureChargeLoop() { if (!islChargeRaf) islChargeRaf = requestAnimationFrame(chargeLoop); }
   function waveSeekFromEvent(e) {
     var r = islWave.getBoundingClientRect();
     var f = (e.clientX - r.left) / r.width;
@@ -371,13 +436,20 @@
   function onBtn(id, fn) { var b = $(id); if (b) b.addEventListener('click', fn); }
   onBtn('islPrev', function () { bridge('prev'); });
   onBtn('islNext', function () { bridge('next'); });
-  onBtn('islPlay', function () { bridge('playPause'); });
+  onBtn('islPlay', function () {
+    if (islWrap.getAttribute('data-kind') === 'timer') bridge('timerToggle'); else bridge('playPause');
+  });
   onBtn('islStop', function () { bridge('stopIsland'); });
-  onBtn('islStop2', function () { bridge('stopIsland'); });
   onBtn('islOpen', function () { bridge('openPackage', islPkg); });
+  onBtn('islCycle', function () { bridge('cycleIsland', 1); });
   onBtn('islQuick', function () { bridge('openQc'); });
   onBtn('islDismiss', function () { bridge('dismissNotification'); });
-  onBtn('islTimerToggle', function () { bridge('timerToggle'); });
+  onBtn('islReplyBtn', function () {
+    if (!islReplyRow) return;
+    var op = islReplyRow.style.display === 'flex';
+    islReplyRow.style.display = op ? 'none' : 'flex';
+    if (!op) { var inp = $('islReply'); if (inp) inp.focus(); }
+  });
   onBtn('islSend', function () {
     var inp = $('islReply');
     if (inp && inp.value) { bridge('reply', inp.value); inp.value = ''; }
@@ -439,6 +511,7 @@
     kind = kind || d.kind || 'battery';
     if (islKindSel && !(kinds && kinds[islKindSel])) islKindSel = null;
     islWrap.setAttribute('data-kind', kind);
+    var isMusic = kind === 'music', isTimer = kind === 'timer', isNotif = kind === 'notification';
     islWrap.style.display = s.hidden ? 'none' : '';
     if (kind !== islPrevKind) {
       islPrevKind = kind;
@@ -455,7 +528,11 @@
     islBox.classList.toggle('glow', kind === 'charging');
     islBox.classList.toggle('rec', kind === 'recording');
     islPlaying = !!(d.playing != null ? d.playing : s.playing);
-    if (islPlay) { islPlay.classList.toggle('playing', islPlaying); islPlay.setAttribute('aria-label', islPlaying ? 'Pause' : 'Play'); }
+    if (islPlay) {
+      if (isMusic) { islPlay.classList.toggle('playing', islPlaying); islPlay.classList.remove('timer-running'); islPlay.setAttribute('aria-label', islPlaying ? 'Pause' : 'Play'); }
+      else if (isTimer) { islPlay.classList.toggle('timer-running', !!d.timerRunning); islPlay.classList.remove('playing'); islPlay.setAttribute('aria-label', d.timerRunning ? 'Pause timer' : 'Resume timer'); }
+      else { islPlay.classList.remove('playing', 'timer-running'); }
+    }
     if (islEq) islEq.style.display = (kind === 'music' && islPlaying) ? 'flex' : 'none';
     islPkg = d.pkg || s.pkg || '';
     if (d.posMs != null || s.posMs != null) islPosMs = d.posMs != null ? d.posMs : s.posMs;
@@ -468,13 +545,33 @@
     if (islArt) {
       var art = d.art != null ? d.art : s.art;
       if (art) { islArt.src = art; islArt.style.display = ''; } else { islArt.style.display = 'none'; }
+      if (islHeroIcon) islHeroIcon.style.display = art ? 'none' : '';
+      if (islHeroDot) islHeroDot.style.display = art ? '' : 'none';
+      var _pa = $('islPillArt');
+      if (_pa) {
+        if (isMusic && art) { _pa.src = art; _pa.style.display = ''; if (islIcon) islIcon.style.display = 'none'; }
+        else { _pa.style.display = 'none'; if (islIcon) islIcon.style.display = ''; }
+      }
     }
+    if (islHeroTitle) islHeroTitle.textContent = isMusic ? title : '';
+    islBox.classList.toggle('spin', isMusic && islPlaying);
     setLine(islPrevLine, d.prevLine != null ? d.prevLine : s.prevLine);
     setLine(islLine, d.line != null ? d.line : s.line);
     setLine(islNextLine, d.nextLine != null ? d.nextLine : s.nextLine);
-    if (islTimerToggle) { islTimerToggle.classList.toggle('timer-running', !!d.timerRunning); islTimerToggle.setAttribute('aria-label', d.timerRunning ? 'Pause timer' : 'Resume timer'); }
-    if (islStats) islStats.textContent = [d.volts, d.watts, d.temp].filter(Boolean).join('  \u00B7  ');
-    if (islReplyRow) islReplyRow.style.display = d.canReply ? 'flex' : 'none';
+    var _ln = d.line != null ? d.line : s.line;
+    if (_ln && _ln !== islLastLine) {
+      islLastLine = _ln;
+      var _hl = $('islHeroLyrics');
+      if (_hl) { _hl.classList.remove('roll'); void _hl.offsetWidth; _hl.classList.add('roll'); }
+    }
+    (function () {
+      function vis(id, on) { var e = $(id); if (e) e.style.display = on ? '' : 'none'; }
+      vis('islPrev', isMusic); vis('islNext', isMusic); vis('islPlay', isMusic || isTimer);
+      vis('islOpen', !isMusic); vis('islCycle', !isMusic); vis('islQuick', !isMusic);
+      vis('islStop', isTimer || kind === 'recording');
+      vis('islReplyBtn', isNotif && !!d.canReply); vis('islDismiss', isNotif);
+      if (!isNotif && islReplyRow) islReplyRow.style.display = 'none';
+    })();
     var lbls = d.custom || s.custom || [];
     var ck = kind + '|' + lbls.join('|');
     if (ck !== islCustomKey) {
@@ -490,9 +587,9 @@
         });
       }
     }
-    if (kind === 'charging' && d.percent != null && d.percent >= 0) {
-      if (islPct) islPct.textContent = d.percent + '%';
-      if (islChargeEl) islChargeEl.style.setProperty('--lvl', Math.max(0, Math.min(100, d.percent)) + '%');
+    if (kind === 'charging') {
+      islChargePct = (d.percent != null && d.percent >= 0) ? d.percent : -1;
+      if (islOpen) ensureChargeLoop();
     }
     if (!islWaveDrag) {
       var sf = d.seek != null ? d.seek : s.seek;
