@@ -2052,26 +2052,9 @@ public final class IslandOverlayService extends Service {
     }
 
     private void openQcFromIslandOverlay() {
-        if (qcMorphActive || island == null) return;
-        boolean wasScrub = qcScrubbing;
-        qcScrubbing = false;
-        qcDragTouch = false;
-        if (!wasScrub) qcSnapshot();
-        qcCancelTimers();
-        qcMorphActive = true;
-        qcOpenPhase = false;
-        qcRevealed = false;
-        qcCardShown = false;
-        final float p = qcScrubProgress;
-        qcScrubProgress = 0f;
-        qcSheet.set(qcSheetEstimate());
-        qcSheetTopMargin = qcSheet.top;
-        long dur = Math.max(90L, Math.round((1f - Math.min(1f, p)) * 270L));
-        qcMorphToSheet(dur, () -> {
-            qcLaunchMorph = true;
-            launchQcActivityPlain();
-            handler.postDelayed(qcOpenTimeout, 2500L);
-        });
+        // HTML QC lives only on the homescreen now: route home and open it
+        // there (the overlay island hides itself while home is visible).
+        launchQcActivityPlain();
     }
 
     private void openQuickControls() {
@@ -2089,13 +2072,15 @@ public final class IslandOverlayService extends Service {
                 getSharedPreferences(NavService.PREFS, MODE_PRIVATE);
         if (nav.getBoolean(NavService.KEY_SERVICE_READY, false)) {
             // NavService is system-bound, so it can launch over the foreground app
-            // where this plain background service would be blocked.
+            // where this plain background service would be blocked. It routes
+            // home and opens the HTML QC panel there.
             NavService.sendCommand(this, NavService.NAV_QUICK_CONTROLS);
             return;
         }
         try {
-            startActivity(new Intent(this, QuickControlsActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            startActivity(new Intent(this, LauncherActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra("open_qc_html", true));
         } catch (RuntimeException ignored) { }
     }
 

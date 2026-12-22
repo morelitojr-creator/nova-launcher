@@ -71,8 +71,9 @@ public final class LiteActivity extends Activity {
 
         section("TOOLS");
         row("Quick Controls", "Open", false, () -> {
-            Intent i = new Intent(this, QuickControlsActivity.class);
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            Intent i = new Intent(this, LauncherActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            i.putExtra("open_qc_html", true);
             try { startActivity(i); } catch (RuntimeException e) { toast("Can't open Quick Controls"); }
         });
         boolean overlay = Settings.canDrawOverlays(this);

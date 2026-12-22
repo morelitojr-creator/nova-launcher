@@ -11,6 +11,7 @@ import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.graphics.drawable.BitmapDrawable;
 import android.net.Uri;
+import android.provider.Settings;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -47,10 +48,17 @@ public final class LauncherActivity extends Activity implements
     private boolean htmlHome = true;
     private boolean htmlHomeFailed;
     private boolean htmlSwipeLock;
+    private boolean htmlPageFinished;
+    private boolean pendingQcHtml;
+    private QuickControls qcHtmlHelper;
+    private int pendingRecordAudio = ScreenRecordService.AUDIO_NONE;
+    private static final int REQUEST_SCREEN_RECORD = 4103;
+    private static final int REQUEST_RECORD_AUDIO = 4104;
     private final android.content.BroadcastReceiver islandStateReceiver =
             new android.content.BroadcastReceiver() {
                 @Override public void onReceive(android.content.Context c, android.content.Intent i) {
                     pushIslandState();
+                    pushQcState();
                 }
             };
     private float htmlSwipeDownX;
@@ -151,6 +159,7 @@ public final class LauncherActivity extends Activity implements
             }
         });
         settings = LauncherPrefs.settings(this);
+        pendingQcHtml = getIntent().getBooleanExtra("open_qc_html", false);
         buildRoot();
         registerPackageReceiver();
         refreshApps();
@@ -251,6 +260,7 @@ public final class LauncherActivity extends Activity implements
             homeWebView.addJavascriptInterface(new HomeBridge(), "Nova");
             homeWebView.setWebViewClient(new android.webkit.WebViewClient() {
                 @Override public void onPageFinished(android.webkit.WebView v, String url) {
+                    htmlPageFinished = true;
                     pushHomeState();
                 }
                 @Override public void onReceivedError(android.webkit.WebView v,
@@ -293,8 +303,9 @@ public final class LauncherActivity extends Activity implements
         filter.addAction(Intent.ACTION_PACKAGE_REPLACED);
         filter.addDataScheme("package");
         registerReceiver(packageReceiver, filter);
-        registerReceiver(islandStateReceiver,
-                new android.content.IntentFilter(DynamicIslandService.ACTION_UPDATED));
+        IntentFilter islandFilter = new IntentFilter(DynamicIslandService.ACTION_UPDATED);
+        islandFilter.addAction(QuickControls.ACTION_STATE);
+        registerReceiver(islandStateReceiver, islandFilter);
         packageReceiverRegistered = true;
     }
 
@@ -795,8 +806,39 @@ public final class LauncherActivity extends Activity implements
         if (shortcuts != null) shortcuts.start();
     }
 
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQUEST_RECORD_AUDIO) return;
+        if (grantResults.length > 0
+                && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestScreenRecordConsent();
+        } else {
+            pendingRecordAudio = ScreenRecordService.AUDIO_NONE;
+            Toast.makeText(this, "Microphone permission is needed for audio",
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_SCREEN_RECORD) {
+            if (resultCode == RESULT_OK && data != null) {
+                Intent svc = new Intent(this, ScreenRecordService.class)
+                        .setAction(ScreenRecordService.ACTION_START)
+                        .putExtra(ScreenRecordService.EXTRA_RESULT_CODE, resultCode)
+                        .putExtra(ScreenRecordService.EXTRA_RESULT_DATA, data)
+                        .putExtra(ScreenRecordService.EXTRA_AUDIO, pendingRecordAudio);
+                try {
+                    if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(svc);
+                    else startService(svc);
+                } catch (RuntimeException ex) {
+                    Toast.makeText(this, "Can't start recording", Toast.LENGTH_SHORT).show();
+                }
+            }
+            pendingRecordAudio = ScreenRecordService.AUDIO_NONE;
+            return;
+        }
         if (shortcuts != null) shortcuts.onActivityResult(requestCode, resultCode, data);
     }
 
@@ -924,7 +966,9 @@ public final class LauncherActivity extends Activity implements
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        if (intent.getBooleanExtra("open_qc_html", false)) pendingQcHtml = true;
         closeDrawerImmediately();
+        if (pendingQcHtml && htmlPageFinished) pushHomeState();
         if (workspace != null) workspace.goToPage(0, false);
         if (dragging) finishDrag(-1f, -1f);
         if (intent.getBooleanExtra("preview_drawer", false) && drawer != null) {
@@ -1039,7 +1083,36 @@ public final class LauncherActivity extends Activity implements
             });
         }
         @android.webkit.JavascriptInterface public void openQc() {
-            runOnUiThread(() -> startActivity(new Intent(LauncherActivity.this, QuickControlsActivity.class)));
+            runOnUiThread(() -> {
+                if (homeWebView != null) {
+                    homeWebView.evaluateJavascript("window.NovaHome&&NovaHome.openQcFromJava()", null);
+                }
+            });
+        }
+        @android.webkit.JavascriptInterface public void qcReady() {
+            runOnUiThread(LauncherActivity.this::pushQcState);
+        }
+        @android.webkit.JavascriptInterface public void qcToggle(String id) {
+            runOnUiThread(() -> {
+                if (id == null) return;
+                qcHelper().htmlRunTile(id);
+                pushQcState();
+                mainHandler.postDelayed(LauncherActivity.this::pushQcState, 450L);
+                mainHandler.postDelayed(LauncherActivity.this::pushQcState, 1300L);
+            });
+        }
+        @android.webkit.JavascriptInterface public void qcSlider(String id, float frac) {
+            runOnUiThread(() -> {
+                if ("volume".equals(id)) qcHelper().htmlSetVolume(frac);
+                else qcHelper().htmlSetBrightness(frac);
+                pushQcState();
+            });
+        }
+        @android.webkit.JavascriptInterface public void qcExpanded(boolean expanded) {
+            runOnUiThread(() -> {
+                qcHelper().htmlSetExpanded(expanded);
+                pushQcState();
+            });
         }
         @android.webkit.JavascriptInterface public void stopIsland() {
             if (ScreenRecordService.isRecording()) ScreenRecordService.stop(LauncherActivity.this);
@@ -1233,9 +1306,122 @@ public final class LauncherActivity extends Activity implements
         homeWebView.evaluateJavascript("window.NovaHome&&NovaHome.setIsland(" + o.toString() + ")", null);
     }
 
+    /** Detached QuickControls instance backing the HTML QC panel: same
+     *  handlers/state as the native panel, no views ever built. */
+    private QuickControls qcHelper() {
+        if (qcHtmlHelper == null) {
+            qcHtmlHelper = new QuickControls(this, new FrameLayout(this), new QuickControls.Actions() {
+                @Override public void openSettings(String action) {
+                    LauncherActivity.this.openQcSettings(action);
+                }
+                @Override public void requestWriteSettings() {
+                    Toast.makeText(LauncherActivity.this,
+                            "Allow NOVA Launcher to modify system settings, then come back",
+                            Toast.LENGTH_LONG).show();
+                    try {
+                        startActivity(new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                                Uri.parse("package:" + getPackageName())));
+                    } catch (ActivityNotFoundException ex) {
+                        LauncherActivity.this.openQcSettings(Settings.ACTION_SETTINGS);
+                    }
+                }
+                @Override public void openNovaSettings() {
+                    Intent intent = new Intent(LauncherActivity.this, LiteActivity.class);
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                    startActivity(intent);
+                }
+                @Override public void openOptimizer() {
+                    if (Settings.canDrawOverlays(LauncherActivity.this)) {
+                        FloatToolsService.openTool(LauncherActivity.this, "optimizer");
+                    } else {
+                        openNovaSettings();
+                    }
+                }
+                @Override public void powerStateChanged() {
+                    Motion.setPowerSaver(QuickControls.batterySaver(LauncherActivity.this));
+                }
+                @Override public void startScreenRecord(int audioMode) {
+                    LauncherActivity.this.beginScreenRecord(audioMode);
+                }
+            });
+            qcHtmlHelper.htmlInit();
+        }
+        return qcHtmlHelper;
+    }
+
+    private void openQcSettings(String action) {
+        try {
+            startActivity(new Intent(action));
+        } catch (ActivityNotFoundException | SecurityException ex) {
+            try { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
+            catch (ActivityNotFoundException ex2) {
+                Toast.makeText(this, "Can't open settings", Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
+    /** Screen-record flow for the HTML QC tile (mic permission, then projection consent). */
+    private void beginScreenRecord(int audioMode) {
+        if (ScreenRecordService.isRecording()) {
+            ScreenRecordService.stop(this);
+            return;
+        }
+        pendingRecordAudio = audioMode;
+        if (audioMode != ScreenRecordService.AUDIO_NONE
+                && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},
+                    REQUEST_RECORD_AUDIO);
+            return;
+        }
+        requestScreenRecordConsent();
+    }
+
+    private void requestScreenRecordConsent() {
+        android.media.projection.MediaProjectionManager manager =
+                (android.media.projection.MediaProjectionManager)
+                        getSystemService(MEDIA_PROJECTION_SERVICE);
+        if (manager == null) return;
+        try {
+            startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_SCREEN_RECORD);
+        } catch (RuntimeException ex) {
+            Toast.makeText(this, "Can't start recording", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** Pushes the full QC tile/slider snapshot to the HTML panel. */
+    private void pushQcState() {
+        if (homeWebView == null || !htmlHome || htmlHomeFailed) return;
+        try {
+            QuickControls qc = qcHelper();
+            org.json.JSONArray tiles = new org.json.JSONArray();
+            for (String id : qc.htmlVisibleOrder()) {
+                org.json.JSONObject t = new org.json.JSONObject();
+                t.put("id", id);
+                t.put("title", qc.htmlTitle(id));
+                t.put("sub", qc.htmlSub(id));
+                t.put("active", qc.htmlActive(id));
+                t.put("busy", qc.htmlBusy(id));
+                t.put("unavail", qc.htmlUnavailable(id));
+                tiles.put(t);
+            }
+            org.json.JSONObject o = new org.json.JSONObject();
+            o.put("tiles", tiles);
+            o.put("brightness", qc.htmlBrightness());
+            o.put("volume", qc.htmlVolume());
+            o.put("expanded", qc.htmlExpanded());
+            homeWebView.evaluateJavascript(
+                    "window.NovaHome&&NovaHome.setQc(" + o.toString() + ")", null);
+        } catch (Exception ignored) { }
+    }
+
     private void pushHomeState() {
         if (homeWebView == null || !htmlHome || htmlHomeFailed) return;
         pushIslandState();
+        if (pendingQcHtml && htmlPageFinished) {
+            pendingQcHtml = false;
+            homeWebView.evaluateJavascript("window.NovaHome&&NovaHome.openQcFromJava()", null);
+        }
         String accent = String.format("#%06X", NovaTheme.ACCENT & 0xFFFFFF);
         homeWebView.evaluateJavascript("window.NovaHome&&NovaHome.setAccent('" + accent + "')", null);
         homeWebView.evaluateJavascript("window.NovaHome&&NovaHome.setWallpaperDim(" + WallpaperStore.dim(this) + ")", null);
