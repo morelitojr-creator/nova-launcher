@@ -887,6 +887,11 @@ public final class LauncherActivity extends Activity implements
     @Override protected void onResume() {
         super.onResume();
         CrashLog.showIfAny(this);
+        // Native island should remain visible over the HTML home after the
+        // HTML-island/QC revert. The static service flag is process-wide and
+        // must be reset false here (otherwise a stale HTML-home true leaves
+        // the overlay island hidden after a process restart/rebind).
+        IslandOverlayService.setHomeVisible(false);
         if (homeWebView != null && htmlHome && !htmlHomeFailed) {
             homeWebView.evaluateJavascript("window.NovaHome&&NovaHome.resume()", null);
             pushHomeState();
