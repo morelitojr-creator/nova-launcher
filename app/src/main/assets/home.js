@@ -275,6 +275,7 @@
     function finish() {
       islBox.style.width = ''; islBox.style.height = ''; islBox.style.borderRadius = '';
       islWrap.classList.remove('morphing');
+      islWrap.classList.remove('morphfreeze');
       if (islOpen) islWrap.classList.add('settled');
       islWrap.classList.toggle('open', islOpen);
       islWrap.classList.toggle('merged', state === 'merged');
@@ -301,10 +302,24 @@
     var C = 2 * zeta * Math.sqrt(K);
     var panelInner = $('islandPanelInner');
     var p = 0, pv = 0, last = performance.now(), t0 = last;
+    var freezeApplied = false, frameSkip = false;
     function step(now) {
       var dtMs = Math.min(100, Math.max(1, now - last)); last = now;
       var dt = dtMs / 1000, n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n, i, a;
       for (i = 0; i < n; i++) { a = -K * (p - 1) - C * pv; pv += a * h; p += pv * h; }
+      var done = (Math.abs(p - 1) < 0.01 && Math.abs(pv) < 0.12) || (now - t0 > 750);
+      if (done) { finish(); return; }
+      /* Slow frames (low-end WebView): skip alternate style writes — the
+         integration above still advances by real timestamps, so timing
+         is preserved while layout/paint cost per frame is halved. */
+      if (dtMs > 40) {
+        frameSkip = !frameSkip;
+        if (frameSkip) { islSpringRaf = requestAnimationFrame(step); return; }
+      }
+      if (state === 'panel' && !freezeApplied) {
+        freezeApplied = true;
+        islWrap.classList.add('morphfreeze');
+      }
       var w = startW + (natW - startW) * p;
       var hh = startH + (natH - startH) * p;
       var r = startR + (tgtR - startR) * p;
@@ -314,9 +329,7 @@
       islBox.style.borderRadius = Math.max(15, Math.min(rCap + 80, r)) + 'px';
       if (panelInner) panelInner.style.opacity = state === 'panel'
         ? String(Math.max(0, Math.min(1, p * 1.6))) : '';
-      var done = (Math.abs(p - 1) < 0.01 && Math.abs(pv) < 0.12) || (now - t0 > 750);
-      if (done) finish();
-      else islSpringRaf = requestAnimationFrame(step);
+      islSpringRaf = requestAnimationFrame(step);
     }
     islSpringRaf = requestAnimationFrame(step);
   }
@@ -476,7 +489,7 @@
   islPillRow.addEventListener('pointerdown', function (e) {
     islDownX = e.clientX; islDownY = e.clientY; islSwipeFired = false;
     clearTimeout(islLpTimer);
-    islLpTimer = setTimeout(function () { islSwipeFired = true; bridge('hideIsland'); }, 900);
+    islLpTimer = setTimeout(function () { islSwipeFired = true; bridge('hideIsland'); }, 2000);
   });
   islPillRow.addEventListener('pointerup', function (e) {
     clearTimeout(islLpTimer);
@@ -495,7 +508,6 @@
       }
     } else if (dy > 40 && dy > Math.abs(dx) * 1.4) {
       islSwipeFired = true;
-      openQcHtml();
     }
   });
   islPillRow.addEventListener('pointercancel', function () { clearTimeout(islLpTimer); });
@@ -515,6 +527,62 @@
     var t = e.target;
     if (t.closest && t.closest('button,input,canvas,#islCustom,#islReplyRow')) return;
     springToIsland('pill');
+  });
+  /* Swipe-down anywhere on the island surface (pill, expanded panel,
+     merged circle) opens QC. The pillrow has its own tracker; this
+     catches the rest of the surface and defers to it via islSwipeFired. */
+  var islSwipeStart = null, qcScrubbing = false;
+  function qcScrubEnd(commit) {
+    if (!qcScrubbing) return;
+    qcScrubbing = false;
+    if (qcPanel) { qcPanel.classList.remove('scrubbing'); qcPanel.style.removeProperty('--qcDragY'); }
+    if (qcScrim) { qcScrim.classList.remove('scrubbing'); qcScrim.style.opacity = ''; }
+    if (commit) openQcHtml();
+  }
+  islBox.addEventListener('pointerdown', function (e) {
+    var t = e.target;
+    var interactive = !!(t && t.closest && t.closest('button,input,#islWave'));
+    islSwipeStart = { x: e.clientX, y: e.clientY, id: e.pointerId, interactive: interactive, ly: e.clientY, lt: e.timeStamp, vy: 0, dy: 0 };
+  });
+  islBox.addEventListener('pointermove', function (e) {
+    var s = islSwipeStart;
+    if (!s || e.pointerId !== s.id || s.interactive || qcOpen) return;
+    var dy = e.clientY - s.y, dx = e.clientX - s.x;
+    s.dy = dy;
+    var dt = e.timeStamp - s.lt;
+    if (dt > 0) { s.vy = (e.clientY - s.ly) / dt; s.ly = e.clientY; s.lt = e.timeStamp; }
+    if (!qcScrubbing && dy > 24 && Math.abs(dx) < dy * 0.7) {
+      qcScrubbing = true;
+      if (qcPanel) qcPanel.classList.add('scrubbing');
+      if (qcScrim) qcScrim.classList.add('scrubbing');
+      islSwipeFired = true;
+    }
+    if (qcScrubbing) {
+      if (qcPanel) qcPanel.style.setProperty('--qcDragY', dy + 'px');
+      if (qcScrim) qcScrim.style.opacity = String(Math.min(0.45, Math.max(0, dy) / 400));
+    }
+  });
+  islBox.addEventListener('pointerup', function (e) {
+    var s = islSwipeStart;
+    if (!s || e.pointerId !== s.id) return;
+    var dy = e.clientY - s.y, vy = s.vy || 0, sx = s.x;
+    islSwipeStart = null;
+    if (qcScrubbing) {
+      islSwipeFired = true;
+      qcScrubEnd(dy > 56 || vy > 0.45);
+      setTimeout(function () { islSwipeFired = false; }, 450);
+      return;
+    }
+    if (islSwipeFired) return;
+    if (dy > 36 && dy > Math.abs(e.clientX - sx) * 1.3) {
+      islSwipeFired = true;
+      openQcHtml();
+      setTimeout(function () { islSwipeFired = false; }, 450);
+    }
+  });
+  islBox.addEventListener('pointercancel', function (e) {
+    if (islSwipeStart && e.pointerId === islSwipeStart.id) islSwipeStart = null;
+    qcScrubEnd(false);
   });
   function renderIsland() {
     var s = islData || {};
@@ -624,7 +692,7 @@
 
   /* ---------------- HTML Quick Controls (Pixel-style sheet, home only) ---------------- */
   var qcPanel = $('qcPanel'), qcScrim = $('qcScrim'), qcTilesEl = $('qcTiles');
-  var qcOpen = false, qcData = null, qcPrevActive = {}, qcBusyLocal = {}, qcStateBefore = 'pill';
+  var qcOpen = false, qcData = null, qcPrevActive = {}, qcBusyLocal = {}, qcStateBefore = 'pill', qcOpenedAt = 0;
   var QC_ICONS = {
     wifi: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M5 10.5a10 10 0 0114 0M8 13.8a6 6 0 018 0M10.9 17a2.4 2.4 0 012.2 0"/><circle cx="12" cy="19.4" r="1.3" fill="currentColor" stroke="none"/></svg>',
     bluetooth: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8l10 8-5 4V4l5 4L7 16z"/></svg>',
@@ -680,6 +748,8 @@
   function openQcHtml() {
     if (qcOpen) return;
     qcOpen = true;
+    qcOpenedAt = Date.now();
+    bridge('qcOpenState', true);
     qcStateBefore = islOpen ? 'panel' : (islWrap.classList.contains('merged') ? 'merged' : 'pill');
     document.body.classList.add('qc-open');
     islWrap.classList.add('qc-hidden');
@@ -691,20 +761,22 @@
   function closeQcHtml() {
     if (!qcOpen) return;
     qcOpen = false;
+    bridge('qcOpenState', false);
     if (qcPanel) { qcPanel.classList.add('closing'); qcPanel.setAttribute('aria-hidden', 'true'); }
+    document.body.classList.remove('qc-open');
     setTimeout(function () {
-      document.body.classList.remove('qc-open');
       if (qcPanel) qcPanel.classList.remove('closing');
       islWrap.classList.remove('qc-hidden');
       var cur = islOpen ? 'panel' : (islWrap.classList.contains('merged') ? 'merged' : 'pill');
       if (qcStateBefore === 'panel' && cur !== 'panel') springToIsland('panel');
       else if (qcStateBefore === 'merged' && cur !== 'merged') springToIsland('merged');
       else if (qcStateBefore === 'pill' && cur === 'merged') springToIsland('pill');
-    }, 200);
+    }, 230);
   }
   window.NovaHome.setQc = function (s) { qcData = s || {}; renderQc(); };
   window.NovaHome.openQcFromJava = function () { openQcHtml(); };
   if (qcTilesEl) qcTilesEl.addEventListener('click', function (e) {
+    if (Date.now() - qcSwipedAt < 350) return;
     var b = e.target.closest ? e.target.closest('[data-qc]') : null;
     if (!b) return;
     var id = b.getAttribute('data-qc'), t = null;
@@ -750,24 +822,72 @@
   });
   var qcSetBtn = $('qcSettingsBtn');
   if (qcSetBtn) qcSetBtn.addEventListener('click', function () { closeQcHtml(); bridge('openSettings'); });
-  if (qcScrim) qcScrim.addEventListener('click', closeQcHtml);
-  [['qcHeader'], ['qcGrab']].forEach(function (ids) {
-    ids.forEach(function (id) {
-      var el = $(id); if (!el) return;
-      var sy = 0, sid2 = 0;
-      el.addEventListener('pointerdown', function (e) { sy = e.clientY; sid2 = e.pointerId; });
-      el.addEventListener('pointerup', function (e) {
-        if (e.pointerId !== sid2) return;
-        var dy = e.clientY - sy;
-        if (dy < -40) {
-          if (document.body.classList.contains('qc-expanded')) { document.body.classList.remove('qc-expanded'); bridge('qcExpanded', false); }
-          else closeQcHtml();
-        } else if (dy > 40 && !document.body.classList.contains('qc-expanded')) {
-          document.body.classList.add('qc-expanded'); bridge('qcExpanded', true);
-        }
-      });
-    });
+  if (qcScrim) qcScrim.addEventListener('click', function () {
+    if (Date.now() - qcOpenedAt < 400) return;
+    closeQcHtml();
   });
+  /* Panel-wide drag: swipe up folds expanded -> compact, then closes;
+     swipe down expands. Panel follows the finger while dragging up.
+     (Landscape keeps native scroll, so drags there start on header/grab.) */
+  var qcDrag = null, qcSwipedAt = 0;
+  if (qcPanel) {
+    qcPanel.addEventListener('pointerdown', function (e) {
+      var t = e.target;
+      if (t && t.closest && t.closest('input,.qcTrack')) return;
+      qcDrag = { id: e.pointerId, y: e.clientY, dy: 0, captured: false, ly: e.clientY, lt: e.timeStamp, vy: 0, _lastY: e.clientY };
+    });
+    qcPanel.addEventListener('pointermove', function (e) {
+      if (!qcDrag || e.pointerId !== qcDrag.id) return;
+      var dy = e.clientY - qcDrag.y;
+      qcDrag.dy = dy;
+      var dt = e.timeStamp - qcDrag.lt;
+      if (dt > 0) { qcDrag.vy = (e.clientY - qcDrag.ly) / dt; qcDrag.ly = e.clientY; qcDrag.lt = e.timeStamp; }
+      if (!qcDrag.captured) {
+        var dDelta = e.clientY - qcDrag._lastY;
+        qcDrag._lastY = e.clientY;
+        var maxScroll = Math.max(0, qcPanel.scrollHeight - qcPanel.clientHeight);
+        if (dy < 0 && qcPanel.scrollTop < maxScroll) {
+          qcPanel.scrollTop = Math.min(maxScroll, qcPanel.scrollTop - dDelta);
+          return;
+        }
+        if (dy > 0 && qcPanel.scrollTop > 0) {
+          qcPanel.scrollTop = Math.max(0, qcPanel.scrollTop + dDelta);
+          return;
+        }
+        if (dy >= -14) return;
+        qcDrag.captured = true;
+        try { qcPanel.setPointerCapture(e.pointerId); } catch (x) {}
+        qcPanel.classList.add('dragging');
+      }
+      if (qcDrag.captured && dy < 0) qcPanel.style.setProperty('--qcDragY', dy + 'px');
+    });
+    function qcDragEnd(e) {
+      if (!qcDrag || e.pointerId !== qcDrag.id) return;
+      var dy = qcDrag.dy || 0, vy = qcDrag.vy || 0;
+      qcDrag = null;
+      qcPanel.classList.remove('dragging');
+      qcPanel.style.removeProperty('--qcDragY');
+      if (dy < -48 || vy < -0.45) {
+        qcSwipedAt = Date.now();
+        if (document.body.classList.contains('qc-expanded')) {
+          document.body.classList.remove('qc-expanded');
+          bridge('qcExpanded', false);
+        } else closeQcHtml();
+      } else if ((dy > 48 || vy > 0.45) && !document.body.classList.contains('qc-expanded')) {
+        qcSwipedAt = Date.now();
+        document.body.classList.add('qc-expanded');
+        bridge('qcExpanded', true);
+      }
+    }
+    qcPanel.addEventListener('pointerup', qcDragEnd);
+    qcPanel.addEventListener('pointercancel', function (e) {
+      if (qcDrag && e.pointerId === qcDrag.id) {
+        qcDrag = null;
+        qcPanel.classList.remove('dragging');
+        qcPanel.style.removeProperty('--qcDragY');
+      }
+    });
+  }
 
   buildRail();
   lw = pager.clientWidth; lh = pager.clientHeight;

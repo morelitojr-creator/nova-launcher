@@ -49,6 +49,7 @@ public final class LauncherActivity extends Activity implements
     private boolean htmlHomeFailed;
     private boolean htmlSwipeLock;
     private boolean htmlPageFinished;
+    private volatile boolean htmlQcOpen;
     private boolean pendingQcHtml;
     private QuickControls qcHtmlHelper;
     private int pendingRecordAudio = ScreenRecordService.AUDIO_NONE;
@@ -907,7 +908,7 @@ public final class LauncherActivity extends Activity implements
                 && drawerProgress > 0.02f) {
             setDrawerProgress(0f);
         }
-        if (htmlHome && !htmlHomeFailed && drawer != null && drawer.getVisibility() != View.VISIBLE) {
+        if (htmlHome && !htmlHomeFailed && !htmlQcOpen && drawer != null && drawer.getVisibility() != View.VISIBLE) {
             int act = event.getActionMasked();
             if (act == MotionEvent.ACTION_DOWN) {
                 htmlSwipeDownY = event.getRawY();
@@ -1091,6 +1092,9 @@ public final class LauncherActivity extends Activity implements
         }
         @android.webkit.JavascriptInterface public void qcReady() {
             runOnUiThread(LauncherActivity.this::pushQcState);
+        }
+        @android.webkit.JavascriptInterface public void qcOpenState(boolean open) {
+            runOnUiThread(() -> htmlQcOpen = open);
         }
         @android.webkit.JavascriptInterface public void qcToggle(String id) {
             runOnUiThread(() -> {
