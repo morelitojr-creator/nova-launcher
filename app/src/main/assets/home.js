@@ -225,6 +225,7 @@
       islHeroIcon = $('islHeroIcon'), islHeroDot = $('islHeroDot');
   var islChargeCanvas = $('islChargeCanvas');
   var islChargeCtx = islChargeCanvas ? islChargeCanvas.getContext('2d') : null;
+  var islChargeGrad = null, islChargeGradKey = '';
   var islCtx = islWave ? islWave.getContext('2d') : null;
   var islOpen = false, islData = null, islKindSel = null, islPhase = 0, islWaveRaf = 0,
       islWaveDrag = false, islSeekFrac = 0, islPosMs = 0, islDurMs = 0,
@@ -259,6 +260,8 @@
     if (islOpen && islWrap.getAttribute('data-kind') === 'charging') ensureChargeLoop();
     if (islOpen) clearTimeout(islIdleTimer); else armIslIdle();
     cancelAnimationFrame(islSpringRaf);
+    islWrap.classList.add('morphing');
+    islWrap.classList.remove('settled');
     /* Measure the natural target size with classes in their END state.
        All synchronous (no paint in between) and CSS no longer transitions
        width/height/grid rows (v6 CSS), so this reads the true pill/panel/
@@ -271,6 +274,8 @@
     var tgtR = state === 'merged' ? 15 : (state === 'panel' ? 26 : 999);
     function finish() {
       islBox.style.width = ''; islBox.style.height = ''; islBox.style.borderRadius = '';
+      islWrap.classList.remove('morphing');
+      if (islOpen) islWrap.classList.add('settled');
       islWrap.classList.toggle('open', islOpen);
       islWrap.classList.toggle('merged', state === 'merged');
       var pi = $('islandPanelInner'); if (pi) pi.style.opacity = '';
@@ -341,6 +346,7 @@
   }
   function waveLoop() {
     if (islWrap.getAttribute('data-kind') !== 'music') { islWaveRaf = 0; return; }
+    if (islWrap.classList.contains('morphing')) { islWaveRaf = requestAnimationFrame(waveLoop); return; }
     islPhase = (islPhase + 0.012) % 1;
     if (islPlaying && !islWaveDrag) {
       islPosMs += 33;
@@ -374,9 +380,13 @@
     ctx.setTransform(S, 0, 0, S, 0, 0);
     ctx.save(); rrPath(ctx, 0, 0, w, h, 26); ctx.clip();
     ctx.fillStyle = '#0B3D24'; ctx.fillRect(0, 0, w, h);
-    var grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, '#63D68E'); grad.addColorStop(1, '#0E7A3D');
-    ctx.fillStyle = grad;
+    var gk = w + 'x' + h;
+    if (!islChargeGrad || islChargeGradKey !== gk) {
+      islChargeGrad = ctx.createLinearGradient(0, 0, 0, h);
+      islChargeGrad.addColorStop(0, '#63D68E'); islChargeGrad.addColorStop(1, '#0E7A3D');
+      islChargeGradKey = gk;
+    }
+    ctx.fillStyle = islChargeGrad;
     var level = islChargePct >= 0 ? islChargePct / 100 : 0;
     var surfaceY = h * (0.84 - level * 0.62);
     ctx.globalAlpha = 90 / 255; chargeWavePath(ctx, w, h, surfaceY + 3, islChargePhase + 1.7, 5); ctx.fill();
@@ -408,6 +418,7 @@
   }
   function chargeLoop(ts) {
     if (islWrap.getAttribute('data-kind') !== 'charging' || !islOpen) { islChargeRaf = 0; return; }
+    if (islWrap.classList.contains('morphing')) { islChargeRaf = requestAnimationFrame(chargeLoop); return; }
     var dt = Math.min(100, Math.max(1, ts - (islChargeLast || ts))); islChargeLast = ts;
     islChargePhase = (islChargePhase + dt / 2600) % 1;
     drawCharge();
@@ -546,10 +557,10 @@
       var art = d.art != null ? d.art : s.art;
       if (art) { islArt.src = art; islArt.style.display = ''; } else { islArt.style.display = 'none'; }
       if (islHeroIcon) islHeroIcon.style.display = art ? 'none' : '';
-      if (islHeroDot) islHeroDot.style.display = art ? '' : 'none';
+      if (islHeroDot) islHeroDot.style.display = art ? 'block' : 'none';
       var _pa = $('islPillArt');
       if (_pa) {
-        if (isMusic && art) { _pa.src = art; _pa.style.display = ''; if (islIcon) islIcon.style.display = 'none'; }
+        if (isMusic && art) { _pa.src = art; _pa.style.display = 'block'; if (islIcon) islIcon.style.display = 'none'; }
         else { _pa.style.display = 'none'; if (islIcon) islIcon.style.display = ''; }
       }
     }
