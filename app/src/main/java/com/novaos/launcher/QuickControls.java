@@ -365,7 +365,7 @@ final class QuickControls {
         return header;
     }
 
-    /** Small grab pill at the card's foot: swipe up (or tap) here closes the panel. */
+    /** Small grab pill at the card's foot: tap here closes the panel. */
     private View buildSwipeHandle() {
         FrameLayout handle = new FrameLayout(activity);
         handle.setClickable(true);
@@ -400,6 +400,7 @@ final class QuickControls {
         }
         content.addView(buildTileGrid());
         content.addView(buildSliders());
+        content.addView(buildExpandControl());
     }
 
     private LinearLayout buildTileGrid() {
@@ -436,6 +437,20 @@ final class QuickControls {
             }
         }
         return grid;
+    }
+
+    private View buildExpandControl() {
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(0, dp(6), 0, dp(2));
+        int extraCount = Math.max(0, visibleOrder().size() - COMPACT_TILES);
+        if (extraCount == 0) return box;
+        TextView button = chip(expanded ? "Less" : "More", this::toggleExpanded);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        button.setPadding(dp(18), dp(7), dp(18), dp(7));
+        box.addView(button);
+        return box;
     }
 
     private TextView makeTile(final String id) {
@@ -961,119 +976,11 @@ final class QuickControls {
      * enter animation is still running and the touch lands on a tile. Disabled
      * while editing or when the content itself needs to scroll.
      */
+    // Explicit More/Less controls replace expand/collapse swipes.
+    // The grab pill remains the only close gesture; no activity-wide
+    // touch stealing, so tiles/sliders/content scroll normally.
     boolean onDispatchTouch(MotionEvent ev) {
-        if (panel == null || !isOpen() || editing) return false;
-        if (sliderDragging) return false;
-        if (swipeConsumed) {
-            int a = ev.getActionMasked();
-            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
-                swipeConsumed = false;
-                return true;
-            }
-            if (a != MotionEvent.ACTION_DOWN) return true;
-            swipeConsumed = false; // stale from an interrupted gesture: start fresh
-        }
-        if (morphOpenActive && panelCard != null && panelCard.getAlpha() < 1f) return false;
-        if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            swipeDownY = ev.getRawY();
-            swipeTracking = true;
-            swipeScrubbed = false;
-            swipeProg = 0f;
-            swipeExpandEligible = !expanded
-                    && (panelScroll == null || !panelScroll.canScrollVertically(-1))
-                    && (contentScroll == null || !contentScroll.canScrollVertically(-1));
-            // In morph-open, swipe-up must fold More -> compact first
-            // (island silently tracks the compact sheet); only a second
-            // swipe-up (now compact) morphs back to the island pill.
-            swipeCollapseEligible = expanded
-                    && (morphOpenActive
-                    || ((panelScroll == null || !panelScroll.canScrollVertically(1))
-                    && (contentScroll == null || !contentScroll.canScrollVertically(1))));
-            return false;
-        }
-        if (ev.getActionMasked() == MotionEvent.ACTION_MOVE) {
-            float dyMove = ev.getRawY() - swipeDownY;
-            if (swipeExpandEligible && dyMove > dp(40)) {
-                swipeTracking = false;
-                swipeExpandEligible = false;
-                swipeConsumed = true;
-                setExpanded(true);
-                return true;
-            }
-            if (swipeCollapseEligible && -dyMove > dp(48)) {
-                swipeTracking = false;
-                swipeCollapseEligible = false;
-                swipeConsumed = true;
-                setExpanded(false);
-                return true;
-            }
-        }
-        if (!swipeScrubbed) {
-            if (panelScroll != null && panelScroll.canScrollVertically(1)) return false;
-            if (contentScroll != null && contentScroll.canScrollVertically(1)) return false;
-        }
-        switch (ev.getActionMasked()) {
-            case MotionEvent.ACTION_MOVE:
-                if (!swipeTracking) return false;
-                float up = swipeDownY - ev.getRawY();
-                if (morphOpenActive) {
-                    if (swipeExpandEligible) {
-                        float downDyn = ev.getRawY() - swipeDownY;
-                        if (downDyn > dp(40)) {
-                            swipeTracking = false;
-                            swipeExpandEligible = false;
-                            swipeConsumed = true;
-                            setExpanded(true);
-                            return true;
-                        }
-                    }
-                    if (!swipeScrubbed && up > dp(10)) swipeScrubbed = true;
-                    if (swipeScrubbed) {
-                        swipeProg = Math.min(1f, up / dp(150));
-                        scrubCloseFromTouch(swipeProg);
-                        return true;
-                    }
-                    return false;
-                }
-                if (swipeExpandEligible) {
-                    float down = ev.getRawY() - swipeDownY;
-                    if (down > dp(40)) {
-                        swipeTracking = false;
-                        swipeExpandEligible = false;
-                        swipeConsumed = true;
-                        setExpanded(true);
-                        return true;
-                    }
-                }
-                if (up > dp(48)) {
-                    swipeTracking = false;
-                    if (expanded && !morphOpenActive) {
-                        swipeConsumed = true;
-                        setExpanded(false);
-                    } else {
-                        close();
-                    }
-                    return true;
-                }
-                return false;
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                swipeTracking = false;
-                swipeExpandEligible = false;
-                swipeCollapseEligible = false;
-                if (swipeScrubbed && morphOpenActive) {
-                    float p = swipeProg;
-                    swipeScrubbed = false;
-                    swipeProg = 0f;
-                    finishCloseScrub(p > 0.32f);
-                    return true;
-                }
-                swipeScrubbed = false;
-                swipeProg = 0f;
-                return false;
-            default:
-                return false;
-        }
+        return false;
     }
 
     /** Registers the torch callback while the activity is started. */
