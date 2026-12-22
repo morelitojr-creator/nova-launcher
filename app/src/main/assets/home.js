@@ -320,23 +320,30 @@
     }
     islSpringRaf = requestAnimationFrame(step);
   }
-  /* Beckman wavy seek (native WavySeekBar): faint track wave full width,
-     played portion filled under the same-phase wave, white dot riding it. */
+  /* Wavy ribbon seek bar: both edges follow the sine (no flat top/bottom
+     anywhere) — faint ribbon for the track, accent ribbon for the played
+     part, white dot riding the centerline at the head. */
   function drawWave() {
     if (!islCtx) return;
-    var w = islWave.width, h = islWave.height, cy = h / 2, amp = h * 0.30, lam = Math.max(70, w / 5);
+    var w = islWave.width, h = islWave.height, cy = h / 2, amp = h * 0.22, lam = Math.max(70, w / 5);
+    var thick = h * 0.40;
     function waveY(x) { return cy + Math.sin((x / lam) * Math.PI * 2 + islPhase * Math.PI * 2) * amp; }
     var headX = islSeekFrac * w, step = lam / 8, x;
     islCtx.clearRect(0, 0, w, h);
-    islCtx.beginPath(); islCtx.moveTo(0, waveY(0));
-    for (x = step; x < w; x += step) islCtx.lineTo(x, waveY(x));
-    islCtx.lineTo(w, waveY(w));
-    islCtx.strokeStyle = 'rgba(255,255,255,0.27)';
-    islCtx.lineWidth = 3;
-    islCtx.stroke();
-    islCtx.beginPath(); islCtx.moveTo(0, h); islCtx.lineTo(0, waveY(0));
-    for (x = step; x < headX; x += step) islCtx.lineTo(x, waveY(x));
-    islCtx.lineTo(headX, waveY(headX)); islCtx.lineTo(headX, h); islCtx.closePath();
+    function ribbon(x1, x2) {
+      islCtx.beginPath();
+      islCtx.moveTo(x1, waveY(x1) - thick / 2);
+      for (x = x1 + step; x < x2; x += step) islCtx.lineTo(x, waveY(x) - thick / 2);
+      islCtx.lineTo(x2, waveY(x2) - thick / 2);
+      islCtx.lineTo(x2, waveY(x2) + thick / 2);
+      for (x = x2 - step; x > x1; x -= step) islCtx.lineTo(x, waveY(x) + thick / 2);
+      islCtx.lineTo(x1, waveY(x1) + thick / 2);
+      islCtx.closePath();
+    }
+    ribbon(0, w);
+    islCtx.fillStyle = 'rgba(255,255,255,0.16)';
+    islCtx.fill();
+    ribbon(0, headX);
     islCtx.fillStyle = islAccent;
     islCtx.fill();
     islCtx.beginPath();
