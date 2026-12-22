@@ -221,3 +221,53 @@ body.searching #head,body.searching #strip,body.searching #pager,body.searching 
 #island{transition:transform .18s cubic-bezier(.3,1.2,.4,1),box-shadow .3s ease}
 #islandPanel{transition:none}
 #islandWrap.open #islandPanel{animation:none}
+
+/* island v7: centered text, slimmer pill, icon buttons, deeper shadows, panel motion */
+#islText{align-items:center;text-align:center}
+#islTitle,#islDetail{text-align:center}
+#islPanelTitle,#islPanelDetail{text-align:center}
+#islCharge{justify-content:center}
+#islIcon{font-size:12px}
+#islTitle{font-size:12px}
+#islDetail{font-size:10px}
+#island{padding:5px 12px;min-height:28px;box-shadow:0 12px 32px rgba(0,0,0,.55),0 3px 10px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.09),inset 0 -1px 0 rgba(0,0,0,.45)}
+#islPillRow{min-height:18px}
+#islandWrap.merged #island{width:30px;height:30px;min-height:30px;box-shadow:0 6px 16px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.1)}
+#islandWrap.open #island{padding:10px 12px 12px;box-shadow:0 24px 52px rgba(0,0,0,.62),0 6px 18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.09)}
+#island:active{box-shadow:0 6px 18px rgba(0,0,0,.5),0 2px 6px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.07)}
+#island.glow{animation:glowPulse 1.7s ease-in-out infinite}
+@keyframes glowPulse{0%,100%{box-shadow:0 12px 32px rgba(0,0,0,.55),0 0 0 1px rgba(47,190,107,.35),0 0 16px rgba(47,190,107,.32)}50%{box-shadow:0 12px 32px rgba(0,0,0,.55),0 0 0 1px rgba(47,190,107,.6),0 0 26px rgba(47,190,107,.5)}}
+#island.rec{animation:recPulse 1.6s ease-in-out infinite}
+@keyframes recPulse{0%,100%{box-shadow:0 12px 32px rgba(0,0,0,.55),0 0 0 1px rgba(255,107,107,.35),0 0 16px rgba(255,107,107,.28)}50%{box-shadow:0 12px 32px rgba(0,0,0,.55),0 0 0 1px rgba(255,107,107,.6),0 0 26px rgba(255,107,107,.45)}}
+#island.bump #islIcon{animation:islIconPop .45s cubic-bezier(.3,1.3,.35,1)}
+@keyframes islIconPop{0%{transform:scale(.6)}55%{transform:scale(1.25)}100%{transform:scale(1)}}
+#islandWrap.open #islandPanelInner>*{animation:islRise .34s var(--ease) both}
+#islandWrap.open #islandPanelInner>*:nth-child(2){animation-delay:.03s}
+#islandWrap.open #islandPanelInner>*:nth-child(3){animation-delay:.06s}
+#islandWrap.open #islandPanelInner>*:nth-child(4){animation-delay:.09s}
+#islandWrap.open #islandPanelInner>*:nth-child(5){animation-delay:.12s}
+#islandWrap.open #islandPanelInner>*:nth-child(6){animation-delay:.15s}
+#islandWrap.open #islandPanelInner>*:nth-child(7){animation-delay:.18s}
+#islandWrap.open #islandPanelInner>*:nth-child(8){animation-delay:.21s}
+@keyframes islRise{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}
+
+/* icon buttons (no word labels) */
+.ic{width:19px;height:19px;display:block;flex:none}
+.islTransport button,#islTimerRow button{display:flex;align-items:center;justify-content:center;min-width:0;height:36px;box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 3px 8px rgba(0,0,0,.35);transition:transform .15s var(--ease),box-shadow .2s ease,background .2s ease}
+.islTransport button:active,#islTimerRow button:active,#islSend:active,.islPill:active{transform:scale(.9);box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 1px 4px rgba(0,0,0,.35)}
+#islPlay .ic-pause,#islTimerToggle .ic-pause{display:none}
+#islPlay.playing .ic-pause{display:block}
+#islPlay.playing .ic-play{display:none}
+#islTimerToggle.timer-running .ic-pause{display:block}
+#islTimerToggle.timer-running .ic-play{display:none}
+#islReply{height:36px}
+#islSend{display:flex;align-items:center;justify-content:center;width:44px;height:36px;flex:none;box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 3px 10px rgba(0,0,0,.4);transition:transform .15s var(--ease),box-shadow .2s ease}
+.islPill{height:30px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 2px 6px rgba(0,0,0,.3);transition:transform .15s var(--ease),box-shadow .2s ease}
+#islArt{width:46px;height:46px;box-shadow:0 6px 16px rgba(0,0,0,.45)}
+#islHero{margin-top:8px}
+
+@media (prefers-reduced-motion:reduce){
+  #island,#island.glow,#island.rec,#island.bump #islIcon,
+  #islandWrap.open #islandPanelInner>*,
+  .islTransport button,#islTimerRow button,#islSend,.islPill{animation:none;transition:none}
+}

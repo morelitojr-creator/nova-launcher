@@ -263,7 +263,7 @@
     islWrap.classList.toggle('merged', state === 'merged');
     var natW = islBox.offsetWidth, natH = islBox.offsetHeight;
     if (!natW || !natH) return;
-    var tgtR = state === 'merged' ? 19 : (state === 'panel' ? 26 : 999);
+    var tgtR = state === 'merged' ? 15 : (state === 'panel' ? 26 : 999);
     function finish() {
       islBox.style.width = ''; islBox.style.height = ''; islBox.style.borderRadius = '';
       islWrap.classList.toggle('open', islOpen);
@@ -298,10 +298,10 @@
       var w = startW + (natW - startW) * p;
       var hh = startH + (natH - startH) * p;
       var r = startR + (tgtR - startR) * p;
-      var rCap = Math.max(19, hh / 2);
-      islBox.style.width = Math.max(38, w) + 'px';
-      islBox.style.height = Math.max(34, hh) + 'px';
-      islBox.style.borderRadius = Math.max(19, Math.min(rCap + 80, r)) + 'px';
+      var rCap = Math.max(15, hh / 2);
+      islBox.style.width = Math.max(30, w) + 'px';
+      islBox.style.height = Math.max(28, hh) + 'px';
+      islBox.style.borderRadius = Math.max(15, Math.min(rCap + 80, r)) + 'px';
       if (panelInner) panelInner.style.opacity = state === 'panel'
         ? String(Math.max(0, Math.min(1, p * 1.6))) : '';
       var done = (Math.abs(p - 1) < 0.01 && Math.abs(pv) < 0.12) || (now - t0 > 750);
@@ -453,8 +453,9 @@
     islPanelTitle.textContent = title;
     islPanelDetail.textContent = detail;
     islBox.classList.toggle('glow', kind === 'charging');
+    islBox.classList.toggle('rec', kind === 'recording');
     islPlaying = !!(d.playing != null ? d.playing : s.playing);
-    islPlay.textContent = islPlaying ? 'Pause' : 'Play';
+    if (islPlay) { islPlay.classList.toggle('playing', islPlaying); islPlay.setAttribute('aria-label', islPlaying ? 'Pause' : 'Play'); }
     if (islEq) islEq.style.display = (kind === 'music' && islPlaying) ? 'flex' : 'none';
     islPkg = d.pkg || s.pkg || '';
     if (d.posMs != null || s.posMs != null) islPosMs = d.posMs != null ? d.posMs : s.posMs;
@@ -471,7 +472,7 @@
     setLine(islPrevLine, d.prevLine != null ? d.prevLine : s.prevLine);
     setLine(islLine, d.line != null ? d.line : s.line);
     setLine(islNextLine, d.nextLine != null ? d.nextLine : s.nextLine);
-    if (islTimerToggle) islTimerToggle.textContent = d.timerRunning ? 'Pause' : 'Resume';
+    if (islTimerToggle) { islTimerToggle.classList.toggle('timer-running', !!d.timerRunning); islTimerToggle.setAttribute('aria-label', d.timerRunning ? 'Pause timer' : 'Resume timer'); }
     if (islStats) islStats.textContent = [d.volts, d.watts, d.temp].filter(Boolean).join('  \u00B7  ');
     if (islReplyRow) islReplyRow.style.display = d.canReply ? 'flex' : 'none';
     var lbls = d.custom || s.custom || [];

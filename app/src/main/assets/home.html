@@ -31,21 +31,21 @@
         <canvas id="islWave" width="640" height="56"></canvas>
         <div class="islTimes"><span id="islCur">0:00</span><span id="islDur">0:00</span></div>
         <div class="islTransport">
-          <button id="islPrev">Prev</button>
-          <button id="islPlay">Play</button>
-          <button id="islNext">Next</button>
+          <button id="islPrev" aria-label="Previous track"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M19 6.5v11L10 12z" fill="currentColor"/></svg></button>
+          <button id="islPlay" aria-label="Play"><svg class="ic ic-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5v13l10-6.5z" fill="currentColor"/></svg><svg class="ic ic-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 5.5h3.2v13H7.5zM13.3 5.5h3.2v13h-3.2z" fill="currentColor"/></svg></button>
+          <button id="islNext" aria-label="Next track"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M5 6.5v11L14 12z" fill="currentColor"/></svg></button>
         </div>
       </div>
-      <div id="islTimerRow"><button id="islTimerToggle">Pause</button><button id="islStop2">Stop</button></div>
+      <div id="islTimerRow"><button id="islTimerToggle" aria-label="Pause timer"><svg class="ic ic-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5v13l10-6.5z" fill="currentColor"/></svg><svg class="ic ic-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 5.5h3.2v13H7.5zM13.3 5.5h3.2v13h-3.2z" fill="currentColor"/></svg></button><button id="islStop2" aria-label="Stop timer"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.6" fill="currentColor"/></svg></button></div>
       <div id="islCharge"><i class="bub"></i><i class="bub"></i><i class="bub"></i><i class="bub"></i><i class="bub"></i><span id="islPct">--%</span><span class="dim">Charging</span><span id="islStats" class="dim"></span></div>
       <div class="islTransport">
-        <button id="islStop">Stop</button>
-        <button id="islOpen">Open</button>
-        <button id="islQuick">QC</button>
-        <button id="islDismiss">Dismiss</button>
+        <button id="islStop" aria-label="Stop"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.6" fill="currentColor"/></svg></button>
+        <button id="islOpen" aria-label="Open app"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4L10.5 13.5M19 13.5V20H5v-14h6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <button id="islQuick" aria-label="Quick Controls"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h8.5M17 8h3M4 16h2.5M11 16h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="14.8" cy="8" r="2.1" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8.8" cy="16" r="2.1" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+        <button id="islDismiss" aria-label="Dismiss notification"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
       </div>
       <div id="islCustom"></div>
-      <div id="islReplyRow"><input id="islReply" type="text" placeholder="Reply" autocomplete="off"><button id="islSend">Send</button></div>
+      <div id="islReplyRow"><input id="islReply" type="text" placeholder="Reply" autocomplete="off"><button id="islSend" aria-label="Send reply"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4L11 13M20 4l-6.5 16-2.8-6.2L4.5 11z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
     </div></div>
   </div>
 </div>
