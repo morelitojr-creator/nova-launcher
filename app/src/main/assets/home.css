@@ -271,3 +271,37 @@ body.searching #head,body.searching #strip,body.searching #pager,body.searching 
   #islandWrap.open #islandPanelInner>*,
   .islTransport button,#islTimerRow button,#islSend,.islPill{animation:none;transition:none}
 }
+
+/* island v8: pill text truly centered (icon/EQ pinned to edges, out of the centering math),
+   every panel text centered, battery fill is a smooth sine wave at the real charge level */
+#islPillRow{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;min-height:28px}
+#islText{grid-column:2;align-items:center;text-align:center;min-width:0}
+#islTitle,#islDetail{text-align:center;max-width:100%}
+#islIcon{grid-column:1;justify-self:end}
+#islEq{grid-column:3;justify-self:start;margin-left:0}
+#islandWrap.merged #islText{display:none}
+#islandWrap.merged #islPillRow{grid-template-columns:1fr}
+#islandWrap.merged #islIcon{grid-column:1;justify-self:center}
+#island.bump #islIcon{animation:islIconPop .45s cubic-bezier(.3,1.3,.35,1)}
+@keyframes islIconPop{0%{transform:scale(.6)}55%{transform:scale(1.25)}100%{transform:scale(1)}}
+.islHeroText{text-align:center}
+.islLine,.islLineNow{text-align:center}
+#islStats{text-align:center}
+#islCustom{justify-content:center}
+#islCharge::before{top:auto;height:var(--lvl,50%);background-color:#0E7A3D;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='14' viewBox='0 0 120 14'%3E%3Cpath d='M0 7 Q15 0 30 7 T60 7 T90 7 T120 7 L120 14 L0 14 Z' fill='%230E7A3D'/%3E%3C/svg%3E");background-repeat:repeat-x;background-position:0 0;background-size:120px 14px;animation:waveSlide 1.8s linear infinite;transition:height .6s ease}
+@keyframes waveSlide{from{background-position-x:0}to{background-position-x:120px}}
+
+/* island v9: merged circle icon optically centered — full-size flex box, larger glyph, 1px optical nudge */
+#islandWrap.merged #islPillRow{display:flex;align-items:center;justify-content:center;height:100%;min-height:0;width:100%}
+#islandWrap.merged #islIcon{display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-size:15px;line-height:1;transform:translateY(1px)}
+#islandWrap.merged #island.bump #islIcon{animation-name:islIconPopM}
+@keyframes islIconPopM{0%{transform:translateY(1px) scale(.6)}55%{transform:translateY(1px) scale(1.25)}100%{transform:translateY(1px) scale(1)}}
+
+/* island v10: pill kind icon centered between the two text lines (full-height flex box,
+   glyph ink rides high in its line box so +1px optical nudge); battery fill top edge is a
+   real sine wave — transparent backing, wave tile stretched full height, card shows above it */
+#islIcon{align-self:stretch;display:flex;align-items:center;justify-content:center;transform:translateY(6px)}
+#island.bump #islIcon{animation-name:islIconPop}
+@keyframes islIconPop{0%{transform:translateY(6px) scale(.6)}55%{transform:translateY(6px) scale(1.25)}100%{transform:translateY(6px) scale(1)}}
+#islCharge::before{bottom:0;background-color:transparent;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='100' viewBox='0 0 160 100' preserveAspectRatio='none'%3E%3Cpolygon points='0,34 20,12 20,100' fill='%23149653'/%3E%3Cpolygon points='0,34 20,100 0,100' fill='%230E7A3D'/%3E%3Cpolygon points='20,12 40,40 20,100' fill='%230A5E2E'/%3E%3Cpolygon points='40,40 40,100 20,100' fill='%23128A4C'/%3E%3Cpolygon points='40,40 60,16 60,100' fill='%2316A35E'/%3E%3Cpolygon points='40,40 60,100 40,100' fill='%230E7A3D'/%3E%3Cpolygon points='60,16 80,44 60,100' fill='%230D7A3C'/%3E%3Cpolygon points='80,44 80,100 60,100' fill='%2312A152'/%3E%3Cpolygon points='80,44 100,10 100,100' fill='%2318A862'/%3E%3Cpolygon points='80,44 100,100 80,100' fill='%230B6B34'/%3E%3Cpolygon points='100,10 120,36 100,100' fill='%230E7A3D'/%3E%3Cpolygon points='120,36 120,100 100,100' fill='%23149653'/%3E%3Cpolygon points='120,36 140,22 140,100' fill='%230A5E2E'/%3E%3Cpolygon points='120,36 140,100 120,100' fill='%2311A058'/%3E%3Cpolygon points='140,22 160,34 140,100' fill='%2312A152'/%3E%3Cpolygon points='160,34 160,100 140,100' fill='%230E7A3D'/%3E%3C/svg%3E");background-size:160px 100%;animation:waveSlide 2.6s linear infinite}
+@keyframes waveSlide{from{background-position-x:0}to{background-position-x:160px}}

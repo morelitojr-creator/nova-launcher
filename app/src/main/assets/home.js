@@ -492,6 +492,7 @@
     }
     if (kind === 'charging' && d.percent != null && d.percent >= 0) {
       if (islPct) islPct.textContent = d.percent + '%';
+      if (islChargeEl) islChargeEl.style.setProperty('--lvl', Math.max(0, Math.min(100, d.percent)) + '%');
     }
     if (!islWaveDrag) {
       var sf = d.seek != null ? d.seek : s.seek;
