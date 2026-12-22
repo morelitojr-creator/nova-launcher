@@ -134,12 +134,9 @@ public class NavService extends AccessibilityService {
                     performGlobalAction(GLOBAL_ACTION_POWER_DIALOG);
                     break;
                 case NAV_QUICK_CONTROLS:
-                    // HTML QC lives only on the homescreen: go home and open it there.
                     try {
-                        startActivity(new Intent(NavService.this, LauncherActivity.class)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                                        | Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                                .putExtra("open_qc_html", true));
+                        startActivity(new Intent(NavService.this, QuickControlsActivity.class)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                     } catch (RuntimeException ignored) { }
                     break;
                 default: break;

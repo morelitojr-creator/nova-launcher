@@ -149,27 +149,6 @@ public final class IslandOverlayService extends Service {
     private Runnable qcOpenTimeout;
 
     /** Called by QuickControlsActivity when it goes away without a morph close. */
-    /** Bridge entry (HTML island on home): cycle kinds like a sideways swipe. */
-    public static void cycleIslandPublic(int delta) {
-        IslandOverlayService s = instance;
-        if (s != null) s.cycleIslandBySwipe(delta);
-    }
-
-    public static String currentKindPublic() {
-        IslandOverlayService s = instance;
-        return s == null ? null : s.islandKind;
-    }
-
-    public static boolean isIslandHiddenStatic() {
-        IslandOverlayService s = instance;
-        return s != null && s.isIslandHidden();
-    }
-
-    public static void hideIslandPublic() {
-        IslandOverlayService s = instance;
-        if (s != null) s.setIslandHidden(true);
-    }
-
     static void notifyQcActivityOpened() {
         IslandOverlayService s = instance;
         if (s != null) {
@@ -2052,9 +2031,26 @@ public final class IslandOverlayService extends Service {
     }
 
     private void openQcFromIslandOverlay() {
-        // HTML QC lives only on the homescreen now: route home and open it
-        // there (the overlay island hides itself while home is visible).
-        launchQcActivityPlain();
+        if (qcMorphActive || island == null) return;
+        boolean wasScrub = qcScrubbing;
+        qcScrubbing = false;
+        qcDragTouch = false;
+        if (!wasScrub) qcSnapshot();
+        qcCancelTimers();
+        qcMorphActive = true;
+        qcOpenPhase = false;
+        qcRevealed = false;
+        qcCardShown = false;
+        final float p = qcScrubProgress;
+        qcScrubProgress = 0f;
+        qcSheet.set(qcSheetEstimate());
+        qcSheetTopMargin = qcSheet.top;
+        long dur = Math.max(90L, Math.round((1f - Math.min(1f, p)) * 270L));
+        qcMorphToSheet(dur, () -> {
+            qcLaunchMorph = true;
+            launchQcActivityPlain();
+            handler.postDelayed(qcOpenTimeout, 2500L);
+        });
     }
 
     private void openQuickControls() {
@@ -2072,15 +2068,13 @@ public final class IslandOverlayService extends Service {
                 getSharedPreferences(NavService.PREFS, MODE_PRIVATE);
         if (nav.getBoolean(NavService.KEY_SERVICE_READY, false)) {
             // NavService is system-bound, so it can launch over the foreground app
-            // where this plain background service would be blocked. It routes
-            // home and opens the HTML QC panel there.
+            // where this plain background service would be blocked.
             NavService.sendCommand(this, NavService.NAV_QUICK_CONTROLS);
             return;
         }
         try {
-            startActivity(new Intent(this, LauncherActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    .putExtra("open_qc_html", true));
+            startActivity(new Intent(this, QuickControlsActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (RuntimeException ignored) { }
     }
 
