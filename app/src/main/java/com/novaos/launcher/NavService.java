@@ -79,6 +79,34 @@ public class NavService extends AccessibilityService {
     private int barGeneration;
     private View recentsOverlay;
     private LinearLayout recentList;
+    private View recentsMiniScroll;
+    private View recentsClearBtn;
+    private View recentsPanel;
+    private HorizontalScrollView recentsProcScroll;
+    private LinearLayout recentsProcList;
+    private boolean recentsExtended;
+    private boolean procInFlight;
+    private java.util.Set<String> procInstalled;
+    private java.util.Set<String> procBlocked;
+    private final java.util.Map<String, ProcColumn> procColumns = new java.util.HashMap<>();
+    private String procOrderKey;
+
+    private static final class ProcColumn {
+        String pkg;
+        LinearLayout root;
+        LinearLayout body;
+        TextView total;
+        final java.util.Map<Integer, android.widget.TextView> ramByPid = new java.util.HashMap<>();
+        final java.util.Map<Integer, View> rowByPid = new java.util.HashMap<>();
+    }
+
+    private final Runnable procTicker = new Runnable() {
+        @Override public void run() {
+            if (!recentsExtended || recentsOverlay == null) return;
+            sampleProcesses();
+            handler.postDelayed(this, 1000L);
+        }
+    };
     private int recentsCloseGeneration;
     private boolean recentsClosing;
     private View gestureBottomZone;
@@ -909,6 +937,7 @@ public class NavService extends AccessibilityService {
             if (event.getActionMasked() == MotionEvent.ACTION_UP) {
                 float dy = event.getRawY() - scrimDownY[0];
                 if (dy > dp(56) || Math.abs(dy) < dp(10)) removeRecents();
+                else if (dy < -dp(56)) extendRecents();
                 return true;
             }
             return event.getActionMasked() == MotionEvent.ACTION_MOVE;
@@ -923,9 +952,10 @@ public class NavService extends AccessibilityService {
         scroll.setOnTouchListener((v, event) -> {
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 scrollDownY[0] = event.getRawY();
-            } else if (event.getActionMasked() == MotionEvent.ACTION_UP
-                    && event.getRawY() - scrollDownY[0] > dp(56)) {
-                removeRecents();
+            } else if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                float dy = event.getRawY() - scrollDownY[0];
+                if (dy > dp(56)) removeRecents();
+                else if (dy < -dp(56)) extendRecents();
             }
             return false;
         });
@@ -937,6 +967,7 @@ public class NavService extends AccessibilityService {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
         overlay.addView(scroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        recentsMiniScroll = scroll;
 
         ImageView clear = new ImageView(this);
         clear.setImageResource(R.drawable.ic_delete);
@@ -959,6 +990,7 @@ public class NavService extends AccessibilityService {
                 .setDuration(420L)
                 .setStartDelay(160L)
                 .start();
+        recentsClearBtn = clear;
 
         LinearLayout panelNav = new LinearLayout(this);
         panelNav.setOrientation(LinearLayout.HORIZONTAL);
@@ -988,6 +1020,10 @@ public class NavService extends AccessibilityService {
             overlay.addView(panelNav, panelNavParams);
         }
 
+        recentsPanel = buildRecentsPanel();
+        overlay.addView(recentsPanel, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -1006,6 +1042,7 @@ public class NavService extends AccessibilityService {
             recentsOverlay = overlay;
             recentsCloseGeneration++;
             recentsClosing = false;
+            recentsExtended = false;
             overlay.setAlpha(0f);
             overlay.animate().alpha(1f).setDuration(160L).start();
             requestImmersive(overlay);
@@ -1016,6 +1053,458 @@ public class NavService extends AccessibilityService {
             recentList = null;
             Toast.makeText(this, "NOVA Recents could not open", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    // ------------------------------------------------------------ Nav Recent stages
+
+    /** Stage 1 is the mini card row (built in toggleRecents). Stage 2 is this
+     *  extended panel: one horizontally-scrolling column per app with its
+     *  live processes, each killable, plus per-app Stop/Disable. */
+    private View buildRecentsPanel() {
+        FrameLayout panel = new FrameLayout(this);
+        panel.setBackgroundResource(R.drawable.nova_wallpaper);
+        panel.setVisibility(View.GONE);
+
+        View grab = new View(this);
+        GradientDrawable grabBg = new GradientDrawable();
+        grabBg.setCornerRadius(dp(3));
+        grabBg.setColor(0x66FFFFFF);
+        grab.setBackground(grabBg);
+        FrameLayout.LayoutParams grabLp = new FrameLayout.LayoutParams(
+                dp(38), dp(5), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        grabLp.topMargin = dp(10);
+        panel.addView(grab, grabLp);
+
+        HorizontalScrollView scroller = new HorizontalScrollView(this);
+        scroller.setHorizontalScrollBarEnabled(false);
+        scroller.setFillViewport(true);
+        final float[] downY = {0f};
+        scroller.setOnTouchListener((v, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                downY[0] = event.getRawY();
+            } else if (event.getActionMasked() == MotionEvent.ACTION_UP
+                    && event.getRawY() - downY[0] > dp(56)) {
+                collapseRecentsToMini();
+            }
+            return false;
+        });
+        recentsProcScroll = scroller;
+        recentsProcList = new LinearLayout(this);
+        recentsProcList.setOrientation(LinearLayout.HORIZONTAL);
+        recentsProcList.setGravity(Gravity.TOP);
+        recentsProcList.setPadding(dp(12), dp(36), dp(12), dp(20));
+        scroller.addView(recentsProcList, new HorizontalScrollView.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        panel.addView(scroller, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        panel.setOnTouchListener((v, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                downY[0] = event.getRawY();
+                return true;
+            }
+            if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                if (event.getRawY() - downY[0] > dp(56)) collapseRecentsToMini();
+                return true;
+            }
+            return event.getActionMasked() == MotionEvent.ACTION_MOVE;
+        });
+        return panel;
+    }
+
+    /** Swipe up on Nav Recent: the mini window springs open into the extended
+     *  processes view, growing out of the bottom gesture edge. */
+    private void extendRecents() {
+        if (recentsExtended || recentsOverlay == null || recentsPanel == null) return;
+        recentsExtended = true;
+        final View panel = recentsPanel;
+        if (recentsMiniScroll != null) {
+            recentsMiniScroll.animate().cancel();
+            recentsMiniScroll.animate().alpha(0f).setDuration(140L)
+                    .withEndAction(() -> recentsMiniScroll.setVisibility(View.GONE)).start();
+        }
+        if (recentsClearBtn != null) {
+            recentsClearBtn.animate().cancel();
+            recentsClearBtn.animate().alpha(0f).setDuration(120L).start();
+        }
+        panel.animate().cancel();
+        panel.setVisibility(View.VISIBLE);
+        panel.setPivotY(getResources().getDisplayMetrics().heightPixels);
+        panel.setTranslationY(dp(140));
+        panel.setScaleX(0.92f);
+        panel.setScaleY(0.92f);
+        panel.setAlpha(0.9f);
+        panel.animate().translationY(0f).scaleX(1f).scaleY(1f).alpha(1f)
+                .setInterpolator(new SpringInterpolator(0.62f, 480L))
+                .setDuration(480L)
+                .start();
+        procColumns.clear();
+        procOrderKey = null;
+        if (recentsProcList != null) recentsProcList.removeAllViews();
+        sampleProcesses();
+        handler.removeCallbacks(procTicker);
+        handler.postDelayed(procTicker, 1000L);
+    }
+
+    /** Swipe down on the extended view: shrink back to the mini Nav Recent. */
+    private void collapseRecentsToMini() {
+        if (!recentsExtended) return;
+        recentsExtended = false;
+        handler.removeCallbacks(procTicker);
+        final View panel = recentsPanel;
+        if (panel != null) {
+            panel.animate().cancel();
+            panel.animate().translationY(dp(90)).alpha(0f).scaleX(0.95f).scaleY(0.95f)
+                    .setDuration(180L)
+                    .withEndAction(() -> {
+                        panel.setVisibility(View.GONE);
+                        panel.setAlpha(1f);
+                        panel.setTranslationY(0f);
+                        panel.setScaleX(1f);
+                        panel.setScaleY(1f);
+                    }).start();
+        }
+        if (recentsMiniScroll != null) {
+            recentsMiniScroll.animate().cancel();
+            recentsMiniScroll.setVisibility(View.VISIBLE);
+            recentsMiniScroll.setAlpha(0f);
+            recentsMiniScroll.animate().alpha(1f).setDuration(160L).start();
+        }
+        if (recentsClearBtn != null) {
+            recentsClearBtn.animate().cancel();
+            recentsClearBtn.setAlpha(1f);
+        }
+    }
+
+    // ------------------------------------------------------------ extended processes
+
+    private void sampleProcesses() {
+        if (procInFlight || !recentsExtended) return;
+        if (!NovaShizuku.canUse()) {
+            showProcFallback();
+            return;
+        }
+        procInFlight = true;
+        NovaShizuku.exec(this, "ps -A -o RSS,PID,NAME | sort -rn | head -200", (ok, output) -> {
+            procInFlight = false;
+            if (!recentsExtended || recentsProcList == null) return;
+            if (!ok || output == null || output.trim().isEmpty()) {
+                showProcFallback();
+                return;
+            }
+            applyProcSample(output);
+        });
+    }
+
+    private void applyProcSample(String output) {
+        ensureProcPackages();
+        java.util.Map<String, java.util.List<String[]>> byPkg = new java.util.LinkedHashMap<>();
+        java.util.Map<String, Long> totals = new java.util.HashMap<>();
+        for (String line : output.split("\n")) {
+            String[] parts = line.trim().split("\\s+");
+            if (parts.length < 3) continue;
+            long rss;
+            int pid;
+            try {
+                rss = Long.parseLong(parts[0]);
+                pid = Integer.parseInt(parts[1]);
+            } catch (NumberFormatException ex) {
+                continue;
+            }
+            if (rss <= 0) continue;
+            String procName = parts[2];
+            String pkg = resolveProcPackage(procName);
+            if (pkg == null) continue;
+            java.util.List<String[]> rows = byPkg.get(pkg);
+            if (rows == null) {
+                rows = new ArrayList<>();
+                byPkg.put(pkg, rows);
+            }
+            rows.add(new String[]{procName, String.valueOf(pid), String.valueOf(rss)});
+            totals.put(pkg, totals.getOrDefault(pkg, 0L) + rss);
+        }
+        java.util.List<String> pkgs = new ArrayList<>(byPkg.keySet());
+        pkgs.sort((a, b) -> Long.compare(totals.getOrDefault(b, 0L), totals.getOrDefault(a, 0L)));
+        if (pkgs.size() > 24) pkgs = new ArrayList<>(pkgs.subList(0, 24));
+        if (pkgs.isEmpty()) {
+            showProcFallback();
+            return;
+        }
+        String key = android.text.TextUtils.join("|", pkgs);
+        if (!key.equals(procOrderKey)) {
+            procOrderKey = key;
+            int sx = recentsProcScroll != null ? recentsProcScroll.getScrollX() : 0;
+            recentsProcList.removeAllViews();
+            procColumns.keySet().retainAll(pkgs);
+            for (String pkg : pkgs) {
+                ProcColumn col = procColumns.get(pkg);
+                if (col == null) {
+                    col = buildProcColumn(pkg, procBlocked.contains(pkg), true);
+                    if (col == null) continue;
+                    procColumns.put(pkg, col);
+                }
+                recentsProcList.addView(col.root);
+            }
+            if (recentsProcScroll != null && sx != 0) {
+                final int targetX = sx;
+                recentsProcScroll.post(() -> recentsProcScroll.scrollTo(targetX, 0));
+            }
+        }
+        for (String pkg : pkgs) {
+            ProcColumn col = procColumns.get(pkg);
+            if (col == null) continue;
+            boolean blocked = procBlocked.contains(pkg);
+            java.util.List<String[]> rows = byPkg.get(pkg);
+            col.total.setText(procMb(totals.getOrDefault(pkg, 0L)) + " \u00B7 "
+                    + rows.size() + (rows.size() == 1 ? " process" : " processes"));
+            java.util.Set<Integer> live = new java.util.HashSet<>();
+            for (String[] r : rows) {
+                int pid = Integer.parseInt(r[1]);
+                long rss = Long.parseLong(r[2]);
+                live.add(pid);
+                android.widget.TextView ram = col.ramByPid.get(pid);
+                if (ram != null) {
+                    ram.setText(procMb(rss) + " \u00B7 pid " + pid);
+                    continue;
+                }
+                View row = buildProcRow(col, pkg, blocked, pid, r[0], rss);
+                col.rowByPid.put(pid, row);
+                col.body.addView(row);
+            }
+            java.util.List<Integer> stale = new ArrayList<>();
+            for (Integer pid : col.rowByPid.keySet()) {
+                if (!live.contains(pid)) stale.add(pid);
+            }
+            for (Integer pid : stale) {
+                View v = col.rowByPid.remove(pid);
+                col.ramByPid.remove(pid);
+                if (v != null) col.body.removeView(v);
+            }
+        }
+    }
+
+    private void showProcFallback() {
+        if (recentsProcList == null || "fallback".equals(procOrderKey)) return;
+        procOrderKey = "fallback";
+        ensureProcPackages();
+        procColumns.clear();
+        recentsProcList.removeAllViews();
+        java.util.List<String> packages = RecentApps.get(this);
+        int shown = 0;
+        for (String pkg : packages) {
+            if (shown >= 12) break;
+            ProcColumn col = buildProcColumn(pkg, procBlocked.contains(pkg), false);
+            if (col == null) continue;
+            col.total.setText("No process data");
+            TextView note = new TextView(this);
+            note.setText("Needs Shizuku");
+            note.setTextColor(DIM);
+            note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+            note.setPadding(dp(4), dp(6), dp(4), 0);
+            col.body.addView(note);
+            procColumns.put(pkg, col);
+            recentsProcList.addView(col.root);
+            shown++;
+        }
+    }
+
+    private ProcColumn buildProcColumn(final String pkg, boolean blocked, boolean fullActions) {
+        try {
+            PackageManager pm = getPackageManager();
+            ApplicationInfo info = pm.getApplicationInfo(pkg, 0);
+            final String label = String.valueOf(pm.getApplicationLabel(info));
+            ProcColumn col = new ProcColumn();
+            col.pkg = pkg;
+            LinearLayout root = new LinearLayout(this);
+            root.setOrientation(LinearLayout.VERTICAL);
+            root.setBackground(NovaTheme.pill(this, 20, 0xFF14161A, 0));
+            root.setPadding(dp(10), dp(10), dp(10), dp(12));
+            LinearLayout.LayoutParams rootLp = new LinearLayout.LayoutParams(
+                    dp(232), ViewGroup.LayoutParams.WRAP_CONTENT);
+            rootLp.rightMargin = dp(10);
+            root.setLayoutParams(rootLp);
+            col.root = root;
+
+            LinearLayout head = new LinearLayout(this);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            try {
+                ImageView iv = new ImageView(this);
+                iv.setImageDrawable(pm.getApplicationIcon(info));
+                iv.setContentDescription(label);
+                head.addView(iv, new LinearLayout.LayoutParams(dp(30), dp(30)));
+            } catch (RuntimeException ignored) { }
+            LinearLayout labels = new LinearLayout(this);
+            labels.setOrientation(LinearLayout.VERTICAL);
+            labels.setPadding(dp(8), 0, dp(6), 0);
+            TextView name = new TextView(this);
+            name.setText(label);
+            name.setTextColor(TEXT);
+            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            name.setTypeface(NovaType.strong());
+            name.setSingleLine(true);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            labels.addView(name);
+            col.total = new TextView(this);
+            col.total.setTextColor(DIM);
+            col.total.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            col.total.setTypeface(NovaType.mono());
+            labels.addView(col.total);
+            head.addView(labels, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            head.setClickable(true);
+            head.setContentDescription("Open " + label);
+            head.setOnClickListener(v -> launchRecent(pkg, label));
+            root.addView(head);
+
+            if (!blocked) {
+                LinearLayout actions = new LinearLayout(this);
+                actions.setPadding(dp(2), dp(8), dp(2), 0);
+                TextView stop = procPill("Stop", false);
+                stop.setContentDescription("Stop " + label);
+                LinearLayout.LayoutParams stopLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                stopLp.rightMargin = dp(6);
+                stop.setLayoutParams(stopLp);
+                stop.setOnClickListener(v -> {
+                    if (fullActions) {
+                        NovaShizuku.exec(NavService.this, "am force-stop " + pkg,
+                                (ok2, out2) -> { });
+                    } else {
+                        stopPackage(pkg);
+                    }
+                    handler.postDelayed(NavService.this::sampleProcesses, 600L);
+                });
+                actions.addView(stop);
+                if (fullActions) {
+                    TextView disable = procPill("Disable", true);
+                    disable.setContentDescription("Disable " + label);
+                    disable.setOnClickListener(v -> {
+                        NovaShizuku.exec(NavService.this, "pm disable-user --user 0 " + pkg,
+                                (ok2, out2) -> {
+                                    if (!ok2) Toast.makeText(NavService.this,
+                                            "Could not disable " + label, Toast.LENGTH_SHORT).show();
+                                });
+                        handler.postDelayed(NavService.this::sampleProcesses, 600L);
+                    });
+                    actions.addView(disable);
+                }
+                root.addView(actions);
+            }
+
+            col.body = new LinearLayout(this);
+            col.body.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            bodyLp.topMargin = dp(6);
+            root.addView(col.body, bodyLp);
+            return col;
+        } catch (PackageManager.NameNotFoundException ex) {
+            return null;
+        }
+    }
+
+    private View buildProcRow(ProcColumn col, String pkg, boolean blocked,
+                              final int pid, String procName, long rss) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(4), dp(5), dp(4), dp(5));
+        LinearLayout labels = new LinearLayout(this);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        TextView name = new TextView(this);
+        String shortName = procName;
+        if (procName.startsWith(pkg)) {
+            shortName = procName.substring(pkg.length());
+            if (shortName.isEmpty()) shortName = "main";
+        }
+        name.setText(shortName);
+        name.setTextColor(TEXT);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        name.setSingleLine(true);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        labels.addView(name);
+        TextView ram = new TextView(this);
+        ram.setText(procMb(rss) + " \u00B7 pid " + pid);
+        ram.setTextColor(DIM);
+        ram.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+        ram.setTypeface(NovaType.mono());
+        labels.addView(ram);
+        col.ramByPid.put(pid, ram);
+        row.addView(labels, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (!blocked) {
+            TextView kill = procPill("Kill", false);
+            kill.setContentDescription("Kill process " + pid);
+            kill.setOnClickListener(v -> {
+                NovaShizuku.exec(NavService.this, "kill " + pid, (ok2, out2) -> { });
+                handler.postDelayed(NavService.this::sampleProcesses, 500L);
+            });
+            row.addView(kill);
+        }
+        return row;
+    }
+
+    private TextView procPill(String label, boolean strong) {
+        TextView b = new TextView(this);
+        b.setText(label);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        b.setTypeface(NovaType.strong());
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(10), dp(5), dp(10), dp(5));
+        b.setTextColor(strong ? 0xFFFF8F9E : TEXT);
+        b.setBackground(NovaTheme.pill(this, 14, strong ? 0x22FF8F9E : 0x26FFFFFF, 0));
+        b.setClickable(true);
+        Motion.applyPress(b);
+        return b;
+    }
+
+    private void ensureProcPackages() {
+        if (procInstalled != null) return;
+        java.util.Set<String> names = new java.util.HashSet<>();
+        PackageManager pm = getPackageManager();
+        for (ApplicationInfo info : pm.getInstalledApplications(0)) names.add(info.packageName);
+        procInstalled = names;
+        procBlocked = new java.util.HashSet<>();
+        procBlocked.add(getPackageName());
+        procBlocked.add("android");
+        procBlocked.add("com.android.systemui");
+        procBlocked.add("moe.shizuku.privileged.api");
+        procBlocked.add("com.android.settings");
+        procBlocked.add("com.android.phone");
+        procBlocked.add("com.android.server.telecom");
+        procBlocked.add("com.google.android.gms");
+        procBlocked.add("com.google.android.gsf");
+        Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+        for (android.content.pm.ResolveInfo r : pm.queryIntentActivities(home, 0)) {
+            procBlocked.add(r.activityInfo.packageName);
+        }
+        try {
+            String ime = Settings.Secure.getString(getContentResolver(),
+                    Settings.Secure.DEFAULT_INPUT_METHOD);
+            if (ime != null && ime.contains("/")) {
+                procBlocked.add(ime.substring(0, ime.indexOf('/')));
+            }
+        } catch (RuntimeException ignored) { }
+    }
+
+    /** Maps a process name to the longest installed package that owns it. */
+    private String resolveProcPackage(String process) {
+        if (process == null || process.isEmpty() || procInstalled == null) return null;
+        if (process.startsWith("android.process.") || "system".equals(process)) return null;
+        String candidate = process;
+        while (true) {
+            if (procInstalled.contains(candidate)) return candidate;
+            int cut = Math.max(candidate.lastIndexOf('.'), candidate.lastIndexOf(':'));
+            if (cut <= 0) return null;
+            candidate = candidate.substring(0, cut);
+        }
+    }
+
+    private static String procMb(long kb) {
+        if (kb >= 1024L * 1024L) {
+            return String.format(java.util.Locale.US, "%.1f GB", kb / 1048576f);
+        }
+        return String.format(java.util.Locale.US, "%d MB", kb / 1024L);
     }
 
     private void refreshRecentList() {
@@ -1266,6 +1755,16 @@ public class NavService extends AccessibilityService {
     }
 
     private void detachRecents(View oldOverlay) {
+        handler.removeCallbacks(procTicker);
+        recentsExtended = false;
+        recentsMiniScroll = null;
+        recentsClearBtn = null;
+        recentsPanel = null;
+        recentsProcScroll = null;
+        recentsProcList = null;
+        procColumns.clear();
+        procOrderKey = null;
+        procInFlight = false;
         if (recentsOverlay == oldOverlay) recentsOverlay = null;
         recentList = null;
         if (wm != null && oldOverlay != null) {
