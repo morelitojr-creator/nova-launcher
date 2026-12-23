@@ -944,15 +944,18 @@ public class NavService extends AccessibilityService {
         View scrim = new View(this);
         scrim.setBackgroundColor(0x26000000);
         final float[] scrimDownY = {0f};
+        final float[] scrimDownX = {0f};
         scrim.setOnTouchListener((v, event) -> {
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 scrimDownY[0] = event.getRawY();
+                scrimDownX[0] = event.getRawX();
                 return true;
             }
             if (event.getActionMasked() == MotionEvent.ACTION_UP) {
                 float dy = event.getRawY() - scrimDownY[0];
-                if (dy > dp(56) || Math.abs(dy) < dp(10)) removeRecents();
-                else if (dy < -dp(56)) extendRecents();
+                float dx = event.getRawX() - scrimDownX[0];
+                if (isDownSwipe(dx, dy) || (Math.abs(dy) < dp(10) && Math.abs(dx) < dp(10))) removeRecents();
+                else if (-dy > dp(56) && -dy > Math.abs(dx) * 1.6f) extendRecents();
                 return true;
             }
             return event.getActionMasked() == MotionEvent.ACTION_MOVE;
@@ -965,13 +968,16 @@ public class NavService extends AccessibilityService {
         scroll.setHorizontalScrollBarEnabled(false);
         scroll.setFillViewport(true);
         final float[] scrollDownY = {0f};
+        final float[] scrollDownX = {0f};
         scroll.setOnTouchListener((v, event) -> {
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 scrollDownY[0] = event.getRawY();
+                scrollDownX[0] = event.getRawX();
             } else if (event.getActionMasked() == MotionEvent.ACTION_UP) {
                 float dy = event.getRawY() - scrollDownY[0];
-                if (dy > dp(56)) removeRecents();
-                else if (dy < -dp(56)) extendRecents();
+                float dx = event.getRawX() - scrollDownX[0];
+                if (isDownSwipe(dx, dy)) removeRecents();
+                else if (-dy > dp(56) && -dy > Math.abs(dx) * 1.6f) extendRecents();
             }
             return false;
         });
@@ -1142,11 +1148,13 @@ public class NavService extends AccessibilityService {
         scroller.setHorizontalScrollBarEnabled(false);
         scroller.setFillViewport(true);
         final float[] downY = {0f};
+        final float[] downX = {0f};
         scroller.setOnTouchListener((v, event) -> {
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 downY[0] = event.getRawY();
+                downX[0] = event.getRawX();
             } else if (event.getActionMasked() == MotionEvent.ACTION_UP
-                    && event.getRawY() - downY[0] > dp(56)) {
+                    && isDownSwipe(event.getRawX() - downX[0], event.getRawY() - downY[0])) {
                 collapseRecentsToMini();
             }
             return false;
@@ -1164,10 +1172,11 @@ public class NavService extends AccessibilityService {
         panel.setOnTouchListener((v, event) -> {
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 downY[0] = event.getRawY();
+                downX[0] = event.getRawX();
                 return true;
             }
             if (event.getActionMasked() == MotionEvent.ACTION_UP) {
-                if (event.getRawY() - downY[0] > dp(56)) collapseRecentsToMini();
+                if (isDownSwipe(event.getRawX() - downX[0], event.getRawY() - downY[0])) collapseRecentsToMini();
                 return true;
             }
             return event.getActionMasked() == MotionEvent.ACTION_MOVE;
@@ -1490,6 +1499,17 @@ public class NavService extends AccessibilityService {
                 });
                 actions.addView(stop);
                 if (fullActions && !procBlocked.contains(pkg)) {
+                    final ImageView smart = procIcon(R.drawable.ic_proc_smart, false);
+                    smart.setContentDescription("Smart freeze " + label);
+                    LinearLayout.LayoutParams smartLp = new LinearLayout.LayoutParams(dp(36), dp(28));
+                    smartLp.rightMargin = dp(6);
+                    smart.setLayoutParams(smartLp);
+                    smart.setOnClickListener(v -> {
+                        SmartFreeze.add(NavService.this, pkg, label);
+                        procHidden.put("pkg:" + pkg, android.os.SystemClock.uptimeMillis() + 4000L);
+                        dropProcColumn(col);
+                    });
+                    actions.addView(smart);
                     ImageView disable = procIcon(R.drawable.ic_proc_block, true);
                     disable.setContentDescription("Disable " + label);
                     disable.setOnClickListener(v -> {
@@ -1519,6 +1539,11 @@ public class NavService extends AccessibilityService {
         } catch (PackageManager.NameNotFoundException ex) {
             return null;
         }
+    }
+
+    /** A real downward swipe: far enough and clearly more vertical than sideways. */
+    private boolean isDownSwipe(float dx, float dy) {
+        return dy > dp(72) && dy > Math.abs(dx) * 1.8f;
     }
 
     private void dropProcColumn(final ProcColumn col) {
