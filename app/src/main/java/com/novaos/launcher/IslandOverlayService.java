@@ -1706,7 +1706,7 @@ public final class IslandOverlayService extends Service {
         }
         handler.removeCallbacks(collapseIsland);
         if (expanded) {
-            handler.postDelayed(collapseIsland, 10000L);
+            if (!qcInlineShown) handler.postDelayed(collapseIsland, 10000L);
             handler.removeCallbacks(mergeIsland);
             mergePending = false;
         } else {
@@ -3062,6 +3062,7 @@ public final class IslandOverlayService extends Service {
     private void restartIslandCollapse() {
         if (!islandExpanded) return;
         handler.removeCallbacks(collapseIsland);
+        if (qcInlineShown) return;
         handler.postDelayed(collapseIsland, 10000L);
     }
 
