@@ -481,9 +481,9 @@ public final class IslandOverlayService extends Service {
     private void updateChargingGlow(boolean active) {
         if (chargingGlow == null) return;
         if (island != null) {
-            island.setElevation(active ? dp(26) : dp(16));
+            island.setElevation(active ? dp(18) : dp(16));
             if (android.os.Build.VERSION.SDK_INT >= 28) {
-                island.setOutlineSpotShadowColor(active ? 0xFF2FBE6B : 0xFF000000);
+                island.setOutlineSpotShadowColor(active ? 0xB32FBE6B : 0xFF000000);
             }
         }
         if (active) {
@@ -685,7 +685,7 @@ public final class IslandOverlayService extends Service {
         chargingGlow.setShape(GradientDrawable.RECTANGLE);
         chargingGlow.setColor(0x00000000);
         chargingGlow.setCornerRadius(dp(26));
-        chargingGlow.setStroke(dp(4), 0xFF2FBE6B);
+        chargingGlow.setStroke(dp(2), 0xFF2FBE6B);
         chargingGlow.setAlpha(0);
         islandLayers = new android.graphics.drawable.LayerDrawable(
                 new android.graphics.drawable.Drawable[]{
@@ -1177,12 +1177,46 @@ public final class IslandOverlayService extends Service {
                     @Override public void onLongPress(MotionEvent e) { setIslandHidden(false); }
                 });
         islandTouch = new FrameLayout(this);
+        final float[] touchDownRaw = {0f, 0f};
+        final boolean[] touchDownExcluded = {false};
         islandTouch.setOnTouchListener((v, event) -> {
             if (isIslandHidden() && !homeVisible && !movieMode) {
                 restoreDetector.onTouchEvent(event);
                 return true;
             }
             if (island == null) return false;
+            int act = event.getActionMasked();
+            if (act == MotionEvent.ACTION_DOWN) {
+                touchDownRaw[0] = event.getRawX();
+                touchDownRaw[1] = event.getRawY();
+                boolean excl = false;
+                android.graphics.Rect sr = screenRectOf(islandSeekRow);
+                if (sr != null && sr.contains((int) event.getRawX(), (int) event.getRawY())) excl = true;
+                android.graphics.Rect cr = screenRectOf(islandCustomWrap);
+                if (!excl && cr != null && cr.contains((int) event.getRawX(), (int) event.getRawY())) excl = true;
+                android.graphics.Rect rr = screenRectOf(islandReplyText);
+                if (!excl && rr != null && rr.contains((int) event.getRawX(), (int) event.getRawY())) excl = true;
+                touchDownExcluded[0] = excl;
+            }
+            if (act == MotionEvent.ACTION_UP && !touchDownExcluded[0]) {
+                float dx = event.getRawX() - touchDownRaw[0];
+                float dy = event.getRawY() - touchDownRaw[1];
+                if (Math.abs(dx) > dp(40) && Math.abs(dx) > Math.abs(dy) * 1.2f) {
+                    // Sideways swipe anywhere on the island — even starting on a
+                    // clickable child (button/hero tile), which would otherwise
+                    // swallow the gesture before the island listener sees UP.
+                    // Cancel the child's press stream and cycle instead.
+                    MotionEvent cancel = MotionEvent.obtain(event);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    int[] cloc = new int[2];
+                    island.getLocationOnScreen(cloc);
+                    cancel.setLocation(event.getRawX() - cloc[0], event.getRawY() - cloc[1]);
+                    island.dispatchTouchEvent(cancel);
+                    cancel.recycle();
+                    cycleIslandBySwipe(dx < 0 ? 1 : -1);
+                    return true;
+                }
+            }
             MotionEvent copy = MotionEvent.obtain(event);
             int[] loc = new int[2];
             island.getLocationOnScreen(loc);
@@ -1642,6 +1676,14 @@ public final class IslandOverlayService extends Service {
                 Motion.pop(islandIcon, 0.85f, 0L, 260L);
             }
         }
+    }
+
+    private android.graphics.Rect screenRectOf(View view) {
+        if (view == null || view.getVisibility() != View.VISIBLE || view.getWidth() <= 0) return null;
+        int[] loc = new int[2];
+        view.getLocationOnScreen(loc);
+        return new android.graphics.Rect(loc[0], loc[1],
+                loc[0] + view.getWidth(), loc[1] + view.getHeight());
     }
 
     private void setIslandFocusable(boolean focusable) {
@@ -2212,6 +2254,23 @@ public final class IslandOverlayService extends Service {
     }
 
     private void cycleIslandBySwipe(int delta) {
+        DynamicIslandService.Snapshot snap = DynamicIslandService.snapshot();
+        boolean hasNotice = snap != null && snap.notificationTitle != null
+                && !snap.notificationTitle.isEmpty();
+        if (hasNotice && !"notification".equals(islandKind)) {
+            // First sideways swipe lands on the notification preview;
+            // further swipes cycle through the remembered notifications.
+            ArrayList<String> options = islandKindOptions(snap);
+            int idx = options.indexOf("notification");
+            if (idx >= 0) {
+                islandKind = "notification";
+                islandCycle = idx;
+                islandCycleDirty = false;
+                restartIslandCollapse();
+                render();
+                return;
+            }
+        }
         if ("notification".equals(islandKind) && DynamicIslandService.cycleNotification(delta)) {
             restartIslandCollapse();
             render();
