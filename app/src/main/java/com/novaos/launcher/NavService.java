@@ -87,6 +87,7 @@ public class NavService extends AccessibilityService {
     private View gestureHandle;
     private View edgeBrightnessSlider, edgeBrightnessFill, edgeVolumeSlider, edgeVolumeFill;
     private boolean adjustingEdge;
+    private boolean gestureConsumed;
     private int edgeRegion = -1;
     private SharedPreferences navigationPrefs;
     private float gestureStartX, gestureStartY;
@@ -705,6 +706,7 @@ public class NavService extends AccessibilityService {
     private boolean handleGesture(MotionEvent event, int region) {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                gestureConsumed = false;
                 gestureStartX = event.getRawX();
                 gestureStartY = event.getRawY();
                 gestureDownTime = System.currentTimeMillis();
@@ -724,7 +726,21 @@ public class NavService extends AccessibilityService {
                     lastMoveTime = System.currentTimeMillis();
                 }
                 if (region == GESTURE_LEFT_EDGE || region == GESTURE_RIGHT_EDGE) {
-                    if (!adjustingEdge && System.currentTimeMillis() - gestureDownTime > 350L) {
+                    float inward = region == GESTURE_LEFT_EDGE
+                            ? event.getRawX() - gestureStartX
+                            : gestureStartX - event.getRawX();
+                    if (adjustingEdge && inward > dp(48)) {
+                        // Pulled inward mid-hold: this is a Back swipe, not an adjustment.
+                        adjustingEdge = false;
+                        edgeRegion = -1;
+                        hideEdgeSliders();
+                        gestureConsumed = true;
+                        performGlobalAction(GLOBAL_ACTION_BACK);
+                    } else if (!adjustingEdge && !gestureConsumed
+                            && System.currentTimeMillis() - gestureDownTime > 350L
+                            && inward <= dp(20)) {
+                        // Only a hold that stayed at the edge becomes an
+                        // adjustment; a slow inward drag is a Back swipe.
                         adjustingEdge = true;
                         edgeRegion = region;
                         showEdgeSlider(region);
@@ -735,6 +751,10 @@ public class NavService extends AccessibilityService {
                 }
                 return true;
             case MotionEvent.ACTION_UP:
+                if (gestureConsumed) {
+                    gestureConsumed = false;
+                    return true;
+                }
                 if (adjustingEdge) {
                     adjustingEdge = false;
                     edgeRegion = -1;
@@ -770,6 +790,7 @@ public class NavService extends AccessibilityService {
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 adjustingEdge = false;
+                gestureConsumed = false;
                 edgeRegion = -1;
                 hideEdgeSliders();
                 return true;
@@ -931,6 +952,13 @@ public class NavService extends AccessibilityService {
         clearParams.rightMargin = dp(16);
         clearParams.bottomMargin = dp(78);
         overlay.addView(clear, clearParams);
+        clear.setTranslationY(dp(36));
+        clear.setAlpha(0f);
+        clear.animate().translationY(0f).alpha(1f)
+                .setInterpolator(new SpringInterpolator(0.7f, 420L))
+                .setDuration(420L)
+                .setStartDelay(160L)
+                .start();
 
         LinearLayout panelNav = new LinearLayout(this);
         panelNav.setOrientation(LinearLayout.HORIZONTAL);
@@ -1001,7 +1029,7 @@ public class NavService extends AccessibilityService {
                 ApplicationInfo info = pm.getApplicationInfo(packageName, 0);
                 CharSequence appLabel = pm.getApplicationLabel(info);
                 View card = recentCard(packageName, appLabel, pm.getApplicationIcon(info),
-                        count * 28L);
+                        count * 48L);
                 LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                         dp(170), dp(210));
                 params.rightMargin = dp(10);
@@ -1124,8 +1152,19 @@ public class NavService extends AccessibilityService {
                     return true;
             }
         });
+        // Spring up out of the bottom nav-gesture edge: cards emerge from
+        // below the screen bottom with a slight overshoot settle, like
+        // the split-off recording island's emergence.
+        card.setPivotY(dp(210));
+        card.setTranslationY(dp(330));
+        card.setScaleX(0.8f);
+        card.setScaleY(0.8f);
         card.setAlpha(0f);
-        card.animate().alpha(1f).setStartDelay(delayMs).setDuration(180L).start();
+        card.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+                .setInterpolator(new SpringInterpolator(0.62f, 560L))
+                .setDuration(560L)
+                .setStartDelay(delayMs)
+                .start();
         return card;
     }
 
@@ -1253,6 +1292,7 @@ public class NavService extends AccessibilityService {
 
     private void removeGestureWindows() {
         adjustingEdge = false;
+        gestureConsumed = false;
         edgeRegion = -1;
         if (wm != null) {
             for (View slider : new View[]{edgeBrightnessSlider, edgeVolumeSlider}) {
