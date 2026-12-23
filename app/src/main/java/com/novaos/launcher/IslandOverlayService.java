@@ -76,6 +76,10 @@ public final class IslandOverlayService extends Service {
     private LinearLayout islandSeekRow;
     private SeekBar islandSeek;
     private LinearLayout islandCustomRow;
+    private LinearLayout islandRecRow;
+    private TextView islandRecTimer;
+    private ImageView islandRecDot;
+    private ImageView islandRecPause;
     private android.widget.HorizontalScrollView islandCustomScroll;
     private android.widget.FrameLayout islandCustomWrap;
     private LinearLayout islandMusicRow;
@@ -573,15 +577,24 @@ public final class IslandOverlayService extends Service {
     }
 
     /** Height of the display cutout so the floating island never covers the camera. */
-    /** On-screen bounds of the island pill, or null while it isn't laid out. */
+    /** On-screen bounds of the island pill, or null while it isn't laid out or is hidden. */
     static android.graphics.Rect islandBounds() {
         IslandOverlayService s = instance;
         if (s == null || s.island == null || s.island.getWidth() == 0
-                || s.island.getParent() == null) return null;
+                || s.island.getParent() == null
+                || s.island.getVisibility() != View.VISIBLE
+                || s.island.getAlpha() < 0.5f || s.qcMorphActive
+                || s.isIslandHidden()) return null;
         int[] loc = new int[2];
         s.island.getLocationOnScreen(loc);
         return new android.graphics.Rect(loc[0], loc[1],
                 loc[0] + s.island.getWidth(), loc[1] + s.island.getHeight());
+    }
+
+    /** True while the island is showing its expanded rows. */
+    static boolean islandIsExpanded() {
+        IslandOverlayService s = instance;
+        return s != null && s.islandExpanded;
     }
 
     private int cutoutTop() {
@@ -954,6 +967,35 @@ public final class IslandOverlayService extends Service {
         islandSeekRow.addView(islandSeekDur);
         island.addView(islandSeekRow);
         island.addView(islandControls);
+        // Recording controls live inside the island while it is expanded; the separate
+        // recording pill folds back into it.
+        islandRecRow = new LinearLayout(this);
+        islandRecRow.setOrientation(LinearLayout.HORIZONTAL);
+        islandRecRow.setGravity(Gravity.CENTER_VERTICAL);
+        islandRecRow.setPadding(dp(4), dp(6), dp(4), 0);
+        islandRecRow.setVisibility(View.GONE);
+        islandRecDot = new ImageView(this);
+        islandRecDot.setImageResource(R.drawable.ic_record);
+        islandRecDot.setColorFilter(0xFFFF4D4D);
+        islandRecRow.addView(islandRecDot, new LinearLayout.LayoutParams(dp(14), dp(14)));
+        islandRecTimer = new TextView(this);
+        islandRecTimer.setTextColor(0xFFFFFFFF);
+        islandRecTimer.setTextSize(13f);
+        islandRecTimer.setTypeface(NovaType.strong());
+        LinearLayout.LayoutParams recTimerLp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        recTimerLp.leftMargin = dp(8);
+        islandRecRow.addView(islandRecTimer, recTimerLp);
+        islandRecPause = islandControlButton(R.drawable.ic_pause, "Pause recording", () -> {
+            ScreenRecordService.togglePause(this);
+            restartIslandCollapse();
+        });
+        islandRecRow.addView(islandRecPause);
+        islandRecRow.addView(islandControlButton(R.drawable.ic_win_close, "Stop recording", () -> {
+            ScreenRecordService.stop(this);
+            restartIslandCollapse();
+        }));
+        island.addView(islandRecRow);
 
         islandCustomRow = new LinearLayout(this);
         islandCustomRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1637,6 +1679,12 @@ public final class IslandOverlayService extends Service {
         boolean showCustom = music && state.customActionLabels != null
                 && !state.customActionLabels.isEmpty();
         if (islandControls != null) islandControls.setVisibility(expanded ? View.VISIBLE : View.GONE);
+        if (islandRecRow != null) {
+            int recBefore = islandRecRow.getVisibility();
+            boolean showRec = expanded && ScreenRecordService.isRecording();
+            islandRecRow.setVisibility(showRec ? View.VISIBLE : View.GONE);
+            if (showRec) fadeInRow(islandRecRow, recBefore);
+        }
         if (islandNavRow != null) islandNavRow.setVisibility(expanded && navSurfaceHidden() ? View.VISIBLE : View.GONE);
         if (islandMusicRow != null) {
             int musicRowBefore = islandMusicRow.getVisibility();
@@ -1664,7 +1712,9 @@ public final class IslandOverlayService extends Service {
         boolean seek = music && state.seekFraction >= 0;
         boolean custom = music && state.customActionLabels != null
                 && !state.customActionLabels.isEmpty();
-        return (islandMusicRow != null && (islandMusicRow.getVisibility() == View.VISIBLE) != music)
+        return (islandRecRow != null && (islandRecRow.getVisibility() == View.VISIBLE)
+                        != ScreenRecordService.isRecording())
+                || (islandMusicRow != null && (islandMusicRow.getVisibility() == View.VISIBLE) != music)
                 || (islandNavRow != null
                         && (islandNavRow.getVisibility() == View.VISIBLE) != navSurfaceHidden())
                 || (islandSeekRow != null && (islandSeekRow.getVisibility() == View.VISIBLE) != seek)
@@ -2380,6 +2430,14 @@ public final class IslandOverlayService extends Service {
                 boolean showCustom = islandExpanded && music
                         && state.customActionLabels != null && !state.customActionLabels.isEmpty();
                 if (showCustom) refreshCustomActions(state.customActionLabels);
+            }
+        }
+        if (islandRecRow != null && islandRecRow.getVisibility() == View.VISIBLE) {
+            setTextIfChanged(islandRecTimer, (ScreenRecordService.isPaused() ? "Paused " : "")
+                    + ScreenRecordService.elapsedLabel());
+            if (islandRecPause != null) {
+                islandRecPause.setImageResource(ScreenRecordService.isPaused()
+                        ? R.drawable.ic_play : R.drawable.ic_pause);
             }
         }
         syncEqualizer(islandExpanded && "music".equals(islandKind) && shownPlaying);

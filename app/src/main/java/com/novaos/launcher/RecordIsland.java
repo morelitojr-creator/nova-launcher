@@ -12,8 +12,10 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.TypedValue;
+import android.view.Choreographer;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -28,6 +30,10 @@ import android.widget.TextView;
 /**
  * Second island shown while the screen is being recorded. It pinches off the side of the
  * Dynamic Island like a drop of liquid and holds the timer, pause/resume and stop.
+ *
+ * It follows the main island live: beside it while the island is a pill or sits in the
+ * bezel, folded back into it while the island is expanded (the expanded island carries its
+ * own record row), and gone while the island is hidden or Quick Controls is open.
  */
 final class RecordIsland {
     private static RecordIsland current;
@@ -47,54 +53,51 @@ final class RecordIsland {
         MAIN.post(() -> {
             RecordIsland island = current;
             current = null;
-            if (island != null) island.detach();
+            if (island != null) island.close();
         });
     }
 
     private final Context context;
     private final WindowManager wm;
-    private final float density;
-    private final Goo goo;
-    private WindowManager.LayoutParams lp;
-    private LinearLayout content;
-    private TextView timer;
-    private ImageView dot;
-    private ImageView pauseIcon;
-    private boolean attached;
-    private boolean closing;
-    private ValueAnimator anim;
-    private int screenW;
-
-    private final int overlap;
     private final int gap;
     private final int pillW;
     private final int pillH;
-    private final int viewW;
-    private final int viewH;
+    private final Goo goo;
+    private WindowManager.LayoutParams gooLp;
+    private LinearLayout controls;
+    private WindowManager.LayoutParams controlsLp;
+    private TextView timer;
+    private ImageView dot;
+    private ImageView pauseIcon;
 
-    private final Runnable tick = new Runnable() {
-        @Override public void run() {
+    private boolean attached;
+    private boolean closing;
+    private float sep;
+    private float sepTarget = -1f;
+    private ValueAnimator anim;
+    private boolean controlsShown;
+    private int appliedX = Integer.MIN_VALUE;
+    private int appliedY = Integer.MIN_VALUE;
+    private long unstableAt;
+    private long lastLabelAt;
+    private Rect lastRect;
+    private boolean leftSide;
+    private int fillColor = NovaTheme.SURFACE;
+
+    private final Choreographer.FrameCallback frame = new Choreographer.FrameCallback() {
+        @Override public void doFrame(long frameTimeNanos) {
             if (!attached) return;
-            timer.setText(ScreenRecordService.elapsedLabel());
-            boolean paused = ScreenRecordService.isPaused();
-            pauseIcon.setImageResource(paused ? R.drawable.ic_play : R.drawable.ic_pause);
-            pauseIcon.setContentDescription(paused ? "Resume recording" : "Pause recording");
-            dot.setAlpha(paused ? 0.35f : (System.currentTimeMillis() / 500 % 2 == 0 ? 1f : 0.45f));
-            place();
-            MAIN.postDelayed(this, 400L);
+            step();
+            Choreographer.getInstance().postFrameCallback(this);
         }
     };
 
     private RecordIsland(Context c) {
         context = c;
         wm = (WindowManager) c.getSystemService(Context.WINDOW_SERVICE);
-        density = c.getResources().getDisplayMetrics().density;
-        overlap = dp(18);
         gap = dp(12);
         pillH = dp(36);
         pillW = dp(150);
-        viewW = overlap + gap + pillW + dp(8);
-        viewH = pillH + dp(10);
         goo = new Goo(c);
     }
 
@@ -103,24 +106,23 @@ final class RecordIsland {
                 context.getResources().getDisplayMetrics()));
     }
 
-    private int fill() {
-        boolean solid = context.getSharedPreferences(IslandOverlayService.PREFS,
-                Context.MODE_PRIVATE).getBoolean("island_solid", false);
-        return solid ? 0xFF000000 : NovaTheme.SURFACE;
+    private int overlayType() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                : WindowManager.LayoutParams.TYPE_PHONE;
     }
 
     private boolean attach() {
         if (wm == null) return false;
-        content = new LinearLayout(context);
-        content.setOrientation(LinearLayout.HORIZONTAL);
-        content.setGravity(Gravity.CENTER_VERTICAL);
-        content.setPadding(dp(12), 0, dp(4), 0);
-        content.setAlpha(0f);
+        controls = new LinearLayout(context);
+        controls.setOrientation(LinearLayout.HORIZONTAL);
+        controls.setGravity(Gravity.CENTER_VERTICAL);
+        controls.setPadding(dp(12), 0, dp(4), 0);
 
         dot = new ImageView(context);
         dot.setImageResource(R.drawable.ic_record);
         dot.setColorFilter(0xFFFF4D4D, android.graphics.PorterDuff.Mode.SRC_IN);
-        content.addView(dot, new LinearLayout.LayoutParams(dp(14), dp(14)));
+        controls.addView(dot, new LinearLayout.LayoutParams(dp(14), dp(14)));
 
         timer = new TextView(context);
         timer.setTextColor(NovaTheme.TEXT);
@@ -128,14 +130,11 @@ final class RecordIsland {
         timer.setTypeface(NovaType.strong());
         timer.setText(ScreenRecordService.elapsedLabel());
         timer.setMinWidth(dp(40));
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         tlp.leftMargin = dp(8);
         tlp.rightMargin = dp(6);
-        content.addView(timer, tlp);
-
-        View spacer = new View(context);
-        content.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        controls.addView(timer, tlp);
 
         FrameLayout pauseBtn = circleButton();
         pauseIcon = new ImageView(context);
@@ -144,7 +143,7 @@ final class RecordIsland {
         pauseBtn.addView(pauseIcon, new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
         pauseBtn.setContentDescription("Pause recording");
         pauseBtn.setOnClickListener(v -> ScreenRecordService.togglePause(context));
-        content.addView(pauseBtn, new LinearLayout.LayoutParams(dp(30), dp(30)));
+        controls.addView(pauseBtn, new LinearLayout.LayoutParams(dp(30), dp(30)));
 
         FrameLayout stopBtn = circleButton();
         View square = new View(context);
@@ -157,34 +156,40 @@ final class RecordIsland {
         stopBtn.setOnClickListener(v -> ScreenRecordService.stop(context));
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(30), dp(30));
         slp.leftMargin = dp(4);
-        content.addView(stopBtn, slp);
+        controls.addView(stopBtn, slp);
+        controls.setAlpha(0f);
 
-        goo.addView(content, new FrameLayout.LayoutParams(pillW, pillH));
-
-        int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                : WindowManager.LayoutParams.TYPE_PHONE;
-        lp = new WindowManager.LayoutParams(viewW, viewH, type,
+        // Drawing window: fixed, full width, never takes touches (same trick as the island).
+        gooLp = new WindowManager.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(160),
+                overlayType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT);
+        gooLp.gravity = Gravity.TOP | Gravity.LEFT;
+
+        // Controls window: pill-sized, moved only once the island has settled.
+        controlsLp = new WindowManager.LayoutParams(pillW, pillH, overlayType(),
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 PixelFormat.TRANSLUCENT);
-        lp.gravity = Gravity.TOP | Gravity.LEFT;
-        place();
+        controlsLp.gravity = Gravity.TOP | Gravity.LEFT;
+        controlsLp.x = -pillW * 2;
+        controlsLp.y = 0;
+
         try {
-            wm.addView(goo, lp);
+            wm.addView(goo, gooLp);
+            wm.addView(controls, controlsLp);
         } catch (RuntimeException e) {
+            try { wm.removeView(goo); } catch (RuntimeException ignored) { }
             return false;
         }
         attached = true;
-        goo.setSeparation(0f);
-        anim = ValueAnimator.ofFloat(0f, 1f);
-        anim.setDuration(ValueAnimator.areAnimatorsEnabled() ? 720L : 1L);
-        anim.setInterpolator(new OvershootInterpolator(0.8f));
-        anim.addUpdateListener(a -> goo.setSeparation((float) a.getAnimatedValue()));
-        anim.start();
-        MAIN.post(tick);
+        Choreographer.getInstance().postFrameCallback(frame);
         return true;
     }
 
@@ -199,110 +204,151 @@ final class RecordIsland {
         return f;
     }
 
-    /** Sits to the right of the island, vertically centred on it. */
-    private void place() {
-        if (lp == null) return;
-        int sw = context.getResources().getDisplayMetrics().widthPixels;
+    /** One tick: read the island, steer the separation, keep the controls window in step. */
+    private void step() {
+        long now = SystemClock.uptimeMillis();
         Rect r = IslandOverlayService.islandBounds();
-        int right;
-        int cy;
-        if (r != null) {
-            right = r.right;
-            cy = r.centerY();
-        } else {
-            right = sw / 2 + dp(60);
-            cy = dp(24);
+        boolean expanded = IslandOverlayService.islandIsExpanded();
+        if (r != null) lastRect = r;
+        float want = (!closing && r != null && !expanded) ? 1f : 0f;
+        if (want != sepTarget) {
+            sepTarget = want;
+            animateTo(want);
         }
-        int x = Math.max(0, Math.min(sw - viewW, right - overlap));
-        int y = Math.max(0, cy - viewH / 2);
-        if (lp.x != x || lp.y != y) {
-            lp.x = x;
-            lp.y = y;
-            if (attached) {
-                try { wm.updateViewLayout(goo, lp); } catch (RuntimeException ignored) { }
+
+        int sw = context.getResources().getDisplayMetrics().widthPixels;
+        if (r != null) leftSide = r.right + gap + pillW > sw && r.left - gap - pillW >= 0;
+
+        if (now - lastLabelAt > 400L) {
+            lastLabelAt = now;
+            fillColor = context.getSharedPreferences(IslandOverlayService.PREFS,
+                    Context.MODE_PRIVATE).getBoolean("island_solid", false)
+                    ? 0xFF000000 : NovaTheme.SURFACE;
+            timer.setText(ScreenRecordService.elapsedLabel());
+            boolean paused = ScreenRecordService.isPaused();
+            pauseIcon.setImageResource(paused ? R.drawable.ic_play : R.drawable.ic_pause);
+            pauseIcon.setContentDescription(paused ? "Resume recording" : "Pause recording");
+            dot.setAlpha(paused ? 0.35f : (now / 500 % 2 == 0 ? 1f : 0.45f));
+        }
+
+        // Controls follow the pill, but only once the island has stopped moving.
+        boolean pillWanted = want == 1f && r != null;
+        int wantX = Integer.MIN_VALUE;
+        int wantY = Integer.MIN_VALUE;
+        if (pillWanted) {
+            wantX = leftSide ? r.left - gap - pillW : r.right + gap;
+            wantY = r.centerY() - pillH / 2;
+        }
+        if (!pillWanted || wantX != appliedX || wantY != appliedY) {
+            unstableAt = now;
+            if (controlsShown) showControls(false);
+        }
+        if (pillWanted && sep >= 0.9f && now - unstableAt >= 140L) {
+            if (wantX != appliedX || wantY != appliedY) {
+                appliedX = wantX;
+                appliedY = wantY;
+                controlsLp.x = wantX;
+                controlsLp.y = wantY;
+                try { wm.updateViewLayout(controls, controlsLp); } catch (RuntimeException ignored) { }
             }
+            if (!controlsShown) showControls(true);
         }
-        screenW = sw;
+        goo.invalidate();
+
+        if (closing && sep <= 0.01f) finish();
     }
 
-    private void detach() {
-        if (!attached || closing) return;
-        closing = true;
-        MAIN.removeCallbacks(tick);
+    private void showControls(boolean show) {
+        controlsShown = show;
+        controlsLp.flags = show
+                ? controlsLp.flags & ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                : controlsLp.flags | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        try { wm.updateViewLayout(controls, controlsLp); } catch (RuntimeException ignored) { }
+        controls.animate().cancel();
+        controls.animate().alpha(show ? 1f : 0f).setDuration(show ? 200L : 110L).start();
+    }
+
+    private void animateTo(float target) {
         if (anim != null) anim.cancel();
-        float from = goo.sep;
-        anim = ValueAnimator.ofFloat(from, 0f);
-        anim.setDuration(ValueAnimator.areAnimatorsEnabled() ? 380L : 1L);
-        anim.setInterpolator(new AccelerateDecelerateInterpolator());
-        anim.addUpdateListener(a -> goo.setSeparation((float) a.getAnimatedValue()));
-        anim.addListener(new android.animation.AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(android.animation.Animator animation) {
-                remove();
-            }
-        });
+        boolean enable = ValueAnimator.areAnimatorsEnabled();
+        anim = ValueAnimator.ofFloat(sep, target);
+        if (target > sep) {
+            anim.setDuration(enable ? 820L : 1L);
+            anim.setInterpolator(new OvershootInterpolator(0.9f));
+        } else {
+            anim.setDuration(enable ? 420L : 1L);
+            anim.setInterpolator(new AccelerateDecelerateInterpolator());
+        }
+        anim.addUpdateListener(a -> sep = (float) a.getAnimatedValue());
         anim.start();
     }
 
-    private void remove() {
+    private void close() {
+        if (!attached || closing) return;
+        closing = true;
+        if (controlsShown) showControls(false);
+    }
+
+    private void finish() {
+        if (!attached) return;
         attached = false;
+        Choreographer.getInstance().removeFrameCallback(frame);
+        if (anim != null) anim.cancel();
+        try { wm.removeView(controls); } catch (RuntimeException ignored) { }
         try { wm.removeView(goo); } catch (RuntimeException ignored) { }
     }
 
     /** Draws the pill and the liquid neck that links it to the island while it separates. */
-    private final class Goo extends FrameLayout {
+    private final class Goo extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
         private final RectF rect = new RectF();
-        float sep;
 
         Goo(Context c) {
             super(c);
-            setWillNotDraw(false);
-        }
-
-        void setSeparation(float p) {
-            sep = p;
-            float appear = Math.max(0f, Math.min(1f, (p - 0.72f) / 0.28f));
-            content.setAlpha(appear);
-            content.setScaleX(0.9f + 0.1f * appear);
-            content.setScaleY(0.9f + 0.1f * appear);
-            content.setPivotX(0f);
-            float e = Math.max(0f, p);
-            float left = (overlap - pillH * 0.6f) + (gap + pillH * 0.6f) * e;
-            content.setTranslationX(left);
-            content.setTranslationY((viewH - pillH) / 2f);
-            invalidate();
         }
 
         @Override protected void onDraw(Canvas canvas) {
-            paint.setColor(fill());
+            float p = sep;
+            Rect r = lastRect;
+            if (p <= 0.01f || r == null) return;
+            paint.setColor(fillColor);
             paint.setStyle(Paint.Style.FILL);
-            float p = Math.max(0f, sep);
-            float cy = viewH / 2f;
-            float left = (overlap - pillH * 0.6f) + (gap + pillH * 0.6f) * p;
-            float grow = Math.max(0f, Math.min(1f, (p - 0.15f) / 0.85f));
-            float w = pillH + (pillW - pillH) * grow;
-            rect.set(left, cy - pillH / 2f, left + w, cy + pillH / 2f);
-            canvas.drawRoundRect(rect, pillH / 2f, pillH / 2f, paint);
 
-            float a = overlap;
-            float d = left - a;
-            float breakAt = gap * 0.85f;
-            if (d > 0f && d < breakAt) {
-                float t0 = dp(7);
-                float waist = t0 * (float) Math.pow(1f - d / breakAt, 1.3f);
+            canvas.save();
+            canvas.translate(leftSide ? r.left : r.right, r.centerY());
+            if (leftSide) canvas.scale(-1f, 1f);
+
+            float hi = r.height();
+            // Pill: starts as a small bead inside the island edge, squashed, then fills out.
+            float rise = Math.min(1f, p * 1.8f);
+            float h = pillH * (0.4f + 0.6f * rise);
+            float grow = Math.max(0f, Math.min(1f, (p - 0.12f) / 0.88f));
+            float w = pillH * 0.8f + (pillW - pillH * 0.8f) * grow;
+            float left = -pillH * 0.6f + (gap + pillH * 0.6f) * p;
+            rect.set(left, -h / 2f, left + w, h / 2f);
+            canvas.drawRoundRect(rect, h / 2f, h / 2f, paint);
+
+            // Neck: a bulge from the island's straight edge that thins out and snaps.
+            float d = left;
+            float breakAt = gap * 0.92f;
+            if (d < breakAt) {
+                float t0 = Math.min(hi, h) * 0.42f;
+                float thin = d <= 0f ? 1f : (float) Math.pow(1f - d / breakAt, 1.05f);
+                float waist = t0 * thin;
                 float ctl = Math.max(0f, 2f * waist - t0);
-                float x0 = a - dp(5);
-                float x1 = left + dp(6);
+                float x0 = -Math.min(hi, r.width()) * 0.5f;
+                float x1 = left + h * 0.5f;
                 float mid = (x0 + x1) / 2f;
                 path.reset();
-                path.moveTo(x0, cy - t0);
-                path.quadTo(mid, cy - ctl, x1, cy - t0);
-                path.lineTo(x1, cy + t0);
-                path.quadTo(mid, cy + ctl, x0, cy + t0);
+                path.moveTo(x0, -t0);
+                path.quadTo(mid, -ctl, x1, -t0);
+                path.lineTo(x1, t0);
+                path.quadTo(mid, ctl, x0, t0);
                 path.close();
                 canvas.drawPath(path, paint);
             }
+            canvas.restore();
         }
     }
 }
