@@ -90,8 +90,8 @@ final class AppDrawerView extends FrameLayout {
         search.setCompoundDrawables(glass, null, null, null);
         search.setPadding(NovaTheme.dp(context, 16), 0, NovaTheme.dp(context, 16), 0);
         GradientDrawable searchBg = new GradientDrawable();
-        searchBg.setColor(0x26FFFFFF);
-        searchBg.setCornerRadius(NovaTheme.dp(context, 24));
+        searchBg.setColor(NovaTheme.TILE);
+        searchBg.setCornerRadius(NovaTheme.dp(context, 28));
         search.setBackground(searchBg);
         LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, NovaTheme.dp(context, 46));

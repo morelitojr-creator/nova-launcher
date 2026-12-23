@@ -51,7 +51,6 @@ import java.util.Locale;
 public final class ScreenRecordService extends Service {
     public static final String ACTION_START = "com.novaos.launcher.action.START_RECORD";
     public static final String ACTION_STOP = "com.novaos.launcher.action.STOP_RECORD";
-    public static final String ACTION_PAUSE_TOGGLE = "com.novaos.launcher.action.PAUSE_RECORD";
     public static final String EXTRA_RESULT_CODE = "result_code";
     public static final String EXTRA_RESULT_DATA = "result_data";
     public static final String EXTRA_AUDIO = "audio";
@@ -71,27 +70,31 @@ public final class ScreenRecordService extends Service {
     private static volatile long startedAtMs;
     private static volatile int activeAudio = AUDIO_NONE;
     private static volatile boolean paused;
+    private static volatile long pausedAccumMs;
+    private static volatile long pauseStartMs;
+    public static final String ACTION_TOGGLE_PAUSE = "com.novaos.launcher.action.PAUSE_RECORD";
 
     static boolean isRecording() { return recording; }
 
+    static int audioMode() { return activeAudio; }
+
     static boolean isPaused() { return paused; }
 
-    /** Toggles pause/resume of a running recording (video frames are
-     *  discarded and timestamps rebased; audio is drained/discarded). */
+    /** Recorded time (paused stretches excluded) as m:ss; empty when not recording. */
+    static String elapsedLabel() {
+        if (!recording) return "";
+        long now = SystemClock.elapsedRealtime();
+        long ms = now - startedAtMs - pausedAccumMs - (paused ? now - pauseStartMs : 0L);
+        long seconds = Math.max(0L, ms / 1000L);
+        return String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60);
+    }
+
+    /** Pauses or resumes a running recording. */
     static void togglePause(Context context) {
         try {
             context.startService(new Intent(context, ScreenRecordService.class)
-                    .setAction(ACTION_PAUSE_TOGGLE));
+                    .setAction(ACTION_TOGGLE_PAUSE));
         } catch (RuntimeException ignored) { }
-    }
-
-    static int audioMode() { return activeAudio; }
-
-    /** Elapsed recording time as m:ss; empty when not recording. */
-    static String elapsedLabel() {
-        if (!recording) return "";
-        long seconds = Math.max(0L, (SystemClock.elapsedRealtime() - startedAtMs) / 1000L);
-        return String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60);
     }
 
     static String audioLabel(int mode) {
@@ -118,9 +121,6 @@ public final class ScreenRecordService extends Service {
     private AudioRecord audioRecord;
     private MediaMuxer muxer;
     private ParcelFileDescriptor muxerPfd;
-    private RecordPillOverlay recordPill;
-    private long timestampOffsetUs;
-    private long pauseStartMs;
     private Uri outputUri;
     private File outputFile;
     private Thread videoThread;
@@ -140,9 +140,6 @@ public final class ScreenRecordService extends Service {
             if (!recording) return;
             postNotification();
             notifyIsland();
-            if (recordPill != null) {
-                recordPill.updateTimer(paused ? "Paused" : elapsedLabel());
-            }
             handler.postDelayed(this, 1000L);
         }
     };
@@ -182,8 +179,8 @@ public final class ScreenRecordService extends Service {
             else stopSelf();
             return START_NOT_STICKY;
         }
-        if (ACTION_PAUSE_TOGGLE.equals(intent.getAction())) {
-            if (recording) togglePauseInternal();
+        if (ACTION_TOGGLE_PAUSE.equals(intent.getAction())) {
+            if (recording && !stopping) setPaused(!paused);
             return START_NOT_STICKY;
         }
         if (!ACTION_START.equals(intent.getAction())) return START_NOT_STICKY;
@@ -199,6 +196,14 @@ public final class ScreenRecordService extends Service {
         }
 
         recording = true;
+        paused = false;
+        pausedAccumMs = 0L;
+        pauseStartMs = 0L;
+        shiftUs = 0L;
+        baseUs = -1L;
+        lastAdjUs = -1L;
+        resyncPending = false;
+        stopping = false;
         startedAtMs = SystemClock.elapsedRealtime();
         startForegroundCompat(buildNotification());
         notifyIsland();
@@ -211,17 +216,36 @@ public final class ScreenRecordService extends Service {
             return START_NOT_STICKY;
         }
         projection.registerCallback(projectionCallback, handler);
-        try {
-            startRecording();
-        } catch (Exception | LinkageError ex) {
-            audioWanted = AUDIO_NONE;
-            activeAudio = AUDIO_NONE;
+        Throwable failure = null;
+        boolean started = false;
+        // Try the native size first, then a smaller aligned size without audio.
+        for (int attempt = 0; attempt < 3 && !started; attempt++) {
+            try {
+                if (attempt > 0) {
+                    discardOutput();
+                    MediaProjection keep = projection;
+                    projection = null;
+                    releaseAll();
+                    projection = keep;
+                    audioWanted = AUDIO_NONE;
+                    activeAudio = AUDIO_NONE;
+                }
+                startRecording(attempt);
+                started = true;
+            } catch (Exception | LinkageError ex) {
+                failure = ex;
+            }
+        }
+        if (!started) {
+            final String why = failure == null ? "unknown"
+                    : failure.getClass().getSimpleName()
+                            + (failure.getMessage() == null ? "" : ": " + failure.getMessage());
             cleanupAfterFailure();
+            toastError("Recording failed: " + why);
             stopSelf();
             return START_NOT_STICKY;
         }
-        recordPill = new RecordPillOverlay();
-        recordPill.show(this, IslandOverlayService.recordPillAnchor());
+        RecordIsland.show(this);
         handler.post(ticker);
         return START_NOT_STICKY;
     }
@@ -230,6 +254,7 @@ public final class ScreenRecordService extends Service {
 
     @Override public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        RecordIsland.hide();
         releaseAll();
         super.onDestroy();
     }
@@ -245,32 +270,22 @@ public final class ScreenRecordService extends Service {
         } catch (RuntimeException ignored) { }
     }
 
-    private void togglePauseInternal() {
-        if (!recording) return;
-        if (!paused) {
-            paused = true;
-            pauseStartMs = SystemClock.elapsedRealtime();
-        } else {
-            long heldMs = Math.max(0L, SystemClock.elapsedRealtime() - pauseStartMs);
-            timestampOffsetUs += heldMs * 1000L;
-            startedAtMs += heldMs;
-            paused = false;
-        }
-        notifyIsland();
-        postNotification();
-        if (recordPill != null) {
-            recordPill.refreshActions();
-            recordPill.updateTimer(paused ? "Paused" : elapsedLabel());
-        }
-    }
-
-    private void startRecording() throws Exception {
+    private void startRecording(int attempt) throws Exception {
         WindowManager windows = (WindowManager) getSystemService(WINDOW_SERVICE);
         DisplayMetrics metrics = new DisplayMetrics();
         if (windows == null || windows.getDefaultDisplay() == null) throw new IllegalStateException();
         windows.getDefaultDisplay().getRealMetrics(metrics);
-        width = Math.max(2, metrics.widthPixels & ~1);
-        height = Math.max(2, metrics.heightPixels & ~1);
+        // Hardware AVC encoders are happiest with 16-aligned sizes; the last attempt also
+        // caps the long side so weak encoders can cope.
+        int w = metrics.widthPixels;
+        int h = metrics.heightPixels;
+        if (attempt >= 2) {
+            float scale = Math.min(1f, 1280f / Math.max(w, h));
+            w = Math.round(w * scale);
+            h = Math.round(h * scale);
+        }
+        width = Math.max(16, w & ~15);
+        height = Math.max(16, h & ~15);
         int density = metrics.densityDpi;
 
         MediaFormat videoFormat = MediaFormat.createVideoFormat("video/avc", width, height);
@@ -366,7 +381,7 @@ public final class ScreenRecordService extends Service {
             outputUri = getContentResolver().insert(
                     MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values);
             if (outputUri == null) throw new IllegalStateException();
-            muxerPfd = getContentResolver().openFileDescriptor(outputUri, "w");
+            muxerPfd = getContentResolver().openFileDescriptor(outputUri, "rw");
             if (muxerPfd == null) throw new IllegalStateException();
         } else {
             File dir = getExternalFilesDir("Movies");
@@ -378,7 +393,20 @@ public final class ScreenRecordService extends Service {
         }
     }
 
+    private volatile long shiftUs;
+    private volatile long baseUs = -1L;
+    private volatile long lastAdjUs = -1L;
+    private volatile boolean resyncPending;
+
     private void videoLoop() {
+        try {
+            videoLoopInner();
+        } catch (Throwable t) {
+            failFromThread(t);
+        }
+    }
+
+    private void videoLoopInner() {
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         boolean end = false;
         while (!end) {
@@ -401,15 +429,26 @@ public final class ScreenRecordService extends Service {
             if (index < 0) continue;
             ByteBuffer buffer = videoEncoder.getOutputBuffer(index);
             if (buffer != null && info.size > 0
-                    && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && !paused) {
-                synchronized (muxerLock) {
-                    if (muxerStarted) {
-                        buffer.position(info.offset);
-                        buffer.limit(info.offset + info.size);
-                        long savedPts = info.presentationTimeUs;
-                        info.presentationTimeUs = Math.max(0L, savedPts - timestampOffsetUs);
-                        muxer.writeSampleData(videoTrack, buffer, info);
-                        info.presentationTimeUs = savedPts;
+                    && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                if (paused) {
+                    resyncPending = true;
+                } else {
+                    long pts = info.presentationTimeUs;
+                    if (baseUs < 0) baseUs = pts;
+                    if (resyncPending) {
+                        shiftUs = (pts - baseUs) - (lastAdjUs + 33_000L);
+                        resyncPending = false;
+                    }
+                    long adj = pts - baseUs - shiftUs;
+                    if (adj <= lastAdjUs) adj = lastAdjUs + 1;
+                    lastAdjUs = adj;
+                    info.presentationTimeUs = adj;
+                    synchronized (muxerLock) {
+                        if (muxerStarted) {
+                            buffer.position(info.offset);
+                            buffer.limit(info.offset + info.size);
+                            muxer.writeSampleData(videoTrack, buffer, info);
+                        }
                     }
                 }
             }
@@ -420,6 +459,14 @@ public final class ScreenRecordService extends Service {
     }
 
     private void audioLoop() {
+        try {
+            audioLoopInner();
+        } catch (Throwable t) {
+            failFromThread(t);
+        }
+    }
+
+    private void audioLoopInner() {
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         byte[] pcm = new byte[4096];
         long samples = 0;
@@ -429,13 +476,10 @@ public final class ScreenRecordService extends Service {
         while (!outputDone) {
             if (!inputDone) {
                 try {
-                    if (paused && !stopping) {
-                        // Drain and discard while paused: capture keeps flowing
-                        // (no overflow), nothing queued, sample timeline frozen.
-                        audioRecord.read(pcm, 0, pcm.length);
-                    } else {
                     int read = stopping ? 0 : audioRecord.read(pcm, 0, pcm.length);
-                    if (read > 0) {
+                    if (read > 0 && paused) {
+                        // Paused: keep draining the mic but record nothing.
+                    } else if (read > 0) {
                         int index = audioEncoder.dequeueInputBuffer(10000);
                         if (index >= 0) {
                             ByteBuffer input = audioEncoder.getInputBuffer(index);
@@ -454,7 +498,6 @@ public final class ScreenRecordService extends Service {
                                     MediaCodec.BUFFER_FLAG_END_OF_STREAM);
                             inputDone = true;
                         }
-                    }
                     }
                 } catch (IllegalStateException ex) {
                     inputDone = true;
@@ -501,6 +544,38 @@ public final class ScreenRecordService extends Service {
         }
     }
 
+    private void setPaused(boolean pause) {
+        if (pause == paused) return;
+        long now = SystemClock.elapsedRealtime();
+        if (pause) {
+            pauseStartMs = now;
+            paused = true;
+        } else {
+            pausedAccumMs += now - pauseStartMs;
+            paused = false;
+        }
+        postNotification();
+        notifyIsland();
+    }
+
+    private void failFromThread(final Throwable t) {
+        if (stopping) return;
+        handler.post(() -> {
+            toastError("Recording stopped: " + t.getClass().getSimpleName()
+                    + (t.getMessage() == null ? "" : ": " + t.getMessage()));
+            stopRecording();
+        });
+    }
+
+    private void toastError(final String message) {
+        handler.post(() -> {
+            try {
+                android.widget.Toast.makeText(getApplicationContext(), message,
+                        android.widget.Toast.LENGTH_LONG).show();
+            } catch (RuntimeException ignored) { }
+        });
+    }
+
     private static long pcmTimeUs(long samples) {
         return samples * 1_000_000L / AUDIO_SAMPLE_RATE;
     }
@@ -519,8 +594,6 @@ public final class ScreenRecordService extends Service {
     private void stopRecording() {
         if (stopping) return;
         stopping = true;
-        if (recordPill != null) { recordPill.hide(); recordPill = null; }
-        paused = false;
         new Thread(this::finishRecording, "nova-record-finish").start();
     }
 
@@ -563,10 +636,10 @@ public final class ScreenRecordService extends Service {
         }
         recording = false;
         paused = false;
-        timestampOffsetUs = 0;
         notifyIsland();
         handler.removeCallbacksAndMessages(null);
         handler.post(() -> {
+            RecordIsland.hide();
             stopForeground(true);
             stopSelf();
         });
@@ -583,15 +656,23 @@ public final class ScreenRecordService extends Service {
         stopSelf();
     }
 
+    /** Removes the half-written file of a failed start attempt. */
+    private void discardOutput() {
+        try {
+            if (outputUri != null) getContentResolver().delete(outputUri, null, null);
+            else if (outputFile != null) outputFile.delete();
+        } catch (RuntimeException ignored) { }
+    }
+
     private void cleanupAfterFailure() {
+        discardOutput();
+        RecordIsland.hide();
         if (projection != null) {
             try { projection.stop(); } catch (RuntimeException ignored) { }
             projection = null;
         }
-        if (recordPill != null) { recordPill.hide(); recordPill = null; }
         releaseAll();
         recording = false;
-        paused = false;
         notifyIsland();
         handler.removeCallbacksAndMessages(null);
         stopForeground(true);
@@ -658,9 +739,9 @@ public final class ScreenRecordService extends Service {
                 ? new Notification.Builder(this, CHANNEL)
                 : new Notification.Builder(this);
         builder.setSmallIcon(R.drawable.ic_record)
-                .setContentTitle(paused ? "Recording paused" : "Screen recording")
-                .setContentText(paused ? "Paused · " + audioLabel(activeAudio)
-                        : elapsedLabel() + " · " + audioLabel(activeAudio))
+                .setContentTitle("Screen recording")
+                .setContentText((paused ? "Paused · " : "") + elapsedLabel() + " · "
+                        + audioLabel(activeAudio))
                 .setContentIntent(openPi)
                 .setOngoing(true)
                 .setShowWhen(false)
