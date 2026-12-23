@@ -296,8 +296,16 @@ final class RecordIsland {
             sep = 0f;
             return;
         }
-        // Leaving: slides off toward the screen edge when the island expands,
-        // otherwise it simply fades away.
+        if (!exitSlide) {
+            // Absorbed: wind-up on its thread, then it snaps into the island.
+            anim = ValueAnimator.ofFloat(sep, 0f);
+            anim.setDuration(enable ? 640L : 1L);
+            anim.setInterpolator(new android.view.animation.AnticipateInterpolator(1.5f));
+            anim.addUpdateListener(a -> sep = (float) a.getAnimatedValue());
+            anim.start();
+            return;
+        }
+        // Island expanding (seek): the pill slides off toward the screen edge.
         final boolean[] cancelled = {false};
         anim = ValueAnimator.ofFloat(0f, 1f);
         anim.setDuration(enable ? (exitSlide ? 340L : 220L) : 1L);
@@ -370,7 +378,8 @@ final class RecordIsland {
 
             // Neck: a bulge from the island's straight edge that thins out and snaps.
             float d = left;
-            float breakAt = gap * 0.92f;
+            boolean absorbing = sepTarget == 0f && !exitSlide;
+            float breakAt = gap * (absorbing ? 1.9f : 0.92f);
             if (d < breakAt) {
                 float t0 = Math.min(hi, h) * 0.42f;
                 float thin = d <= 0f ? 1f : (float) Math.pow(1f - d / breakAt, 1.05f);
