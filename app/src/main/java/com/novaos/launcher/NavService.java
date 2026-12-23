@@ -1687,7 +1687,7 @@ public class NavService extends AccessibilityService {
                 ApplicationInfo info = pm.getApplicationInfo(packageName, 0);
                 CharSequence appLabel = pm.getApplicationLabel(info);
                 View card = recentCard(packageName, appLabel, pm.getApplicationIcon(info),
-                        count * 48L);
+                        count * 14L);
                 LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                         dp(168), dp(196));
                 params.rightMargin = dp(10);
@@ -1909,8 +1909,8 @@ public class NavService extends AccessibilityService {
         mc.setPivotY(h);
         final View scrim = recentsScrim;
         android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(0f, 1f);
-        final SpringInterpolator spring = open ? new SpringInterpolator(0.72f, 560L) : null;
-        va.setDuration(open ? 560L : 300L);
+        final SpringInterpolator spring = open ? new SpringInterpolator(0.8f, 300L) : null;
+        va.setDuration(open ? 300L : 220L);
         va.setInterpolator(open ? new android.view.animation.LinearInterpolator()
                 : new android.view.animation.AccelerateDecelerateInterpolator());
         va.addUpdateListener(a -> {
@@ -1919,7 +1919,7 @@ public class NavService extends AccessibilityService {
             mc.setScaleX(sx0 + (1f - sx0) * p);
             mc.setScaleY(sy0 + (1f - sy0) * p);
             mc.setTranslationY(ty0 * (1f - p));
-            float c = open ? Math.max(0f, Math.min(1f, (t - 0.3f) / 0.4f))
+            float c = open ? Math.max(0f, Math.min(1f, (t - 0.1f) / 0.3f))
                     : Math.max(0f, Math.min(1f, 1f - t * 2.2f));
             if (recentsMiniScroll != null) recentsMiniScroll.setAlpha(c);
             if (recentsClearBtn != null && !open) recentsClearBtn.setAlpha(c);
