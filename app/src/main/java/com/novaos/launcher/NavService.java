@@ -84,6 +84,8 @@ public class NavService extends AccessibilityService {
     private View recentsPanel;
     private View recentsCard;
     private View recentsMiniCard;
+    private View recentsScrim;
+    private View recentsNavPill;
     private HorizontalScrollView recentsProcScroll;
     private LinearLayout recentsProcList;
     private boolean recentsExtended;
@@ -945,6 +947,7 @@ public class NavService extends AccessibilityService {
             }
             return event.getActionMasked() == MotionEvent.ACTION_MOVE;
         });
+        recentsScrim = scrim;
         overlay.addView(scrim, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -965,14 +968,16 @@ public class NavService extends AccessibilityService {
         recentList = new LinearLayout(this);
         recentList.setOrientation(LinearLayout.HORIZONTAL);
         recentList.setGravity(Gravity.CENTER_VERTICAL);
-        recentList.setPadding(dp(10), dp(34), dp(10), dp(80));
+        recentList.setPadding(dp(8), dp(4), dp(8), dp(8));
+        scroll.setClipToPadding(false);
+        scroll.setClipChildren(false);
         scroll.addView(recentList, new HorizontalScrollView.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
         // Mini window: the bottom gesture line transforms into this floating
         // card holding the recent apps, springing up from the bottom edge.
         LinearLayout miniCard = new LinearLayout(this);
         miniCard.setOrientation(LinearLayout.VERTICAL);
-        miniCard.setBackground(NovaTheme.pill(this, 26, 0xF214181F, 0));
+        miniCard.setBackground(glassBackground());
         miniCard.setElevation(dp(16));
         miniCard.setPadding(dp(8), dp(8), dp(8), dp(6));
         int miniW = Math.min(getResources().getDisplayMetrics().widthPixels - dp(24), dp(460));
@@ -997,7 +1002,7 @@ public class NavService extends AccessibilityService {
                 dp(38), dp(5), Gravity.CENTER));
         miniCard.addView(miniHead);
         miniCard.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(222)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(210)));
 
         ImageView clear = new ImageView(this);
         clear.setImageResource(R.drawable.ic_delete);
@@ -1045,6 +1050,7 @@ public class NavService extends AccessibilityService {
                     Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
             panelNavParams.bottomMargin = dp(14);
             overlay.addView(panelNav, panelNavParams);
+            recentsNavPill = panelNav;
         }
 
         recentsPanel = buildRecentsPanel();
@@ -1071,23 +1077,13 @@ public class NavService extends AccessibilityService {
             recentsClosing = false;
             recentsExtended = false;
             overlay.setAlpha(0f);
-            overlay.animate().alpha(1f).setDuration(160L).start();
+            overlay.animate().alpha(1f).setDuration(90L).start();
             requestImmersive(overlay);
             scheduleImmersiveReapply();
             refreshRecentList();
             if (recentsMiniCard != null) {
                 final View mc = recentsMiniCard;
-                mc.post(() -> {
-                    mc.setPivotX(mc.getWidth() / 2f);
-                    mc.setPivotY(mc.getHeight());
-                    mc.setTranslationY(dp(90));
-                    mc.setScaleX(0.88f);
-                    mc.setScaleY(0.88f);
-                    mc.animate().translationY(0f).scaleX(1f).scaleY(1f)
-                            .setInterpolator(new SpringInterpolator(0.62f, 520L))
-                            .setDuration(520L)
-                            .start();
-                });
+                mc.post(() -> morphRecents(true, null));
             }
         } catch (RuntimeException ex) {
             recentsOverlay = null;
@@ -1360,8 +1356,7 @@ public class NavService extends AccessibilityService {
             if (col == null) continue;
             boolean blocked = procBlocked.contains(pkg);
             java.util.List<String[]> rows = byPkg.get(pkg);
-            col.total.setText(procMb(totals.getOrDefault(pkg, 0L)) + " \u00B7 "
-                    + rows.size() + (rows.size() == 1 ? " process" : " processes"));
+            col.total.setText(procMb(totals.getOrDefault(pkg, 0L)) + (rows.size() > 1 ? " \u00D7" + rows.size() : ""));
             java.util.Set<Integer> live = new java.util.HashSet<>();
             for (String[] r : rows) {
                 int pid = Integer.parseInt(r[1]);
@@ -1369,7 +1364,7 @@ public class NavService extends AccessibilityService {
                 live.add(pid);
                 android.widget.TextView ram = col.ramByPid.get(pid);
                 if (ram != null) {
-                    ram.setText(procMb(rss) + " \u00B7 pid " + pid);
+                    ram.setText(procMb(rss));
                     continue;
                 }
                 View row = buildProcRow(col, pkg, blocked, pid, r[0], rss);
@@ -1400,13 +1395,13 @@ public class NavService extends AccessibilityService {
             if (shown >= 12) break;
             ProcColumn col = buildProcColumn(pkg, procBlocked.contains(pkg), false);
             if (col == null) continue;
-            col.total.setText("No process data");
-            TextView note = new TextView(this);
-            note.setText("Needs Shizuku");
-            note.setTextColor(DIM);
-            note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-            note.setPadding(dp(4), dp(6), dp(4), 0);
-            col.body.addView(note);
+            col.total.setText("\u2014");
+            ImageView note = new ImageView(this);
+            note.setImageResource(R.drawable.ic_proc_block);
+            note.setAlpha(0.4f);
+            note.setContentDescription("Needs Shizuku");
+            note.setPadding(dp(4), dp(8), dp(4), 0);
+            col.body.addView(note, new LinearLayout.LayoutParams(dp(28), dp(32)));
             procColumns.put(pkg, col);
             recentsProcList.addView(col.root);
             loadProcIcon(col, pkg, shown);
@@ -1463,11 +1458,13 @@ public class NavService extends AccessibilityService {
             if (!blocked) {
                 LinearLayout actions = new LinearLayout(this);
                 actions.setPadding(dp(2), dp(8), dp(2), 0);
-                TextView stop = procPill("Stop", false);
+                ImageView stop = procIcon(R.drawable.ic_proc_stop, false);
                 stop.setContentDescription("Stop " + label);
                 LinearLayout.LayoutParams stopLp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 stopLp.rightMargin = dp(6);
+                stopLp.width = dp(36);
+                stopLp.height = dp(28);
                 stop.setLayoutParams(stopLp);
                 stop.setOnClickListener(v -> {
                     if (fullActions) {
@@ -1480,7 +1477,7 @@ public class NavService extends AccessibilityService {
                 });
                 actions.addView(stop);
                 if (fullActions) {
-                    TextView disable = procPill("Disable", true);
+                    ImageView disable = procIcon(R.drawable.ic_proc_block, true);
                     disable.setContentDescription("Disable " + label);
                     disable.setOnClickListener(v -> {
                         NovaShizuku.exec(NavService.this, "pm disable-user --user 0 " + pkg,
@@ -1532,7 +1529,7 @@ public class NavService extends AccessibilityService {
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         labels.addView(name);
         TextView ram = new TextView(this);
-        ram.setText(procMb(rss) + " \u00B7 pid " + pid);
+        ram.setText(procMb(rss));
         ram.setTextColor(DIM);
         ram.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
         ram.setTypeface(NovaType.mono());
@@ -1541,7 +1538,7 @@ public class NavService extends AccessibilityService {
         row.addView(labels, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         if (!blocked) {
-            TextView kill = procPill("Kill", false);
+            ImageView kill = procIcon(R.drawable.ic_proc_kill, false);
             kill.setContentDescription("Kill process " + pid);
             kill.setOnClickListener(v -> {
                 NovaShizuku.exec(NavService.this, "kill " + pid, (ok2, out2) -> { });
@@ -1564,16 +1561,15 @@ public class NavService extends AccessibilityService {
         }, 80L + index * 28L);
     }
 
-    private TextView procPill(String label, boolean strong) {
-        TextView b = new TextView(this);
-        b.setText(label);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-        b.setTypeface(NovaType.strong());
-        b.setGravity(Gravity.CENTER);
-        b.setPadding(dp(10), dp(5), dp(10), dp(5));
-        b.setTextColor(strong ? 0xFFFF8F9E : TEXT);
+    private ImageView procIcon(int res, boolean strong) {
+        ImageView b = new ImageView(this);
+        b.setImageResource(res);
+        b.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        b.setPadding(dp(7), dp(5), dp(7), dp(5));
+        if (strong) b.setColorFilter(0xFFFF8F9E);
         b.setBackground(NovaTheme.pill(this, 14, strong ? 0x22FF8F9E : 0x26FFFFFF, 0));
         b.setClickable(true);
+        b.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(28)));
         Motion.applyPress(b);
         return b;
     }
@@ -1640,10 +1636,10 @@ public class NavService extends AccessibilityService {
                 View card = recentCard(packageName, appLabel, pm.getApplicationIcon(info),
                         count * 48L);
                 LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                        dp(170), dp(210));
+                        dp(168), dp(196));
                 params.rightMargin = dp(10);
-                params.topMargin = dp(6);
-                params.bottomMargin = dp(6);
+                params.topMargin = dp(2);
+                params.bottomMargin = dp(2);
                 recentList.addView(card, params);
                 count++;
             } catch (PackageManager.NameNotFoundException ignored) {
@@ -1842,6 +1838,52 @@ public class NavService extends AccessibilityService {
     /** User-initiated close (swipe down / back / toggle): fade and sink out in
      *  one 180ms shot, then detach. A second close request while the animation
      *  runs finishes it synchronously instead of stacking another one. */
+    /** The Recents card is born from (open) and absorbed back into (close) the
+     *  nav UI: the gesture line, or the docked button pill. Scale + slide from
+     *  that rect, content fading in once the shape has grown. */
+    private void morphRecents(final boolean open, final Runnable end) {
+        final View mc = recentsMiniCard;
+        if (mc == null || mc.getWidth() == 0) { if (end != null) end.run(); return; }
+        final int w = mc.getWidth(), h = mc.getHeight();
+        final float ow, oh, ty0;
+        if (isGestureNavigation() || recentsNavPill == null || recentsNavPill.getWidth() == 0) {
+            ow = dp(124); oh = dp(6); ty0 = dp(22 - 8);
+        } else {
+            ow = recentsNavPill.getWidth(); oh = recentsNavPill.getHeight(); ty0 = dp(88 - 14);
+        }
+        final float sx0 = Math.min(1f, ow / w), sy0 = Math.min(1f, oh / h);
+        mc.setPivotX(w / 2f);
+        mc.setPivotY(h);
+        final View scrim = recentsScrim;
+        android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        final SpringInterpolator spring = open ? new SpringInterpolator(0.72f, 560L) : null;
+        va.setDuration(open ? 560L : 300L);
+        va.setInterpolator(open ? new android.view.animation.LinearInterpolator()
+                : new android.view.animation.AccelerateDecelerateInterpolator());
+        va.addUpdateListener(a -> {
+            float t = (float) a.getAnimatedValue();
+            float p = open ? spring.getInterpolation(t) : 1f - t;
+            mc.setScaleX(sx0 + (1f - sx0) * p);
+            mc.setScaleY(sy0 + (1f - sy0) * p);
+            mc.setTranslationY(ty0 * (1f - p));
+            float c = open ? Math.max(0f, Math.min(1f, (t - 0.3f) / 0.4f))
+                    : Math.max(0f, Math.min(1f, 1f - t * 2.2f));
+            if (recentsMiniScroll != null) recentsMiniScroll.setAlpha(c);
+            if (recentsClearBtn != null && !open) recentsClearBtn.setAlpha(c);
+            if (scrim != null) scrim.setAlpha(open ? Math.min(1f, t * 2f) : 1f - t);
+        });
+        va.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator an) {
+                if (end != null) end.run();
+            }
+        });
+        mc.setScaleX(open ? sx0 : 1f);
+        mc.setScaleY(open ? sy0 : 1f);
+        mc.setTranslationY(open ? ty0 : 0f);
+        if (open && recentsMiniScroll != null) recentsMiniScroll.setAlpha(0f);
+        va.start();
+    }
+
     private void removeRecents() {
         final View overlay = recentsOverlay;
         if (overlay == null) return;
@@ -1858,6 +1900,14 @@ public class NavService extends AccessibilityService {
         recentsClosing = true;
         final int generation = ++recentsCloseGeneration;
         overlay.animate().cancel();
+        if (!recentsExtended && recentsMiniCard != null && recentsMiniCard.getWidth() > 0) {
+            morphRecents(false, () -> {
+                if (generation != recentsCloseGeneration || recentsOverlay != overlay) return;
+                recentsClosing = false;
+                detachRecents(overlay);
+            });
+            return;
+        }
         overlay.animate().alpha(0f).translationY(dp(28)).scaleX(0.98f).scaleY(0.98f)
                 .setDuration(180L)
                 .withEndAction(() -> {
@@ -1882,6 +1932,8 @@ public class NavService extends AccessibilityService {
         recentsPanel = null;
         recentsCard = null;
         recentsMiniCard = null;
+        recentsScrim = null;
+        recentsNavPill = null;
         recentsProcScroll = null;
         recentsProcList = null;
         procColumns.clear();
