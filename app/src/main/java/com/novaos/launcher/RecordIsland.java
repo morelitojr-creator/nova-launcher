@@ -78,6 +78,8 @@ final class RecordIsland {
     private boolean controlsShown;
     private int appliedX = Integer.MIN_VALUE;
     private int appliedY = Integer.MIN_VALUE;
+    private int lastWantX = Integer.MIN_VALUE;
+    private int lastWantY = Integer.MIN_VALUE;
     private long unstableAt;
     private long lastLabelAt;
     private Rect lastRect;
@@ -239,9 +241,13 @@ final class RecordIsland {
             wantX = leftSide ? r.left - gap - pillW : r.right + gap;
             wantY = r.centerY() - pillH / 2;
         }
-        if (!pillWanted || wantX != appliedX || wantY != appliedY) {
+        if (!pillWanted || wantX != lastWantX || wantY != lastWantY) {
             unstableAt = now;
-            if (controlsShown) showControls(false);
+            lastWantX = wantX;
+            lastWantY = wantY;
+            if (controlsShown && (!pillWanted || wantX != appliedX || wantY != appliedY)) {
+                showControls(false);
+            }
         }
         if (pillWanted && sep >= 0.9f && now - unstableAt >= 140L) {
             if (wantX != appliedX || wantY != appliedY) {
