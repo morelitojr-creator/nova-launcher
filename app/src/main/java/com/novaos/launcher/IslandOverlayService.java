@@ -89,7 +89,7 @@ public final class IslandOverlayService extends Service {
     private TextView islandRecTimer;
     private ImageView islandRecDot;
     private ImageView islandRecPause;
-    private LinearLayout qcSection;
+    private android.widget.ScrollView qcSection;
     private LinearLayout qcTilesBox;
     private SeekBar qcBrightnessBar;
     private LinearLayout qcVolumeRow;
@@ -1836,11 +1836,15 @@ public final class IslandOverlayService extends Service {
         return visible;
     }
 
-    private LinearLayout buildQcSection() {
+    private boolean qcLandscape() {
+        return getResources().getConfiguration().orientation
+                == Configuration.ORIENTATION_LANDSCAPE;
+    }
+
+    private android.widget.ScrollView buildQcSection() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(4), dp(10), dp(4), dp(2));
-        box.setVisibility(View.GONE);
         qcTilesBox = new LinearLayout(this);
         qcTilesBox.setOrientation(LinearLayout.VERTICAL);
         box.addView(qcTilesBox);
@@ -1933,7 +1937,10 @@ public final class IslandOverlayService extends Service {
                 Gravity.CENTER_HORIZONTAL);
         moreLp.topMargin = dp(8);
         box.addView(qcMoreBtn, moreLp);
-        return box;
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.setVisibility(View.GONE);
+        scroll.addView(box);
+        return scroll;
     }
 
     private TextView qcSliderLabel(String text) {
@@ -1952,9 +1959,10 @@ public final class IslandOverlayService extends Service {
         qcTilesBox.removeAllViews();
         qcTileRoots.clear();
         int limit = qcInlineMore ? visible.size() : Math.min(8, visible.size());
+        int perRow = qcLandscape() ? 6 : 4;
         LinearLayout row = null;
         for (int i = 0; i < limit; i++) {
-            if (i % 4 == 0) {
+            if (i % perRow == 0) {
                 row = new LinearLayout(this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 qcTilesBox.addView(row, new LinearLayout.LayoutParams(
@@ -1968,8 +1976,8 @@ public final class IslandOverlayService extends Service {
             lp.setMargins(dp(3), dp(3), dp(3), dp(3));
             row.addView(tile, lp);
         }
-        if (row != null && limit % 4 != 0) {
-            for (int i = limit % 4; i < 4; i++) {
+        if (row != null && limit % perRow != 0) {
+            for (int i = limit % perRow; i < perRow; i++) {
                 row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
             }
         }
@@ -1982,8 +1990,10 @@ public final class IslandOverlayService extends Service {
         LinearLayout tile = new LinearLayout(this);
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setGravity(Gravity.CENTER_HORIZONTAL);
-        tile.setPadding(dp(4), dp(10), dp(4), dp(8));
-        tile.setMinimumHeight(dp(76));
+        boolean land = qcLandscape();
+        tile.setPadding(dp(land ? 3 : 4), dp(land ? 6 : 10), dp(land ? 3 : 4), dp(land ? 6 : 8));
+        tile.setMinimumHeight(dp(land ? 50 : 76));
+        int iconSz = dp(land ? 17 : 22);
         tile.setClickable(true);
         Motion.applyPress(tile);
         tile.setOnClickListener(v -> qcRunTile(id));
@@ -1992,18 +2002,18 @@ public final class IslandOverlayService extends Service {
         ImageView icon = new ImageView(this);
         icon.setImageResource(qcIconOf(id));
         icon.setTag("icon");
-        iconWrap.addView(icon, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+        iconWrap.addView(icon, new FrameLayout.LayoutParams(iconSz, iconSz, Gravity.CENTER));
         android.widget.ProgressBar spin = new android.widget.ProgressBar(this);
         spin.setTag("spin");
         spin.setVisibility(View.GONE);
-        iconWrap.addView(spin, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+        iconWrap.addView(spin, new FrameLayout.LayoutParams(iconSz, iconSz, Gravity.CENTER));
         tile.addView(iconWrap, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView label = new TextView(this);
         label.setTag("label");
         label.setText(qcTitleOf(id));
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, land ? 9.5f : 11f);
         label.setTypeface(Typeface.DEFAULT_BOLD);
         label.setGravity(Gravity.CENTER);
         label.setMaxLines(1);
@@ -2013,7 +2023,7 @@ public final class IslandOverlayService extends Service {
 
         TextView sub = new TextView(this);
         sub.setTag("sub");
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, land ? 8f : 9f);
         sub.setGravity(Gravity.CENTER);
         sub.setMaxLines(1);
         sub.setEllipsize(TextUtils.TruncateAt.END);
@@ -2025,7 +2035,7 @@ public final class IslandOverlayService extends Service {
     private void refreshQcTiles() {
         if (qcSection == null || qcTilesBox == null) return;
         java.util.List<String> visible = qcVisibleOrder();
-        String key = TextUtils.join(",", visible) + "|" + qcInlineMore;
+        String key = TextUtils.join(",", visible) + "|" + qcInlineMore + "|" + qcLandscape();
         if (!key.equals(qcOrderKey)) {
             buildQcTiles(visible);
             qcOrderKey = key;
@@ -2038,6 +2048,18 @@ public final class IslandOverlayService extends Service {
             qcVolumeRow.setVisibility(qcInlineMore ? View.VISIBLE : View.GONE);
         }
         if (!qcSliderDragging) syncQcSliders();
+        if (qcSection != null) {
+            ViewGroup.LayoutParams lp = qcSection.getLayoutParams();
+            if (lp != null) {
+                int want = qcLandscape()
+                        ? dp(qcInlineMore ? 228 : 188)
+                        : ViewGroup.LayoutParams.WRAP_CONTENT;
+                if (lp.height != want) {
+                    lp.height = want;
+                    qcSection.setLayoutParams(lp);
+                }
+            }
+        }
     }
 
     private void restyleQcTile(String id, LinearLayout root) {
@@ -2626,9 +2648,14 @@ public final class IslandOverlayService extends Service {
             int compactWidth = island.getMeasuredWidth();
             compactHeight = island.getMeasuredHeight();
             applyExpandedRows(expanded);
-            island.measure(View.MeasureSpec.makeMeasureSpec(screenWidth, View.MeasureSpec.AT_MOST),
+            int maxExpandedW = screenWidth;
+            if (getResources().getConfiguration().orientation
+                    == Configuration.ORIENTATION_LANDSCAPE) {
+                maxExpandedW = Math.min(screenWidth, dp(460) + dp(16));
+            }
+            island.measure(View.MeasureSpec.makeMeasureSpec(maxExpandedW, View.MeasureSpec.AT_MOST),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-            endWidth = expanded ? Math.max(compactWidth, screenWidth - dp(16)) : compactWidth;
+            endWidth = expanded ? Math.max(compactWidth, maxExpandedW - dp(16)) : compactWidth;
             endHeight = expanded ? island.getMeasuredHeight() : compactHeight;
         }
         // Expand upward (seek/expanded grows toward the bezel instead of
