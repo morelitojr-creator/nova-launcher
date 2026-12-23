@@ -83,6 +83,7 @@ public class NavService extends AccessibilityService {
     private View recentsClearBtn;
     private View recentsPanel;
     private View recentsCard;
+    private View recentsMiniCard;
     private HorizontalScrollView recentsProcScroll;
     private LinearLayout recentsProcList;
     private boolean recentsExtended;
@@ -927,9 +928,9 @@ public class NavService extends AccessibilityService {
             gestureHandle.setVisibility(View.INVISIBLE);
         }
         FrameLayout overlay = new FrameLayout(this);
-        overlay.setBackgroundResource(R.drawable.nova_wallpaper);
+        // Floating windows over the current app: no fullscreen sheet.
         View scrim = new View(this);
-        scrim.setBackgroundColor(0x33000000);
+        scrim.setBackgroundColor(0x26000000);
         final float[] scrimDownY = {0f};
         scrim.setOnTouchListener((v, event) -> {
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
@@ -967,9 +968,36 @@ public class NavService extends AccessibilityService {
         recentList.setPadding(dp(10), dp(34), dp(10), dp(80));
         scroll.addView(recentList, new HorizontalScrollView.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        overlay.addView(scroll, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // Mini window: the bottom gesture line transforms into this floating
+        // card holding the recent apps, springing up from the bottom edge.
+        LinearLayout miniCard = new LinearLayout(this);
+        miniCard.setOrientation(LinearLayout.VERTICAL);
+        miniCard.setBackground(NovaTheme.pill(this, 26, 0xF214181F, 0));
+        miniCard.setElevation(dp(16));
+        miniCard.setPadding(dp(8), dp(8), dp(8), dp(6));
+        int miniW = Math.min(getResources().getDisplayMetrics().widthPixels - dp(24), dp(460));
+        FrameLayout.LayoutParams miniLp = new FrameLayout.LayoutParams(
+                miniW, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        miniLp.bottomMargin = isGestureNavigation() ? dp(22) : dp(88);
+        overlay.addView(miniCard, miniLp);
+        recentsMiniCard = miniCard;
         recentsMiniScroll = scroll;
+
+        FrameLayout miniHead = new FrameLayout(this);
+        miniHead.setClipChildren(false);
+        miniHead.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
+        View miniGrab = new View(this);
+        GradientDrawable miniGrabBg = new GradientDrawable();
+        miniGrabBg.setCornerRadius(dp(3));
+        miniGrabBg.setColor(0x66FFFFFF);
+        miniGrab.setBackground(miniGrabBg);
+        miniHead.addView(miniGrab, new FrameLayout.LayoutParams(
+                dp(38), dp(5), Gravity.CENTER));
+        miniCard.addView(miniHead);
+        miniCard.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(222)));
 
         ImageView clear = new ImageView(this);
         clear.setImageResource(R.drawable.ic_delete);
@@ -980,11 +1008,8 @@ public class NavService extends AccessibilityService {
         clear.setContentDescription("Clear all recent apps");
         Motion.applyPress(clear);
         clear.setOnClickListener(v -> clearRecentListAnimated());
-        FrameLayout.LayoutParams clearParams = new FrameLayout.LayoutParams(
-                dp(46), dp(46), Gravity.BOTTOM | Gravity.END);
-        clearParams.rightMargin = dp(16);
-        clearParams.bottomMargin = dp(78);
-        overlay.addView(clear, clearParams);
+        miniHead.addView(clear, new FrameLayout.LayoutParams(
+                dp(34), dp(34), Gravity.CENTER_VERTICAL | Gravity.END));
         clear.setTranslationY(dp(36));
         clear.setAlpha(0f);
         clear.animate().translationY(0f).alpha(1f)
@@ -1050,6 +1075,20 @@ public class NavService extends AccessibilityService {
             requestImmersive(overlay);
             scheduleImmersiveReapply();
             refreshRecentList();
+            if (recentsMiniCard != null) {
+                final View mc = recentsMiniCard;
+                mc.post(() -> {
+                    mc.setPivotX(mc.getWidth() / 2f);
+                    mc.setPivotY(mc.getHeight());
+                    mc.setTranslationY(dp(90));
+                    mc.setScaleX(0.88f);
+                    mc.setScaleY(0.88f);
+                    mc.animate().translationY(0f).scaleX(1f).scaleY(1f)
+                            .setInterpolator(new SpringInterpolator(0.62f, 520L))
+                            .setDuration(520L)
+                            .start();
+                });
+            }
         } catch (RuntimeException ex) {
             recentsOverlay = null;
             recentList = null;
@@ -1074,11 +1113,11 @@ public class NavService extends AccessibilityService {
         card.setElevation(dp(16));
         card.setPadding(dp(6), dp(8), dp(6), dp(10));
         int screenW = getResources().getDisplayMetrics().widthPixels;
-        int cardW = Math.min(screenW - dp(24), dp(420));
+        int cardW = Math.min(screenW - dp(24), dp(460));
         FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
                 cardW, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        cardLp.topMargin = dp(40);
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        cardLp.bottomMargin = dp(20);
         panel.addView(card, cardLp);
         recentsCard = card;
 
@@ -1136,10 +1175,17 @@ public class NavService extends AccessibilityService {
         if (recentsExtended || recentsOverlay == null || recentsPanel == null) return;
         recentsExtended = true;
         final View panel = recentsPanel;
+        if (recentsMiniCard != null) {
+            final View mc = recentsMiniCard;
+            mc.animate().cancel();
+            mc.setPivotX(mc.getWidth() / 2f);
+            mc.setPivotY(mc.getHeight());
+            mc.animate().alpha(0f).scaleX(0.92f).scaleY(0.92f).setDuration(160L)
+                    .withEndAction(() -> mc.setVisibility(View.GONE)).start();
+        }
         if (recentsMiniScroll != null) {
             recentsMiniScroll.animate().cancel();
-            recentsMiniScroll.animate().alpha(0f).setDuration(140L)
-                    .withEndAction(() -> recentsMiniScroll.setVisibility(View.GONE)).start();
+            recentsMiniScroll.setAlpha(1f);
         }
         if (recentsClearBtn != null) {
             recentsClearBtn.animate().cancel();
@@ -1147,15 +1193,27 @@ public class NavService extends AccessibilityService {
         }
         panel.setVisibility(View.VISIBLE);
         final View card = recentsCard;
+        float fromScaleX = 0.85f;
+        float fromScaleY = 0.7f;
+        if (card != null && recentsMiniCard != null
+                && card.getWidth() > 0 && card.getHeight() > 0
+                && recentsMiniCard.getWidth() > 0 && recentsMiniCard.getHeight() > 0) {
+            fromScaleX = Math.max(0.55f, Math.min(1f,
+                    (float) recentsMiniCard.getWidth() / Math.max(1, card.getWidth())));
+            fromScaleY = Math.max(0.55f, Math.min(1f,
+                    (float) recentsMiniCard.getHeight() / Math.max(1, card.getHeight())));
+        }
         if (card != null) {
+            final float fsx = fromScaleX;
+            final float fsy = fromScaleY;
             card.animate().cancel();
             card.post(() -> {
                 card.setPivotX(card.getWidth() / 2f);
                 card.setPivotY(card.getHeight());
-                card.setTranslationY(dp(56));
-                card.setScaleX(0.92f);
-                card.setScaleY(0.92f);
-                card.setAlpha(0.95f);
+                card.setTranslationY(dp(24));
+                card.setScaleX(fsx);
+                card.setScaleY(fsy);
+                card.setAlpha(0.9f);
                 card.animate().translationY(0f).scaleX(1f).scaleY(1f).alpha(1f)
                         .setInterpolator(new SpringInterpolator(0.62f, 440L))
                         .setDuration(440L)
@@ -1193,11 +1251,26 @@ public class NavService extends AccessibilityService {
                 panel.setVisibility(View.GONE);
             }
         }
+        if (recentsMiniCard != null) {
+            final View mc = recentsMiniCard;
+            mc.animate().cancel();
+            mc.setVisibility(View.VISIBLE);
+            mc.post(() -> {
+                mc.setPivotX(mc.getWidth() / 2f);
+                mc.setPivotY(mc.getHeight());
+                mc.setTranslationY(dp(40));
+                mc.setScaleX(0.92f);
+                mc.setScaleY(0.92f);
+                mc.setAlpha(0f);
+                mc.animate().translationY(0f).scaleX(1f).scaleY(1f).alpha(1f)
+                        .setInterpolator(new SpringInterpolator(0.7f, 360L))
+                        .setDuration(360L)
+                        .start();
+            });
+        }
         if (recentsMiniScroll != null) {
             recentsMiniScroll.animate().cancel();
-            recentsMiniScroll.setVisibility(View.VISIBLE);
-            recentsMiniScroll.setAlpha(0f);
-            recentsMiniScroll.animate().alpha(1f).setDuration(160L).start();
+            recentsMiniScroll.setAlpha(1f);
         }
         if (recentsClearBtn != null) {
             recentsClearBtn.animate().cancel();
@@ -1692,9 +1765,9 @@ public class NavService extends AccessibilityService {
         // below the screen bottom with a slight overshoot settle, like
         // the split-off recording island's emergence.
         card.setPivotY(dp(210));
-        card.setTranslationY(dp(330));
-        card.setScaleX(0.8f);
-        card.setScaleY(0.8f);
+        card.setTranslationY(dp(110));
+        card.setScaleX(0.9f);
+        card.setScaleY(0.9f);
         card.setAlpha(0f);
         card.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
                 .setInterpolator(new SpringInterpolator(0.62f, 560L))
@@ -1808,6 +1881,7 @@ public class NavService extends AccessibilityService {
         recentsClearBtn = null;
         recentsPanel = null;
         recentsCard = null;
+        recentsMiniCard = null;
         recentsProcScroll = null;
         recentsProcList = null;
         procColumns.clear();
