@@ -299,8 +299,8 @@ final class RecordIsland {
         if (!exitSlide) {
             // Absorbed: wind-up on its thread, then it snaps into the island.
             anim = ValueAnimator.ofFloat(sep, 0f);
-            anim.setDuration(enable ? 640L : 1L);
-            anim.setInterpolator(new android.view.animation.AnticipateInterpolator(1.5f));
+            anim.setDuration(enable ? 560L : 1L);
+            anim.setInterpolator(new AccelerateDecelerateInterpolator());
             anim.addUpdateListener(a -> sep = (float) a.getAnimatedValue());
             anim.start();
             return;
@@ -368,10 +368,21 @@ final class RecordIsland {
 
             float hi = r.height();
             // Pill: starts as a small bead inside the island edge, squashed, then fills out.
-            float rise = Math.min(1f, p * 1.8f);
-            float h = pillH * (0.4f + 0.6f * rise) * (exitSlide ? 1f : 1f - 0.35f * exit);
-            float grow = Math.max(0f, Math.min(1f, (p - 0.12f) / 0.88f));
-            float w = pillH * 0.8f + (pillW - pillH * 0.8f) * grow;
+            boolean absorbingShape = sepTarget == 0f && !exitSlide;
+            float h;
+            float w;
+            if (absorbingShape) {
+                // Drawn in like liquid: full height all the way, the trailing end
+                // pulls in toward the island until only a bead is left to merge.
+                h = pillH;
+                float squeeze = Math.max(0f, Math.min(1f, (p - 0.15f) / 0.6f));
+                w = pillH + (pillW - pillH) * squeeze;
+            } else {
+                float rise = Math.min(1f, p * 1.8f);
+                h = pillH * (0.4f + 0.6f * rise);
+                float grow = Math.max(0f, Math.min(1f, (p - 0.12f) / 0.88f));
+                w = pillH * 0.8f + (pillW - pillH * 0.8f) * grow;
+            }
             float left = -pillH * 0.6f + (gap + pillH * 0.6f) * p;
             rect.set(left, -h / 2f, left + w, h / 2f);
             canvas.drawRoundRect(rect, h / 2f, h / 2f, paint);
