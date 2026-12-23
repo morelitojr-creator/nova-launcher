@@ -90,6 +90,16 @@ public class NavService extends AccessibilityService {
     private LinearLayout recentsProcList;
     private boolean recentsExtended;
     private boolean procInFlight;
+    private final java.util.Map<String, Long> procHidden = new java.util.HashMap<>();
+    private boolean procHideActive(String key) {
+        Long until = procHidden.get(key);
+        if (until == null) return false;
+        if (until < android.os.SystemClock.uptimeMillis()) { procHidden.remove(key); return false; }
+        return true;
+    }
+    private boolean procProtected(String pkg) {
+        return pkg.equals(getPackageName()) || pkg.equals("android");
+    }
     private java.util.Set<String> procInstalled;
     private java.util.Set<String> procBlocked;
     private final java.util.Map<String, ProcColumn> procColumns = new java.util.HashMap<>();
@@ -1312,7 +1322,8 @@ public class NavService extends AccessibilityService {
             if (rss <= 0) continue;
             String procName = parts[2];
             String pkg = resolveProcPackage(procName);
-            if (pkg == null) continue;
+            if (pkg == null) pkg = "android";
+            if (procHideActive("pkg:" + pkg) || procHideActive("pid:" + pid)) continue;
             java.util.List<String[]> rows = byPkg.get(pkg);
             if (rows == null) {
                 rows = new ArrayList<>();
@@ -1338,7 +1349,7 @@ public class NavService extends AccessibilityService {
             for (String pkg : pkgs) {
                 ProcColumn col = procColumns.get(pkg);
                 if (col == null) {
-                    col = buildProcColumn(pkg, procBlocked.contains(pkg), true);
+                    col = buildProcColumn(pkg, procProtected(pkg), true);
                     if (col == null) continue;
                     procColumns.put(pkg, col);
                     loadProcIcon(col, pkg, ci);
@@ -1354,7 +1365,7 @@ public class NavService extends AccessibilityService {
         for (String pkg : pkgs) {
             ProcColumn col = procColumns.get(pkg);
             if (col == null) continue;
-            boolean blocked = procBlocked.contains(pkg);
+            boolean blocked = procProtected(pkg);
             java.util.List<String[]> rows = byPkg.get(pkg);
             col.total.setText(procMb(totals.getOrDefault(pkg, 0L)) + (rows.size() > 1 ? " \u00D7" + rows.size() : ""));
             java.util.Set<Integer> live = new java.util.HashSet<>();
@@ -1467,16 +1478,18 @@ public class NavService extends AccessibilityService {
                 stopLp.height = dp(28);
                 stop.setLayoutParams(stopLp);
                 stop.setOnClickListener(v -> {
+                    procHidden.put("pkg:" + pkg, android.os.SystemClock.uptimeMillis() + 4000L);
+                    dropProcColumn(col);
                     if (fullActions) {
-                        NovaShizuku.exec(NavService.this, "am force-stop " + pkg,
-                                (ok2, out2) -> { });
+                        NovaShizuku.exec(NavService.this,
+                                "(am force-stop " + pkg + " >/dev/null 2>&1 &)", (ok2, out2) -> { });
                     } else {
                         stopPackage(pkg);
                     }
-                    handler.postDelayed(NavService.this::sampleProcesses, 600L);
+                    handler.postDelayed(NavService.this::sampleProcesses, 1200L);
                 });
                 actions.addView(stop);
-                if (fullActions) {
+                if (fullActions && !procBlocked.contains(pkg)) {
                     ImageView disable = procIcon(R.drawable.ic_proc_block, true);
                     disable.setContentDescription("Disable " + label);
                     disable.setOnClickListener(v -> {
@@ -1508,6 +1521,17 @@ public class NavService extends AccessibilityService {
         }
     }
 
+    private void dropProcColumn(final ProcColumn col) {
+        if (col == null || col.root == null) return;
+        final View root = col.root;
+        root.animate().cancel();
+        root.animate().alpha(0f).translationY(-dp(10)).setDuration(140L).withEndAction(() -> {
+            if (root.getParent() instanceof ViewGroup) ((ViewGroup) root.getParent()).removeView(root);
+            procColumns.remove(col.pkg);
+            procOrderKey = null;
+        }).start();
+    }
+
     private View buildProcRow(ProcColumn col, String pkg, boolean blocked,
                               final int pid, String procName, long rss) {
         LinearLayout row = new LinearLayout(this);
@@ -1537,12 +1561,16 @@ public class NavService extends AccessibilityService {
         col.ramByPid.put(pid, ram);
         row.addView(labels, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        if (!blocked) {
+        {
             ImageView kill = procIcon(R.drawable.ic_proc_kill, false);
             kill.setContentDescription("Kill process " + pid);
             kill.setOnClickListener(v -> {
-                NovaShizuku.exec(NavService.this, "kill " + pid, (ok2, out2) -> { });
-                handler.postDelayed(NavService.this::sampleProcesses, 500L);
+                procHidden.put("pid:" + pid, android.os.SystemClock.uptimeMillis() + 4000L);
+                col.rowByPid.remove(pid);
+                col.ramByPid.remove(pid);
+                if (row.getParent() instanceof ViewGroup) ((ViewGroup) row.getParent()).removeView(row);
+                NovaShizuku.exec(NavService.this, "(kill -9 " + pid + " >/dev/null 2>&1 &)", (ok2, out2) -> { });
+                handler.postDelayed(NavService.this::sampleProcesses, 1200L);
             });
             row.addView(kill);
         }
