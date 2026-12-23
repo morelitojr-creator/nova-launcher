@@ -566,7 +566,7 @@ public final class IslandOverlayService extends Service {
         int flags = touchable
                 ? lp.flags & ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                 : lp.flags | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-        int x = islandXOffset();
+        int x = islandXOffset() - Math.round(recShift);
         if (lp.width == w && lp.height == h && lp.y == y && lp.x == x && lp.flags == flags) return;
         lp.width = w;
         lp.height = h;
@@ -589,6 +589,36 @@ public final class IslandOverlayService extends Service {
         s.island.getLocationOnScreen(loc);
         return new android.graphics.Rect(loc[0], loc[1],
                 loc[0] + s.island.getWidth(), loc[1] + s.island.getHeight());
+    }
+
+    private float recShift;
+    private android.animation.ValueAnimator recShiftAnim;
+
+    /** Slides the island left so it and the recording pill sit centred as a pair. */
+    static void setRecordShift(float px) {
+        IslandOverlayService s = instance;
+        if (s != null) s.animateRecShift(px);
+    }
+
+    private void animateRecShift(float to) {
+        if (island == null || Math.abs(to - recShift) < 1f) return;
+        if (recShiftAnim != null) recShiftAnim.cancel();
+        recShiftAnim = android.animation.ValueAnimator.ofFloat(recShift, to);
+        recShiftAnim.setDuration(android.animation.ValueAnimator.areAnimatorsEnabled() ? 420L : 1L);
+        recShiftAnim.setInterpolator(to > recShift
+                ? new DecelerateInterpolator(1.8f)
+                : new android.view.animation.AccelerateDecelerateInterpolator());
+        recShiftAnim.addUpdateListener(a -> {
+            recShift = (float) a.getAnimatedValue();
+            if (island != null) island.setTranslationX(-recShift);
+        });
+        recShiftAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator animation) {
+                handler.removeCallbacks(syncTouch);
+                handler.post(syncTouch);
+            }
+        });
+        recShiftAnim.start();
     }
 
     /** True while the island is showing its expanded rows. */

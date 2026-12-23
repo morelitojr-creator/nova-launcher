@@ -216,6 +216,7 @@ final class RecordIsland {
         if (want != sepTarget) {
             sepTarget = want;
             animateTo(want);
+            IslandOverlayService.setRecordShift(want == 1f ? (gap + pillW) / 2f : 0f);
         }
 
         int sw = context.getResources().getDisplayMetrics().widthPixels;
@@ -298,6 +299,7 @@ final class RecordIsland {
     private void finish() {
         if (!attached) return;
         attached = false;
+        IslandOverlayService.setRecordShift(0f);
         Choreographer.getInstance().removeFrameCallback(frame);
         if (anim != null) anim.cancel();
         try { wm.removeView(controls); } catch (RuntimeException ignored) { }
