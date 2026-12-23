@@ -39,6 +39,15 @@ import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.net.Uri;
+import android.widget.ProgressBar;
+import android.media.AudioManager;
+import android.hardware.camera2.CameraManager;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraAccessException;
+import android.content.res.Configuration;
+import android.net.wifi.WifiManager;
+import android.bluetooth.BluetoothAdapter;
 
 import java.util.ArrayList;
 
@@ -80,6 +89,29 @@ public final class IslandOverlayService extends Service {
     private TextView islandRecTimer;
     private ImageView islandRecDot;
     private ImageView islandRecPause;
+    private LinearLayout qcSection;
+    private LinearLayout qcTilesBox;
+    private SeekBar qcBrightnessBar;
+    private LinearLayout qcVolumeRow;
+    private SeekBar qcVolumeBar;
+    private TextView qcMoreBtn;
+    private boolean qcInlineMore;
+    private boolean qcInlineShown;
+    private boolean qcSliderDragging;
+    private String qcOrderKey;
+    private final java.util.Map<String, LinearLayout> qcTileRoots = new java.util.HashMap<>();
+    private final java.util.Set<String> qcBusy = new java.util.LinkedHashSet<>();
+    private CameraManager qcCam;
+    private String qcTorchId;
+    private volatile boolean qcTorchOn;
+    private final CameraManager.TorchCallback qcTorchCb = new CameraManager.TorchCallback() {
+        @Override public void onTorchModeChanged(String id, boolean enabled) {
+            if (id != null && id.equals(qcTorchId)) {
+                qcTorchOn = enabled;
+                if (islandExpanded) refreshQcTiles();
+            }
+        }
+    };
     private android.widget.HorizontalScrollView islandCustomScroll;
     private android.widget.FrameLayout islandCustomWrap;
     private LinearLayout islandMusicRow;
@@ -354,6 +386,10 @@ public final class IslandOverlayService extends Service {
         running = true;
         instance = this;
         Motion.setPowerSaver(QuickControls.batterySaver(this));
+        findQcTorch();
+        if (qcCam != null && qcTorchId != null) {
+            try { qcCam.registerTorchCallback(qcTorchCb, handler); } catch (RuntimeException ignored) { }
+        }
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         updateBattery(registerReceiver(batteryReceiver,
                 new IntentFilter(Intent.ACTION_BATTERY_CHANGED)));
@@ -399,6 +435,9 @@ public final class IslandOverlayService extends Service {
             try { unregisterReceiver(batteryReceiver); } catch (RuntimeException ignored) { }
             try { unregisterReceiver(islandReceiver); } catch (RuntimeException ignored) { }
             receiversRegistered = false;
+        }
+        if (qcCam != null && qcTorchId != null) {
+            try { qcCam.unregisterTorchCallback(qcTorchCb); } catch (RuntimeException ignored) { }
         }
         removeIsland();
         super.onDestroy();
@@ -573,6 +612,14 @@ public final class IslandOverlayService extends Service {
             w = island.getWidth();
             h = island.getHeight();
             y = islandChildLp.topMargin;
+            if (islandMerged) {
+                // Generous hit area around the bezel circle: the visible
+                // circle is cropped by the screen top, so an exact-size
+                // window is nearly impossible to grab reliably.
+                w = Math.max(w, dp(84));
+                h = Math.max(h, dp(56));
+                y = Math.max(0, y - dp(9));
+            }
             touchable = true;
         }
         WindowManager.LayoutParams lp = islandTouchLp;
@@ -1010,6 +1057,8 @@ public final class IslandOverlayService extends Service {
         islandSeekRow.addView(islandSeekDur);
         island.addView(islandSeekRow);
         island.addView(islandControls);
+        qcSection = buildQcSection();
+        island.addView(qcSection);
         // Recording controls live inside the island while it is expanded; the separate
         // recording pill folds back into it.
         islandRecRow = new LinearLayout(this);
@@ -1198,9 +1247,10 @@ public final class IslandOverlayService extends Service {
                 if (!excl && rr != null && rr.contains((int) event.getRawX(), (int) event.getRawY())) excl = true;
                 touchDownExcluded[0] = excl;
             }
-            if (act == MotionEvent.ACTION_UP && !touchDownExcluded[0]) {
+            if (act == MotionEvent.ACTION_UP) {
                 float dx = event.getRawX() - touchDownRaw[0];
                 float dy = event.getRawY() - touchDownRaw[1];
+                if (!touchDownExcluded[0]) {
                 if (Math.abs(dx) > dp(40) && Math.abs(dx) > Math.abs(dy) * 1.2f) {
                     // Sideways swipe anywhere on the island — even starting on a
                     // clickable child (button/hero tile), which would otherwise
@@ -1215,6 +1265,7 @@ public final class IslandOverlayService extends Service {
                     cancel.recycle();
                     cycleIslandBySwipe(dx < 0 ? 1 : -1);
                     return true;
+                }
                 }
             }
             MotionEvent copy = MotionEvent.obtain(event);
@@ -1649,6 +1700,10 @@ public final class IslandOverlayService extends Service {
     /** Expands the floating island in place; it stays open while used, collapsing after 10s idle. */
     private void setIslandExpanded(boolean expanded) {
         islandExpanded = expanded;
+        if (!expanded) {
+            qcInlineShown = false;
+            qcInlineMore = false;
+        }
         handler.removeCallbacks(collapseIsland);
         if (expanded) {
             handler.postDelayed(collapseIsland, 10000L);
@@ -1679,11 +1734,701 @@ public final class IslandOverlayService extends Service {
     }
 
     private android.graphics.Rect screenRectOf(View view) {
-        if (view == null || view.getVisibility() != View.VISIBLE || view.getWidth() <= 0) return null;
+        if (view == null || !view.isShown() || view.getWidth() <= 0) return null;
         int[] loc = new int[2];
         view.getLocationOnScreen(loc);
         return new android.graphics.Rect(loc[0], loc[1],
                 loc[0] + view.getWidth(), loc[1] + view.getHeight());
+    }
+
+    // ---- Inline Quick Controls: the whole QC lives in the expanded island ----
+
+    private void ensureHostHeightForIsland() {
+        if (islandLp == null || islandHost == null || islandHost.getParent() == null
+                || wm == null || island == null) return;
+        int need = Math.min(getResources().getDisplayMetrics().heightPixels,
+                island.getBottom() + dp(16));
+        if (need > islandLp.height) {
+            islandLp.height = need;
+            try { wm.updateViewLayout(islandHost, islandLp); } catch (RuntimeException ignored) { }
+        }
+    }
+
+    private void findQcTorch() {
+        qcCam = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
+        if (qcCam == null) return;
+        try {
+            for (String id : qcCam.getCameraIdList()) {
+                CameraCharacteristics cc = qcCam.getCameraCharacteristics(id);
+                Boolean flash = cc.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
+                Integer facing = cc.get(CameraCharacteristics.LENS_FACING);
+                if (Boolean.TRUE.equals(flash) && facing != null
+                        && facing == CameraCharacteristics.LENS_FACING_BACK) {
+                    qcTorchId = id;
+                    break;
+                }
+            }
+        } catch (CameraAccessException | RuntimeException ignored) { }
+    }
+
+    private static final String[][] QC_TILE_META = {
+            {"wifi", "Wi-Fi"}, {"bluetooth", "Bluetooth"}, {"data", "Mobile data"},
+            {"airplane", "Airplane"}, {"dark", "Dark mode"}, {"dnd", "Do not disturb"},
+            {"optimizer", "Optimizer"}, {"battery", "Battery saver"},
+            {"rotate", "Auto-rotate"}, {"auto_brightness", "Auto brightness"},
+            {"flashlight", "Flashlight"}, {"screenshot", "Screenshot"},
+            {"record", "Screen record"}, {"power", "Power menu"},
+            {"notifications", "Notifications"}, {"island", "Dynamic Island"},
+            {"settings", "NOVA settings"}, {"clock", "Date & time"}
+    };
+
+    private static int qcIconOf(String id) {
+        switch (id) {
+            case "wifi": return R.drawable.ic_wifi;
+            case "bluetooth": return R.drawable.ic_bluetooth;
+            case "data": return R.drawable.ic_data;
+            case "airplane": return R.drawable.ic_airplane;
+            case "dark": return R.drawable.ic_moon;
+            case "dnd": return R.drawable.ic_bell;
+            case "optimizer": return R.drawable.ic_app_optimizer;
+            case "battery": return R.drawable.ic_battery;
+            case "rotate": return R.drawable.ic_rotate;
+            case "auto_brightness": return R.drawable.ic_sun;
+            case "flashlight": return R.drawable.ic_flashlight;
+            case "screenshot": return R.drawable.ic_capture;
+            case "record": return R.drawable.ic_record;
+            case "power": return R.drawable.ic_power;
+            case "notifications": return R.drawable.ic_nav_controls;
+            case "island": return R.drawable.ic_sparkle;
+            case "settings": return R.drawable.ic_settings;
+            case "clock": return R.drawable.ic_timer;
+            default: return R.drawable.ic_sparkle;
+        }
+    }
+
+    private static String qcTitleOf(String id) {
+        for (String[] m : QC_TILE_META) if (m[0].equals(id)) return m[1];
+        return id;
+    }
+
+    private java.util.List<String> qcVisibleOrder() {
+        android.content.SharedPreferences prefs =
+                getSharedPreferences(QuickControls.PREFS, MODE_PRIVATE);
+        java.util.List<String> order = new ArrayList<>();
+        String csv = prefs.getString(QuickControls.KEY_ORDER, "");
+        if (csv != null && !csv.isEmpty()) {
+            for (String part : csv.split(",")) {
+                String id = part.trim();
+                if (!id.isEmpty() && !order.contains(id)) order.add(id);
+            }
+        }
+        for (String[] m : QC_TILE_META) if (!order.contains(m[0])) order.add(m[0]);
+        java.util.Set<String> hidden = new java.util.LinkedHashSet<>();
+        String hcsv = prefs.getString(QuickControls.KEY_HIDDEN, "");
+        if (hcsv != null && !hcsv.isEmpty()) {
+            for (String part : hcsv.split(",")) {
+                String id = part.trim();
+                if (!id.isEmpty()) hidden.add(id);
+            }
+        }
+        java.util.List<String> visible = new ArrayList<>();
+        for (String id : order) if (!hidden.contains(id)) visible.add(id);
+        return visible;
+    }
+
+    private LinearLayout buildQcSection() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(4), dp(10), dp(4), dp(2));
+        box.setVisibility(View.GONE);
+        qcTilesBox = new LinearLayout(this);
+        qcTilesBox.setOrientation(LinearLayout.VERTICAL);
+        box.addView(qcTilesBox);
+
+        LinearLayout briRow = new LinearLayout(this);
+        briRow.setOrientation(LinearLayout.HORIZONTAL);
+        briRow.setGravity(Gravity.CENTER_VERTICAL);
+        briRow.setPadding(dp(3), dp(6), dp(3), 0);
+        TextView briLabel = qcSliderLabel("Brightness");
+        briRow.addView(briLabel, new LinearLayout.LayoutParams(dp(64),
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        qcBrightnessBar = new SeekBar(this);
+        qcBrightnessBar.setMax(245);
+        qcBrightnessBar.setPadding(dp(8), dp(6), dp(8), dp(6));
+        qcBrightnessBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (!fromUser || qcSliderDragging) return;
+                if (!Settings.System.canWrite(IslandOverlayService.this)) return;
+                try {
+                    Settings.System.putInt(getContentResolver(),
+                            Settings.System.SCREEN_BRIGHTNESS_MODE,
+                            Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
+                    Settings.System.putInt(getContentResolver(),
+                            Settings.System.SCREEN_BRIGHTNESS, progress + 10);
+                } catch (RuntimeException ex) {
+                    qcToast("Can't change brightness");
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { qcSliderDragging = true; }
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                qcSliderDragging = false;
+                if (!Settings.System.canWrite(IslandOverlayService.this)) {
+                    syncQcSliders();
+                    qcRequestWriteSettings();
+                }
+            }
+        });
+        briRow.addView(qcBrightnessBar, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        box.addView(briRow);
+
+        qcVolumeRow = new LinearLayout(this);
+        qcVolumeRow.setOrientation(LinearLayout.HORIZONTAL);
+        qcVolumeRow.setGravity(Gravity.CENTER_VERTICAL);
+        qcVolumeRow.setPadding(dp(3), dp(2), dp(3), 0);
+        qcVolumeRow.setVisibility(View.GONE);
+        TextView volLabel = qcSliderLabel("Volume");
+        qcVolumeRow.addView(volLabel, new LinearLayout.LayoutParams(dp(64),
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        qcVolumeBar = new SeekBar(this);
+        qcVolumeBar.setPadding(dp(8), dp(6), dp(8), dp(6));
+        qcVolumeBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (!fromUser) return;
+                AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                try {
+                    if (am != null) am.setStreamVolume(AudioManager.STREAM_MUSIC, progress, 0);
+                } catch (RuntimeException ex) {
+                    qcToast("Can't change volume");
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { qcSliderDragging = true; }
+            @Override public void onStopTrackingTouch(SeekBar bar) { qcSliderDragging = false; }
+        });
+        qcVolumeRow.addView(qcVolumeBar, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        box.addView(qcVolumeRow);
+
+        qcMoreBtn = new TextView(this);
+        qcMoreBtn.setText("More");
+        qcMoreBtn.setTextSize(11f);
+        qcMoreBtn.setGravity(Gravity.CENTER);
+        qcMoreBtn.setPadding(dp(18), dp(7), dp(18), dp(7));
+        GradientDrawable moreBg = new GradientDrawable();
+        moreBg.setCornerRadius(dp(20));
+        moreBg.setColor(0x26FFFFFF);
+        qcMoreBtn.setBackground(moreBg);
+        qcMoreBtn.setTextColor(NovaTheme.TEXT);
+        qcMoreBtn.setClickable(true);
+        Motion.applyPress(qcMoreBtn);
+        qcMoreBtn.setOnClickListener(v -> {
+            qcInlineMore = !qcInlineMore;
+            qcOrderKey = null;
+            refreshQcTiles();
+            animateIslandLayout();
+            island.post(this::ensureHostHeightForIsland);
+        });
+        LinearLayout.LayoutParams moreLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER_HORIZONTAL);
+        moreLp.topMargin = dp(8);
+        box.addView(qcMoreBtn, moreLp);
+        return box;
+    }
+
+    private TextView qcSliderLabel(String text) {
+        TextView label = new TextView(this);
+        label.setText(text);
+        label.setTextColor(NovaTheme.DIM);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        label.setSingleLine(true);
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        label.setPadding(dp(4), 0, 0, 0);
+        return label;
+    }
+
+    private void buildQcTiles(java.util.List<String> visible) {
+        if (qcTilesBox == null) return;
+        qcTilesBox.removeAllViews();
+        qcTileRoots.clear();
+        int limit = qcInlineMore ? visible.size() : Math.min(8, visible.size());
+        LinearLayout row = null;
+        for (int i = 0; i < limit; i++) {
+            if (i % 4 == 0) {
+                row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                qcTilesBox.addView(row, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+            String id = visible.get(i);
+            LinearLayout tile = makeQcTile(id);
+            qcTileRoots.put(id, tile);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.setMargins(dp(3), dp(3), dp(3), dp(3));
+            row.addView(tile, lp);
+        }
+        if (row != null && limit % 4 != 0) {
+            for (int i = limit % 4; i < 4; i++) {
+                row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+            }
+        }
+        if (qcMoreBtn != null) {
+            qcMoreBtn.setVisibility(visible.size() > 8 ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private LinearLayout makeQcTile(final String id) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.CENTER_HORIZONTAL);
+        tile.setPadding(dp(4), dp(10), dp(4), dp(8));
+        tile.setMinimumHeight(dp(76));
+        tile.setClickable(true);
+        Motion.applyPress(tile);
+        tile.setOnClickListener(v -> qcRunTile(id));
+
+        FrameLayout iconWrap = new FrameLayout(this);
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(qcIconOf(id));
+        icon.setTag("icon");
+        iconWrap.addView(icon, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+        android.widget.ProgressBar spin = new android.widget.ProgressBar(this);
+        spin.setTag("spin");
+        spin.setVisibility(View.GONE);
+        iconWrap.addView(spin, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+        tile.addView(iconWrap, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView label = new TextView(this);
+        label.setTag("label");
+        label.setText(qcTitleOf(id));
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        label.setTypeface(Typeface.DEFAULT_BOLD);
+        label.setGravity(Gravity.CENTER);
+        label.setMaxLines(1);
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        tile.addView(label, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView sub = new TextView(this);
+        sub.setTag("sub");
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+        sub.setGravity(Gravity.CENTER);
+        sub.setMaxLines(1);
+        sub.setEllipsize(TextUtils.TruncateAt.END);
+        tile.addView(sub, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return tile;
+    }
+
+    private void refreshQcTiles() {
+        if (qcSection == null || qcTilesBox == null) return;
+        java.util.List<String> visible = qcVisibleOrder();
+        String key = TextUtils.join(",", visible) + "|" + qcInlineMore;
+        if (!key.equals(qcOrderKey)) {
+            buildQcTiles(visible);
+            qcOrderKey = key;
+        }
+        for (java.util.Map.Entry<String, LinearLayout> e : qcTileRoots.entrySet()) {
+            restyleQcTile(e.getKey(), e.getValue());
+        }
+        if (qcMoreBtn != null) qcMoreBtn.setText(qcInlineMore ? "Less" : "More");
+        if (qcVolumeRow != null) {
+            qcVolumeRow.setVisibility(qcInlineMore ? View.VISIBLE : View.GONE);
+        }
+        if (!qcSliderDragging) syncQcSliders();
+    }
+
+    private void restyleQcTile(String id, LinearLayout root) {
+        boolean active = qcTileActive(id);
+        boolean unavail = qcTileUnavailable(id);
+        boolean busy = qcBusy.contains(id);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(16));
+        bg.setColor(active ? NovaTheme.ACCENT : NovaTheme.TILE);
+        root.setBackground(bg);
+        root.setAlpha(unavail ? 0.45f : 1f);
+        root.setEnabled(!busy);
+        ImageView icon = (ImageView) root.findViewWithTag("icon");
+        android.widget.ProgressBar spin = (android.widget.ProgressBar) root.findViewWithTag("spin");
+        TextView label = (TextView) root.findViewWithTag("label");
+        TextView sub = (TextView) root.findViewWithTag("sub");
+        if (icon != null) {
+            icon.setColorFilter(active ? NovaTheme.BG : NovaTheme.TEXT);
+            icon.setVisibility(busy ? View.GONE : View.VISIBLE);
+        }
+        if (spin != null) {
+            spin.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(
+                    active ? NovaTheme.BG : NovaTheme.TEXT));
+            spin.setVisibility(busy ? View.VISIBLE : View.GONE);
+        }
+        if (label != null) label.setTextColor(active ? NovaTheme.BG : NovaTheme.TEXT);
+        if (sub != null) {
+            sub.setText(qcTileSub(id));
+            sub.setTextColor(active ? 0xCC0B1B3A : NovaTheme.DIM);
+        }
+    }
+
+    private void syncQcSliders() {
+        try {
+            if (qcBrightnessBar != null) {
+                int cur = Settings.System.getInt(getContentResolver(),
+                        Settings.System.SCREEN_BRIGHTNESS, 128);
+                qcBrightnessBar.setProgress(Math.max(0, Math.min(245, cur - 10)));
+            }
+        } catch (RuntimeException ignored) { }
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am != null && qcVolumeBar != null) {
+                int max = Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+                qcVolumeBar.setMax(max);
+                qcVolumeBar.setProgress(am.getStreamVolume(AudioManager.STREAM_MUSIC));
+            }
+        } catch (RuntimeException ignored) { }
+    }
+
+    // ---- QC tile state (mirrors QuickControls) ----
+
+    private boolean qcShizukuReady() { return NovaShizuku.canUse(); }
+
+    private boolean qcNavReady() {
+        return getSharedPreferences(NavService.PREFS, MODE_PRIVATE)
+                .getBoolean(NavService.KEY_SERVICE_READY, false);
+    }
+
+    private boolean qcWifiOn() {
+        try {
+            WifiManager wm = (WifiManager) getApplicationContext()
+                    .getSystemService(Context.WIFI_SERVICE);
+            return wm != null && wm.isWifiEnabled();
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private boolean qcBluetoothOn() {
+        try {
+            BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+            return adapter != null && adapter.isEnabled();
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private boolean qcMobileDataOn() {
+        try {
+            return Settings.Global.getInt(getContentResolver(), "mobile_data", 0) == 1;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private boolean qcAirplaneOn() {
+        try {
+            return Settings.Global.getInt(getContentResolver(),
+                    Settings.Global.AIRPLANE_MODE_ON, 0) == 1;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private boolean qcRotationOn() {
+        try {
+            return Settings.System.getInt(getContentResolver(),
+                    Settings.System.ACCELEROMETER_ROTATION, 0) == 1;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private boolean qcAutoBrightnessOn() {
+        try {
+            return Settings.System.getInt(getContentResolver(),
+                    Settings.System.SCREEN_BRIGHTNESS_MODE,
+                    Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+                    == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private boolean qcDarkOn() {
+        int mode = getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK;
+        return mode == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private boolean qcTileActive(String id) {
+        switch (id) {
+            case "wifi": return qcWifiOn();
+            case "bluetooth": return qcBluetoothOn();
+            case "data": return qcMobileDataOn();
+            case "airplane": return qcAirplaneOn();
+            case "dark": return qcDarkOn();
+            case "dnd": return QuickControls.dnd(this);
+            case "battery": return QuickControls.batterySaver(this);
+            case "rotate": return qcRotationOn();
+            case "auto_brightness": return qcAutoBrightnessOn();
+            case "flashlight": return qcTorchOn;
+            case "record": return ScreenRecordService.isRecording();
+            case "island": return !isIslandHidden();
+            default: return false;
+        }
+    }
+
+    private boolean qcTileUnavailable(String id) {
+        switch (id) {
+            case "flashlight": return qcTorchId == null;
+            case "screenshot":
+            case "power":
+            case "notifications": return !qcNavReady();
+            default: return false;
+        }
+    }
+
+    private String qcTileSub(String id) {
+        if (qcBusy.contains(id)) return "Working\u2026";
+        switch (id) {
+            case "wifi": return !qcShizukuReady() ? "Shortcut" : (qcWifiOn() ? "On" : "Off");
+            case "bluetooth": return qcBluetoothOn() ? "On" : "Off";
+            case "data": return !qcShizukuReady() ? "Shortcut" : (qcMobileDataOn() ? "On" : "Off");
+            case "airplane": return !qcShizukuReady() ? "Shortcut" : (qcAirplaneOn() ? "On" : "Off");
+            case "dark": return !qcShizukuReady() ? "Shortcut" : (qcDarkOn() ? "System on" : "System off");
+            case "dnd": return QuickControls.dnd(this) ? "On \u00B7 NOVA" : "Off \u00B7 NOVA";
+            case "battery": return QuickControls.batterySaver(this) ? "On \u00B7 NOVA" : "Off \u00B7 NOVA";
+            case "rotate": return qcRotationOn() ? "On" : "Portrait";
+            case "auto_brightness": return qcAutoBrightnessOn() ? "On" : "Off";
+            case "flashlight": return qcTorchId == null ? "Unavailable" : (qcTorchOn ? "On" : "Off");
+            case "screenshot": return qcNavReady() ? "" : "Needs nav";
+            case "record":
+                return ScreenRecordService.isRecording()
+                        ? (ScreenRecordService.isPaused() ? "Paused" : ScreenRecordService.elapsedLabel() + " \u00B7 "
+                                + ScreenRecordService.audioLabel(ScreenRecordService.audioMode()))
+                        : "";
+            case "power": return qcNavReady() ? "" : "Needs nav";
+            case "notifications": return qcNavReady() ? "" : "Needs nav";
+            case "island": return isIslandHidden() ? "Hidden" : "Visible";
+            case "settings": return Lite.ON ? "Setup" : "Launcher";
+            case "optimizer": return "Open";
+            case "clock": return "Open";
+            default: return "";
+        }
+    }
+
+    private void qcToast(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+    }
+
+    private void qcStartSettings(String action) {
+        try {
+            startActivity(new Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (RuntimeException ex) {
+            try {
+                startActivity(new Intent(Settings.ACTION_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (RuntimeException ex2) {
+                qcToast("Can't open settings");
+            }
+        }
+    }
+
+    private void qcRequestWriteSettings() {
+        qcToast("Allow NOVA Launcher to modify system settings, then come back");
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                    Uri.parse("package:" + getPackageName()))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (RuntimeException ex) {
+            qcStartSettings(Settings.ACTION_SETTINGS);
+        }
+    }
+
+    private void qcOpenInternetPanel() {
+        qcStartSettings(Build.VERSION.SDK_INT >= 29
+                ? Settings.Panel.ACTION_INTERNET_CONNECTIVITY
+                : Settings.ACTION_WIFI_SETTINGS);
+    }
+
+    private void qcRefreshLater() {
+        refreshQcTiles();
+        handler.postDelayed(this::refreshQcTiles, 1200L);
+    }
+
+    private void qcRunShell(final String id, String command) {
+        qcBusy.add(id);
+        refreshQcTiles();
+        NovaShizuku.exec(this, command, (ok, output) -> {
+            qcBusy.remove(id);
+            if (!ok) qcToast("That control didn't work on this device");
+            refreshQcTiles();
+            handler.postDelayed(this::refreshQcTiles, 1200L);
+        });
+    }
+
+    private void qcNavAction(final String action) {
+        setIslandExpanded(false);
+        handler.postDelayed(() -> NavService.sendCommand(this, action), 260L);
+    }
+
+    private void qcRunTile(String id) {
+        if (qcBusy.contains(id)) return;
+        if (qcTileUnavailable(id)) {
+            if ("screenshot".equals(id) || "power".equals(id)) {
+                qcToast("Enable NOVA Navigation in Accessibility settings first");
+                qcStartSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+            } else if ("flashlight".equals(id)) {
+                qcToast("No flashlight found");
+            }
+            return;
+        }
+        switch (id) {
+            case "wifi": {
+                boolean on = qcWifiOn();
+                boolean changed = false;
+                try {
+                    WifiManager wm = (WifiManager) getApplicationContext()
+                            .getSystemService(Context.WIFI_SERVICE);
+                    changed = wm != null && wm.setWifiEnabled(!on);
+                } catch (RuntimeException ignored) { }
+                if (changed) qcRefreshLater();
+                else if (qcShizukuReady()) qcRunShell(id, "svc wifi " + (on ? "disable" : "enable"));
+                else qcOpenInternetPanel();
+                break;
+            }
+            case "bluetooth": {
+                BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+                if (adapter == null) { qcToast("No Bluetooth adapter"); break; }
+                boolean on = adapter.isEnabled();
+                boolean changed = false;
+                try { changed = on ? adapter.disable() : adapter.enable(); }
+                catch (RuntimeException ignored) { }
+                if (changed) qcRefreshLater();
+                else if (qcShizukuReady()) {
+                    qcRunShell(id, "cmd bluetooth_manager " + (on ? "disable" : "enable"));
+                } else qcStartSettings(Settings.ACTION_BLUETOOTH_SETTINGS);
+                break;
+            }
+            case "data":
+                if (qcShizukuReady()) {
+                    qcRunShell(id, "svc data " + (qcMobileDataOn() ? "disable" : "enable"));
+                } else qcOpenInternetPanel();
+                break;
+            case "airplane":
+                if (!qcShizukuReady()) {
+                    qcStartSettings(Settings.ACTION_AIRPLANE_MODE_SETTINGS);
+                } else {
+                    boolean on = qcAirplaneOn();
+                    qcRunShell(id, "cmd connectivity airplane-mode " + (on ? "disable" : "enable")
+                            + " || (settings put global airplane_mode_on " + (on ? 0 : 1)
+                            + " && am broadcast -a android.intent.action.AIRPLANE_MODE --ez state "
+                            + (!on) + ")");
+                }
+                break;
+            case "dark":
+                if (!qcShizukuReady()) {
+                    qcStartSettings(Settings.ACTION_DISPLAY_SETTINGS);
+                } else {
+                    qcRunShell(id, "cmd uimode night " + (qcDarkOn() ? "no" : "yes"));
+                }
+                break;
+            case "dnd":
+                QuickControls.setDnd(this, !QuickControls.dnd(this));
+                refreshQcTiles();
+                break;
+            case "battery":
+                QuickControls.setBatterySaver(this, !QuickControls.batterySaver(this));
+                Motion.setPowerSaver(QuickControls.batterySaver(this));
+                refreshQcTiles();
+                break;
+            case "rotate":
+                if (!Settings.System.canWrite(this)) { qcRequestWriteSettings(); break; }
+                try {
+                    Settings.System.putInt(getContentResolver(),
+                            Settings.System.ACCELEROMETER_ROTATION, qcRotationOn() ? 0 : 1);
+                } catch (RuntimeException ex) {
+                    qcToast("Can't change rotation");
+                }
+                refreshQcTiles();
+                break;
+            case "auto_brightness": {
+                if (!Settings.System.canWrite(this)) { qcRequestWriteSettings(); break; }
+                boolean on = qcAutoBrightnessOn();
+                try {
+                    Settings.System.putInt(getContentResolver(),
+                            Settings.System.SCREEN_BRIGHTNESS_MODE,
+                            on ? Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+                                    : Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC);
+                    if (on) {
+                        int cur = Settings.System.getInt(getContentResolver(),
+                                Settings.System.SCREEN_BRIGHTNESS, 128);
+                        if (cur < 10) {
+                            Settings.System.putInt(getContentResolver(),
+                                    Settings.System.SCREEN_BRIGHTNESS, 128);
+                        }
+                    }
+                } catch (RuntimeException ex) {
+                    qcToast("Can't change auto brightness");
+                }
+                refreshQcTiles();
+                break;
+            }
+            case "flashlight":
+                if (qcTorchId == null || qcCam == null) { qcToast("No flashlight found"); break; }
+                try {
+                    qcCam.setTorchMode(qcTorchId, !qcTorchOn);
+                } catch (Exception ex) {
+                    qcToast("Can't use the flashlight right now");
+                }
+                break;
+            case "screenshot": qcNavAction(NavService.NAV_SCREENSHOT); break;
+            case "record":
+                if (ScreenRecordService.isRecording()) {
+                    ScreenRecordService.stop(this);
+                    refreshQcTiles();
+                } else {
+                    // Consent + audio picker flow lives in QuickControlsActivity.
+                    try {
+                        startActivity(new Intent(this, QuickControlsActivity.class)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    } catch (RuntimeException ignored) { }
+                }
+                break;
+            case "power": qcNavAction(NavService.NAV_POWER); break;
+            case "notifications": qcNavAction(NavService.NAV_NOTIFICATIONS); break;
+            case "island": {
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                        .putBoolean("island_hidden", !isIslandHidden())
+                        .apply();
+                Intent intent = new Intent(QuickControls.ACTION_STATE);
+                intent.setPackage(getPackageName());
+                sendBroadcast(intent);
+                refreshQcTiles();
+                render();
+                break;
+            }
+            case "settings":
+                try {
+                    startActivity(new Intent(this, LiteActivity.class)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+                } catch (RuntimeException ignored) { }
+                break;
+            case "optimizer":
+                if (Settings.canDrawOverlays(this)) {
+                    FloatToolsService.openTool(this, "optimizer");
+                } else {
+                    try {
+                        startActivity(new Intent(this, LiteActivity.class)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+                    } catch (RuntimeException ignored) { }
+                }
+                break;
+            case "clock":
+                qcStartSettings(Settings.ACTION_DATE_SETTINGS);
+                break;
+            default:
+                break;
+        }
     }
 
     private void setIslandFocusable(boolean focusable) {
@@ -1764,6 +2509,14 @@ public final class IslandOverlayService extends Service {
         boolean showCustom = music && state.customActionLabels != null
                 && !state.customActionLabels.isEmpty();
         if (islandControls != null) islandControls.setVisibility(expanded ? View.VISIBLE : View.GONE);
+        if (qcSection != null) {
+            int qcBefore = qcSection.getVisibility();
+            qcSection.setVisibility(expanded && qcInlineShown ? View.VISIBLE : View.GONE);
+            if (expanded && qcBefore != View.VISIBLE) {
+                fadeInRow(qcSection, qcBefore);
+                refreshQcTiles();
+            }
+        }
         if (islandRecRow != null) {
             int recBefore = islandRecRow.getVisibility();
             boolean showRec = expanded && ScreenRecordService.isRecording();
@@ -1976,6 +2729,7 @@ public final class IslandOverlayService extends Service {
         morphing = false;
         handler.removeCallbacks(syncTouch);
         handler.post(syncTouch);
+        if (island != null) island.post(this::ensureHostHeightForIsland);
     }
 
     /** Opens Quick Controls over the current app, via NavService when available. */
@@ -2191,26 +2945,22 @@ public final class IslandOverlayService extends Service {
     }
 
     private void openQcFromIslandOverlay() {
-        if (qcMorphActive || island == null) return;
-        boolean wasScrub = qcScrubbing;
+        if (island == null) return;
         qcScrubbing = false;
         qcDragTouch = false;
-        if (!wasScrub) qcSnapshot();
-        qcCancelTimers();
-        qcMorphActive = true;
-        qcOpenPhase = false;
-        qcRevealed = false;
-        qcCardShown = false;
-        final float p = qcScrubProgress;
-        qcScrubProgress = 0f;
-        qcSheet.set(qcSheetEstimate());
-        qcSheetTopMargin = qcSheet.top;
-        long dur = Math.max(90L, Math.round((1f - Math.min(1f, p)) * 270L));
-        qcMorphToSheet(dur, () -> {
-            qcLaunchMorph = true;
-            launchQcActivityPlain();
-            handler.postDelayed(qcOpenTimeout, 4500L);
-        });
+        if (islandExpanded && qcSection != null && qcSection.getVisibility() == View.VISIBLE) {
+            qcInlineMore = !qcInlineMore;
+            buildQcTiles(qcVisibleOrder());
+            qcOrderKey = null;
+            animateIslandLayout();
+            if (island != null) island.post(this::ensureHostHeightForIsland);
+            return;
+        }
+        qcInlineMore = false;
+        qcInlineShown = true;
+        setIslandExpanded(true);
+        refreshQcTiles();
+        if (island != null) island.post(this::ensureHostHeightForIsland);
     }
 
     private void openQuickControls() {
@@ -2259,7 +3009,8 @@ public final class IslandOverlayService extends Service {
                 && !snap.notificationTitle.isEmpty();
         if (hasNotice && !"notification".equals(islandKind)) {
             // First sideways swipe lands on the notification preview;
-            // further swipes cycle through the remembered notifications.
+            // further swipes cycle through the remembered notifications,
+            // and at either end fall through to cycling island tabs.
             ArrayList<String> options = islandKindOptions(snap);
             int idx = options.indexOf("notification");
             if (idx >= 0) {
@@ -2560,6 +3311,10 @@ public final class IslandOverlayService extends Service {
         syncEqualizer(islandExpanded && "music".equals(islandKind) && shownPlaying);
         syncHeroSpin(islandExpanded && "music".equals(islandKind) && shownPlaying);
         scheduleIslandMerge();
+        if (islandExpanded && qcSection != null && qcSection.getVisibility() == View.VISIBLE) {
+            refreshQcTiles();
+        }
+        if (island != null) island.post(this::ensureHostHeightForIsland);
     }
 
     /** Applies cover art exactly once per change (no per-render visibility churn). */
