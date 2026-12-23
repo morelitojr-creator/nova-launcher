@@ -182,6 +182,7 @@ final class QuickControls {
     private final Set<String> hidden = new LinkedHashSet<>();
     private final Set<String> busy = new LinkedHashSet<>();
     private final java.util.Map<String, TextView> tileViews = new java.util.HashMap<>();
+    private final java.util.ArrayList<View> tileCells = new java.util.ArrayList<>();
     private boolean expanded;
     private boolean editing;
     private boolean started;
@@ -391,6 +392,7 @@ final class QuickControls {
         if (content == null) return;
         if (panelCard != null) panelCard.setAlpha(1f);
         content.removeAllViews();
+        tileCells.clear();
         if (contentScroll != null) contentScroll.scrollTo(0, 0);
         if (editBtn != null) {
             editBtn.setImageResource(editing ? R.drawable.ic_check : R.drawable.ic_add);
@@ -431,6 +433,7 @@ final class QuickControls {
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             lp.setMargins(0, dp(3), 0, dp(3));
             row.addView(cell, lp);
+            tileCells.add(cell);
         }
         // Keep the last row's tiles the same width as every other row.
         if (row != null && limit % columns != 0) {
@@ -710,6 +713,54 @@ final class QuickControls {
         panelCard.animate().translationY(0f).setDuration(180L)
                 .setInterpolator(Motion.EASE_OUT).start();
         panelCard.post(this::cacheSheetRect);
+        revealTiles(0, 90L);
+    }
+
+    /**
+     * Icons come in one after another (a soft rise + scale) instead of arriving with the
+     * card. {@code fromIndex} skips tiles that were already on screen.
+     */
+    private void revealTiles(int fromIndex, long startDelay) {
+        for (int i = Math.max(0, fromIndex); i < tileCells.size(); i++) {
+            View cell = tileCells.get(i);
+            cell.animate().cancel();
+            if (!ValueAnimator.areAnimatorsEnabled()) {
+                cell.setAlpha(1f);
+                continue;
+            }
+            cell.setAlpha(0f);
+            cell.setScaleX(0.6f);
+            cell.setScaleY(0.6f);
+            cell.setTranslationY(dp(10));
+            cell.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+                    .setStartDelay(startDelay + Math.min(i - Math.max(0, fromIndex), 10) * 34L)
+                    .setDuration(300L)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f))
+                    .start();
+        }
+    }
+
+    /** Finger-driven: icons follow how far the card is open (1 = fully there). */
+    private void setTileReveal(float open) {
+        float o = Math.max(0f, Math.min(1f, open));
+        for (int i = 0; i < tileCells.size(); i++) {
+            View cell = tileCells.get(i);
+            cell.animate().cancel();
+            float t = Math.max(0f, Math.min(1f, o * 1.5f - 0.5f + (i % 8) * -0.0f - i * 0.02f));
+            cell.setAlpha(t);
+            float sc = 0.6f + 0.4f * t;
+            cell.setScaleX(sc);
+            cell.setScaleY(sc);
+            cell.setTranslationY(dp(10) * (1f - t));
+        }
+    }
+
+    private void settleTiles() {
+        for (View cell : tileCells) {
+            cell.animate().cancel();
+            cell.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+                    .setDuration(140L).start();
+        }
     }
 
     void setOnClose(Runnable onClose) { this.onClose = onClose; }
@@ -813,6 +864,7 @@ final class QuickControls {
         if (morphListener != null) morphListener.onCardShowing();
         panelCard.animate().alpha(1f).setDuration(dur).start();
         animatePanelBgTo(0x99, dur);
+        revealTiles(0, dur / 2);
     }
 
     private void animatePanelBgTo(int target, long dur) {
@@ -856,6 +908,7 @@ final class QuickControls {
         closeProgress = p;
         panelCard.animate().cancel();
         panelCard.setAlpha(1f - p);
+        setTileReveal(1f - p);
         if (panelBg != null) panelBg.setAlpha(Math.round(0x99 * (1f - p * 0.9f)));
         if (morphListener != null) morphListener.onCloseScrub(p);
     }
@@ -869,6 +922,7 @@ final class QuickControls {
         closeScrubbing = false;
         if (!complete) {
             closeProgress = 0f;
+            settleTiles();
             panelCard.animate().alpha(1f).setDuration(120L).start();
             animatePanelBgTo(0x99, 120L);
             if (morphListener != null) morphListener.onCloseSpringBack();
@@ -1651,9 +1705,11 @@ final class QuickControls {
         saveConfig();
         if (expandHeightAnim != null) expandHeightAnim.cancel();
         int oldPanelH = panelCard != null ? panelCard.getHeight() : 0;
+        int hadTiles = tileCells.size();
         rebuildContent();
         fadeContent();
         refresh();
+        if (e) revealTiles(hadTiles, 60L);
         // Animate the card height old -> new so retracting/expanding grows
         // or shrinks smoothly instead of snapping (the old content
         // translation slide fought the instant height change and glitched).
