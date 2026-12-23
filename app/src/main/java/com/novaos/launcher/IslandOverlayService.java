@@ -165,6 +165,10 @@ public final class IslandOverlayService extends Service {
 
     private void onQcActivityGone() {
         qcActivityOpen = false;
+        // Plain (non-morph) QC close lands here: re-render immediately or the
+        // island stays GONE until the next broadcast/touch happens to render.
+        handler.post(syncTouch);
+        handler.post(this::render);
         if (!qcMorphActive) return;
         qcPhaseGen++;
         qcSpringbackPending = false;
@@ -325,6 +329,9 @@ public final class IslandOverlayService extends Service {
         super.onCreate();
         qcOpenTimeout = () -> {
             if (!qcMorphActive || qcCardShown) return;
+            // Activity is alive and will finish the morph via its draw listener;
+            // only land the island back if the activity never actually opened.
+            if (qcActivityOpen) { handler.postDelayed(qcOpenTimeout, 4500L); return; }
             qcPhaseGen++;
             qcSpringbackPending = false;
             qcMorphActive = false;
@@ -494,6 +501,38 @@ public final class IslandOverlayService extends Service {
             }
             chargingGlow.setAlpha(0);
         }
+    }
+
+    /** Anchor for the recording companion pill: the island-born second
+     *  island springs out of this rect and follows merged/expanded state. */
+    private static final RecordPillOverlay.Anchor RECORD_PILL_ANCHOR = new RecordPillOverlay.Anchor() {
+        @Override public android.graphics.Rect islandRect() {
+            IslandOverlayService s = instance;
+            if (s == null || s.island == null || s.island.getWidth() <= 0) {
+                return new android.graphics.Rect();
+            }
+            int[] loc = new int[2];
+            s.island.getLocationOnScreen(loc);
+            return new android.graphics.Rect(loc[0], loc[1],
+                    loc[0] + s.island.getWidth(), loc[1] + s.island.getHeight());
+        }
+        @Override public boolean islandMerged() {
+            IslandOverlayService s = instance;
+            return s != null && s.islandMerged;
+        }
+        @Override public boolean islandVisible() {
+            IslandOverlayService s = instance;
+            return s != null && s.island != null
+                    && s.island.getVisibility() == View.VISIBLE
+                    && !s.isIslandHidden() && !s.movieMode && !s.qcActivityOpen;
+        }
+    };
+
+    public static RecordPillOverlay.Anchor recordPillAnchor() { return RECORD_PILL_ANCHOR; }
+
+    private void notifyRecordPill() {
+        RecordPillOverlay pill = RecordPillOverlay.active();
+        if (pill != null) pill.onAnchorChanged();
     }
 
     private boolean islandExpandUp() {
@@ -1837,6 +1876,7 @@ public final class IslandOverlayService extends Service {
         morphing = false;
         handler.removeCallbacks(syncTouch);
         handler.post(syncTouch);
+        if (island != null) island.post(this::notifyRecordPill);
     }
 
     /** Opens Quick Controls over the current app, via NavService when available. */
@@ -1891,11 +1931,24 @@ public final class IslandOverlayService extends Service {
         if (islandIcon != null) islandIcon.setAlpha(1f - p);
     }
 
+    /** Grows the fixed island host window (top-anchored, grow-only) so a
+     *  morph to a taller-than-420dp sheet is never cropped by the window. */
+    private void ensureHostHeightForSheet() {
+        if (islandLp == null || islandHost == null || islandHost.getParent() == null || wm == null) return;
+        int need = Math.min(getResources().getDisplayMetrics().heightPixels,
+                qcSheet.bottom + dp(16));
+        if (need > islandLp.height) {
+            islandLp.height = need;
+            try { wm.updateViewLayout(islandHost, islandLp); } catch (RuntimeException ignored) { }
+        }
+    }
+
     private void qcMorphToSheet(long dur, Runnable done) {
         if (islandChildLp == null || island == null) {
             if (done != null) done.run();
             return;
         }
+        ensureHostHeightForSheet();
         final int generation = ++islandAnimGeneration;
         if (islandLayoutAnimator != null) islandLayoutAnimator.cancel();
         applyExpandedRows(false);
@@ -1949,6 +2002,7 @@ public final class IslandOverlayService extends Service {
 
     void qcRevealScrub(float p) {
         if (island == null || islandChildLp == null) return;
+        ensureHostHeightForSheet();
         if (qcSpringbackPending) {
             qcSpringbackPending = false;
             qcPhaseGen++;
@@ -1990,6 +2044,7 @@ public final class IslandOverlayService extends Service {
 
     void qcLandedClosed() {
         qcPhaseGen++;
+        qcActivityOpen = false;
         qcSpringbackPending = false;
         handler.removeCallbacks(qcOpenTimeout);
         qcMorphActive = false;
@@ -2055,7 +2110,7 @@ public final class IslandOverlayService extends Service {
         qcMorphToSheet(dur, () -> {
             qcLaunchMorph = true;
             launchQcActivityPlain();
-            handler.postDelayed(qcOpenTimeout, 2500L);
+            handler.postDelayed(qcOpenTimeout, 4500L);
         });
     }
 
@@ -2381,6 +2436,7 @@ public final class IslandOverlayService extends Service {
         syncEqualizer(islandExpanded && "music".equals(islandKind) && shownPlaying);
         syncHeroSpin(islandExpanded && "music".equals(islandKind) && shownPlaying);
         scheduleIslandMerge();
+        if (island != null) island.post(this::notifyRecordPill);
     }
 
     /** Applies cover art exactly once per change (no per-render visibility churn). */

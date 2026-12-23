@@ -181,6 +181,10 @@ public final class LauncherActivity extends Activity implements
         }
     }
 
+    private boolean prefHtmlHome() {
+        return getSharedPreferences("nova_home", MODE_PRIVATE).getBoolean("html_home", true);
+    }
+
     private void buildRoot() {
         root = new FrameLayout(this);
         root.setBackgroundColor(NovaTheme.BG);
@@ -196,7 +200,7 @@ public final class LauncherActivity extends Activity implements
         root.addView(wallpaperDim, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        htmlHome = getSharedPreferences("nova_home", MODE_PRIVATE).getBoolean("html_home", true);
+        htmlHome = prefHtmlHome();
         homeContent = new LinearLayout(this);
         homeContent.setOrientation(LinearLayout.VERTICAL);
         boolean landscape = getResources().getConfiguration().orientation
@@ -887,6 +891,12 @@ public final class LauncherActivity extends Activity implements
     @Override protected void onResume() {
         super.onResume();
         CrashLog.showIfAny(this);
+        if (prefHtmlHome() != htmlHome) {
+            // HTML home toggled in Lite setup while this singleTask activity
+            // already existed: rebuild in the newly selected mode.
+            recreate();
+            return;
+        }
         // Native island should remain visible over the HTML home after the
         // HTML-island/QC revert. The static service flag is process-wide and
         // must be reset false here (otherwise a stale HTML-home true leaves
@@ -919,6 +929,10 @@ public final class LauncherActivity extends Activity implements
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        if (prefHtmlHome() != htmlHome) {
+            recreate();
+            return;
+        }
         closeDrawerImmediately();
         if (workspace != null) workspace.goToPage(0, false);
         if (dragging) finishDrag(-1f, -1f);

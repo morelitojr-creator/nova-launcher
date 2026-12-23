@@ -822,9 +822,27 @@ final class QuickControls {
         closeScrubbing = false;
         cacheSheetRect();
         panelCard.setAlpha(0f);
-        if (morphListener != null) morphListener.onCardShowing();
-        panelCard.animate().alpha(1f).setDuration(dur).start();
-        animatePanelBgTo(0x99, dur);
+        // Start the crossfade only once this window actually draws its first
+        // frame — fading the host island out before that left a ~1s blank gap
+        // on slow cold starts (ghost gone, QC window not yet visible).
+        final boolean[] started = {false};
+        final Runnable startFade = () -> {
+            if (started[0] || panel == null || panel.getVisibility() != View.VISIBLE) return;
+            started[0] = true;
+            if (morphListener != null) morphListener.onCardShowing();
+            panelCard.animate().alpha(1f).setDuration(dur).start();
+            animatePanelBgTo(0x99, dur);
+        };
+        final android.view.ViewTreeObserver.OnDrawListener[] drawListener =
+                new android.view.ViewTreeObserver.OnDrawListener[1];
+        drawListener[0] = () -> panelCard.post(() -> {
+            try {
+                panelCard.getViewTreeObserver().removeOnDrawListener(drawListener[0]);
+            } catch (RuntimeException ignored) { }
+            startFade.run();
+        });
+        panelCard.getViewTreeObserver().addOnDrawListener(drawListener[0]);
+        panelCard.postDelayed(startFade, 400L);
     }
 
     private void animatePanelBgTo(int target, long dur) {
