@@ -73,6 +73,7 @@ final class RecordIsland {
     private boolean attached;
     private boolean closing;
     private float sep;
+    private float exit;
     private float sepTarget = -1f;
     private ValueAnimator anim;
     private boolean controlsShown;
@@ -278,16 +279,37 @@ final class RecordIsland {
     private void animateTo(float target) {
         if (anim != null) anim.cancel();
         boolean enable = ValueAnimator.areAnimatorsEnabled();
-        anim = ValueAnimator.ofFloat(sep, target);
-        if (target > sep) {
+        if (target > 0f) {
+            // Liquid drop: pinches off the island with an overshoot.
+            if (exit > 0f) sep = 0f;
+            exit = 0f;
+            anim = ValueAnimator.ofFloat(sep, target);
             anim.setDuration(enable ? 820L : 1L);
             anim.setInterpolator(new OvershootInterpolator(0.9f));
-        } else {
-            // Wind-up first (the pill stretches away on its thread), then it snaps in.
-            anim.setDuration(enable ? 640L : 1L);
-            anim.setInterpolator(new android.view.animation.AnticipateInterpolator(1.5f));
+            anim.addUpdateListener(a -> sep = (float) a.getAnimatedValue());
+            anim.start();
+            return;
         }
-        anim.addUpdateListener(a -> sep = (float) a.getAnimatedValue());
+        if (sep <= 0.01f) {
+            sep = 0f;
+            return;
+        }
+        // Leaving: the pill just slides off toward the screen edge and fades.
+        final boolean[] cancelled = {false};
+        anim = ValueAnimator.ofFloat(0f, 1f);
+        anim.setDuration(enable ? 340L : 1L);
+        anim.setInterpolator(new android.view.animation.AccelerateInterpolator(1.6f));
+        anim.addUpdateListener(a -> exit = (float) a.getAnimatedValue());
+        anim.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationCancel(android.animation.Animator animation) {
+                cancelled[0] = true;
+            }
+            @Override public void onAnimationEnd(android.animation.Animator animation) {
+                if (cancelled[0]) return;
+                sep = 0f;
+                exit = 0f;
+            }
+        });
         anim.start();
     }
 
@@ -323,10 +345,15 @@ final class RecordIsland {
             if (p <= 0.01f || r == null) return;
             paint.setColor(fillColor);
             paint.setStyle(Paint.Style.FILL);
+            if (exit > 0f) paint.setAlpha(Math.round(255 * (1f - 0.9f * exit)));
 
             canvas.save();
             canvas.translate(leftSide ? r.left : r.right, r.centerY());
             if (leftSide) canvas.scale(-1f, 1f);
+            if (exit > 0f) {
+                float dist = context.getResources().getDisplayMetrics().widthPixels * 0.5f + pillW;
+                canvas.translate(exit * dist, 0f);
+            }
 
             float hi = r.height();
             // Pill: starts as a small bead inside the island edge, squashed, then fills out.
@@ -340,8 +367,7 @@ final class RecordIsland {
 
             // Neck: a bulge from the island's straight edge that thins out and snaps.
             float d = left;
-            boolean retracting = sepTarget == 0f;
-            float breakAt = gap * (retracting ? 1.9f : 0.92f);
+            float breakAt = gap * 0.92f;
             if (d < breakAt) {
                 float t0 = Math.min(hi, h) * 0.42f;
                 float thin = d <= 0f ? 1f : (float) Math.pow(1f - d / breakAt, 1.05f);
