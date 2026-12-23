@@ -283,8 +283,9 @@ final class RecordIsland {
             anim.setDuration(enable ? 820L : 1L);
             anim.setInterpolator(new OvershootInterpolator(0.9f));
         } else {
-            anim.setDuration(enable ? 420L : 1L);
-            anim.setInterpolator(new AccelerateDecelerateInterpolator());
+            // Wind-up first (the pill stretches away on its thread), then it snaps in.
+            anim.setDuration(enable ? 640L : 1L);
+            anim.setInterpolator(new android.view.animation.AnticipateInterpolator(1.5f));
         }
         anim.addUpdateListener(a -> sep = (float) a.getAnimatedValue());
         anim.start();
@@ -339,7 +340,8 @@ final class RecordIsland {
 
             // Neck: a bulge from the island's straight edge that thins out and snaps.
             float d = left;
-            float breakAt = gap * 0.92f;
+            boolean retracting = sepTarget == 0f;
+            float breakAt = gap * (retracting ? 1.9f : 0.92f);
             if (d < breakAt) {
                 float t0 = Math.min(hi, h) * 0.42f;
                 float thin = d <= 0f ? 1f : (float) Math.pow(1f - d / breakAt, 1.05f);
@@ -355,6 +357,14 @@ final class RecordIsland {
                 path.quadTo(mid, ctl, x0, t0);
                 path.close();
                 canvas.drawPath(path, paint);
+            }
+
+            // Surface ripple on the island edge as the drop leaves or is swallowed.
+            float edge = Math.max(0f, Math.min(1f, p / 0.42f));
+            if (p < 0.42f) {
+                float bump = (float) Math.sin(Math.PI * edge);
+                float br = Math.min(hi, pillH) * 0.5f * (0.25f + 0.75f * bump);
+                canvas.drawCircle(br * 0.35f, 0f, br, paint);
             }
             canvas.restore();
         }
