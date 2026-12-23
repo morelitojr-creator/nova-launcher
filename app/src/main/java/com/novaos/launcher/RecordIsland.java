@@ -74,6 +74,7 @@ final class RecordIsland {
     private boolean closing;
     private float sep;
     private float exit;
+    private boolean exitSlide;
     private float sepTarget = -1f;
     private ValueAnimator anim;
     private boolean controlsShown;
@@ -216,6 +217,7 @@ final class RecordIsland {
         float want = (!closing && r != null && !expanded) ? 1f : 0f;
         if (want != sepTarget) {
             sepTarget = want;
+            exitSlide = expanded;
             animateTo(want);
             IslandOverlayService.setRecordShift(want == 1f ? (gap + pillW) / 2f : 0f);
         }
@@ -294,10 +296,11 @@ final class RecordIsland {
             sep = 0f;
             return;
         }
-        // Leaving: the pill just slides off toward the screen edge and fades.
+        // Leaving: slides off toward the screen edge when the island expands,
+        // otherwise it simply fades away.
         final boolean[] cancelled = {false};
         anim = ValueAnimator.ofFloat(0f, 1f);
-        anim.setDuration(enable ? 340L : 1L);
+        anim.setDuration(enable ? (exitSlide ? 340L : 220L) : 1L);
         anim.setInterpolator(new android.view.animation.AccelerateInterpolator(1.6f));
         anim.addUpdateListener(a -> exit = (float) a.getAnimatedValue());
         anim.addListener(new android.animation.AnimatorListenerAdapter() {
@@ -345,12 +348,12 @@ final class RecordIsland {
             if (p <= 0.01f || r == null) return;
             paint.setColor(fillColor);
             paint.setStyle(Paint.Style.FILL);
-            if (exit > 0f) paint.setAlpha(Math.round(255 * (1f - 0.9f * exit)));
+            if (exit > 0f) paint.setAlpha(Math.round(255 * (1f - (exitSlide ? 0.9f : 1f) * exit)));
 
             canvas.save();
             canvas.translate(leftSide ? r.left : r.right, r.centerY());
             if (leftSide) canvas.scale(-1f, 1f);
-            if (exit > 0f) {
+            if (exit > 0f && exitSlide) {
                 float dist = context.getResources().getDisplayMetrics().widthPixels * 0.5f + pillW;
                 canvas.translate(exit * dist, 0f);
             }
@@ -358,7 +361,7 @@ final class RecordIsland {
             float hi = r.height();
             // Pill: starts as a small bead inside the island edge, squashed, then fills out.
             float rise = Math.min(1f, p * 1.8f);
-            float h = pillH * (0.4f + 0.6f * rise);
+            float h = pillH * (0.4f + 0.6f * rise) * (exitSlide ? 1f : 1f - 0.35f * exit);
             float grow = Math.max(0f, Math.min(1f, (p - 0.12f) / 0.88f));
             float w = pillH * 0.8f + (pillW - pillH * 0.8f) * grow;
             float left = -pillH * 0.6f + (gap + pillH * 0.6f) * p;
