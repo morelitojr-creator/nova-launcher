@@ -115,6 +115,19 @@ public final class MainActivity extends Activity {
     }
 
     private LinearLayout rowsBox;
+    private ScrollView scrollView;
+    private final ArrayList<Entry> displayEntries = new ArrayList<>();
+    private final Map<String, Integer> numberByFile = new HashMap<>();
+    private final Map<String, Integer> rankByFile = new HashMap<>();
+    private int renderedCount;
+    private String lastRaw;
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable autoRefresh = new Runnable() {
+        @Override public void run() {
+            if (!refreshing && !downloading) refreshVersions();
+            handler.postDelayed(this, 8000L);
+        }
+    };
     private TextView subtitleView;
     private TextView statusText;
     private GradientDrawable statusDotBg;
@@ -146,13 +159,29 @@ public final class MainActivity extends Activity {
             buildList(false);
         }
         if (!refreshing && !downloading) refreshVersions();
+        handler.removeCallbacks(autoRefresh);
+        handler.postDelayed(autoRefresh, 8000L);
+    }
+
+    @Override
+    protected void onPause() {
+        handler.removeCallbacks(autoRefresh);
+        super.onPause();
     }
 
     // ------------------------------------------------------------------ shell
 
     private void buildShell() {
         ScrollView scroll = new ScrollView(this);
+        scrollView = scroll;
         scroll.setBackgroundColor(BG);
+        scroll.setOnScrollChangeListener((v, x, y, ox, oy) -> {
+            if (renderedCount < displayEntries.size() && scrollView.getChildAt(0) != null
+                    && y + scrollView.getHeight()
+                            >= scrollView.getChildAt(0).getHeight() - dp(240)) {
+                renderChunk(25, true);
+            }
+        });
         scroll.setFillViewport(true);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -163,7 +192,7 @@ public final class MainActivity extends Activity {
         TextView title = text("NOVA Versions", 26f, TEXT, true);
         title.setPadding(dp(4), 0, 0, dp(2));
         root.addView(title);
-        subtitleView = text("Oldest first \u00B7 #1 is the first build", 12.5f, DIM, false);
+        subtitleView = text("Newest first \u00B7 #1 is the first build", 12.5f, DIM, false);
         subtitleView.setPadding(dp(4), 0, 0, dp(2));
         root.addView(subtitleView);
         TextView legend = text("AI % from commit credits \u00B7 prompt shown when recorded",
@@ -239,6 +268,7 @@ public final class MainActivity extends Activity {
                     .getString(CACHE_KEY, null);
             if (cached != null && !cached.isEmpty()) {
                 versions.addAll(parseEntries(cached));
+                lastRaw = cached;
             }
         } catch (JSONException ignored) {
         }
@@ -354,8 +384,11 @@ public final class MainActivity extends Activity {
                     } catch (JSONException ignored) {
                     }
                 }
-                if (fetched != null) {
+                if (fetched != null && fetchedRaw != null && fetchedRaw.equals(lastRaw) && listBuilt) {
+                    updateStatus("Connected \u00B7 " + versions.size() + " builds", ST_OK);
+                } else if (fetched != null) {
                     boolean changed = fetched.size() != versions.size();
+                    lastRaw = fetchedRaw;
                     versions.clear();
                     versions.addAll(fetched);
                     getSharedPreferences(CACHE_PREFS, MODE_PRIVATE).edit()
@@ -377,6 +410,10 @@ public final class MainActivity extends Activity {
         if (rowsBox == null) return;
         rowsBox.removeAllViews();
         rowMetaByFile.clear();
+        displayEntries.clear();
+        numberByFile.clear();
+        rankByFile.clear();
+        renderedCount = 0;
         listBuilt = true;
 
         ArrayList<Entry> sorted = new ArrayList<>(versions);
@@ -396,7 +433,7 @@ public final class MainActivity extends Activity {
         if (subtitleView != null) {
             StringBuilder sub = new StringBuilder();
             sub.append(sorted.size()).append(sorted.size() == 1 ? " build" : " builds");
-            sub.append(" \u00B7 #1 oldest");
+            sub.append(" \u00B7 newest first");
             for (String ch : new String[]{"main", "lite", "switcher"}) {
                 Integer c = channelCounts.get(ch);
                 if (c != null && c > 0) {
@@ -413,16 +450,37 @@ public final class MainActivity extends Activity {
             return;
         }
 
-        int index = 0;
-        for (final Entry e : sorted) {
+        // Numbers/ranks are chronological (oldest = #1); the list itself
+        // renders newest-first so the latest builds are on top. Rows are
+        // materialized in chunks (30 first, then 25 as you scroll) so
+        // hundreds of shadowed cards never build on one frame.
+        int chrono = 0;
+        for (Entry e : sorted) {
+            chrono++;
+            numberByFile.put(e.file, chrono);
             int rankInChannel = channelRanks.getOrDefault(e.channel, 0) + 1;
             channelRanks.put(e.channel, rankInChannel);
-            int number = index + 1;
-            View row = buildRow(e, number, rankInChannel);
-            rowsBox.addView(row);
-            if (animate) animateRowIn(row, Math.min(index * 16, 320));
-            index++;
+            rankByFile.put(e.file, rankInChannel);
         }
+        Collections.reverse(sorted);
+        displayEntries.addAll(sorted);
+        renderChunk(30, animate);
+    }
+
+    private void renderChunk(int count, boolean animate) {
+        if (rowsBox == null) return;
+        int end = Math.min(displayEntries.size(), renderedCount + count);
+        for (int i = renderedCount; i < end; i++) {
+            Entry e = displayEntries.get(i);
+            View row = buildRow(e,
+                    numberByFile.getOrDefault(e.file, i + 1),
+                    rankByFile.getOrDefault(e.file, 1));
+            rowsBox.addView(row);
+            if (animate) {
+                animateRowIn(row, Math.min((i - renderedCount) * 16, 320));
+            }
+        }
+        renderedCount = end;
     }
 
     private View buildRow(final Entry e, int number, int rankInChannel) {
@@ -430,7 +488,7 @@ public final class MainActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(14), dp(11), dp(14), dp(11));
         row.setBackground(glass(22, 0x1CFFFFFF));
-        shadow(row, 22, 6);
+        shadow(row, 22, 3);
         row.setClickable(true);
         applyPress(row);
 
