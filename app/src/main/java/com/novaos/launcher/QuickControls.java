@@ -299,8 +299,8 @@ final class QuickControls {
             boolean qcSolid = activity.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
                     .getBoolean("qc_solid", false);
             android.graphics.drawable.GradientDrawable sheetBg = new android.graphics.drawable.GradientDrawable();
-            sheetBg.setColor(qcSolid ? 0xFF1B1C20 : 0xF71B1C20);
-            float r32 = dp(32);
+            sheetBg.setColor(0xFF1B1C20);
+            float r32 = dp(26);
             sheetBg.setCornerRadii(new float[]{0, 0, 0, 0, r32, r32, r32, r32});
             panelCard.setBackground(sheetBg);
             panelCard.setMinimumHeight(activity.getResources().getDisplayMetrics().heightPixels / 4);
@@ -471,6 +471,7 @@ final class QuickControls {
         t.setTypeface(NovaType.strong());
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         Motion.applyPress(t);
+        TouchFx.attach(t, NovaTheme.ACCENT);
         t.setOnClickListener(v -> runTile(id));
         t.setOnLongClickListener(v -> {
             if (!editing) toggleEdit();
@@ -1099,6 +1100,8 @@ final class QuickControls {
         }
     }
 
+    private final java.util.Map<View, Integer> tileFill = new java.util.WeakHashMap<>();
+
     private void styleTile(TextView t, String id) {
         if (t == null) return;
         String title = titleOf(id);
@@ -1134,14 +1137,22 @@ final class QuickControls {
         t.setCompoundDrawablePadding(dp(2));
         int tileSize = dp(isLandscape() ? 40 : 46);
         t.setPadding(0, Math.max(0, (tileSize - dp(22)) / 2), 0, 0);
-        StateListDrawable background = new StateListDrawable();
-        background.addState(new int[]{android.R.attr.state_focused},
-                gradientPill(28, active ? NovaTheme.ACCENT : NovaTheme.TILE_FOCUS,
-                        active ? NovaTheme.ACCENT : NovaTheme.TILE_FOCUS, 0));
-        background.addState(new int[]{}, active
-                ? gradientPill(28, NovaTheme.ACCENT, NovaTheme.ACCENT, 0)
-                : gradientPill(28, NovaTheme.TILE, NovaTheme.TILE, 0));
-        t.setBackground(background);
+        int fill = active ? NovaTheme.ACCENT : NovaTheme.TILE;
+        android.graphics.drawable.GradientDrawable tileBg = new android.graphics.drawable.GradientDrawable();
+        tileBg.setCornerRadius(dp(18));
+        tileBg.setColor(fill);
+        Integer from = tileFill.get(t);
+        tileFill.put(t, fill);
+        if (from != null && from != fill && t.getWidth() > 0) {
+            final android.graphics.drawable.GradientDrawable anim = tileBg;
+            ValueAnimator va = ValueAnimator.ofObject(new android.animation.ArgbEvaluator(), from, fill);
+            va.setDuration(260L);
+            va.setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f));
+            va.addUpdateListener(an -> anim.setColor((Integer) an.getAnimatedValue()));
+            va.start();
+        }
+        t.setBackground(tileBg);
+        TouchFx.onActive(t, active, NovaTheme.ACCENT);
         t.setAlpha(unavailable || busy.contains(id) ? 0.5f : 1f);
         t.setEnabled(!busy.contains(id));
     }

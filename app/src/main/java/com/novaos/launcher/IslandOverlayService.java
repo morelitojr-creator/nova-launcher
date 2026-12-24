@@ -1757,6 +1757,7 @@ public final class IslandOverlayService extends Service {
         button.setBackground(NovaTheme.pill(this, 16, 0x1AFFFFFF, 0x1FFFFFFF));
         button.setClickable(true);
         Motion.applyPress(button);
+        TouchFx.attach(button, 0xFFFFFFFF);
         button.setOnClickListener(v -> action.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(36), dp(36));
         lp.leftMargin = dp(2);
@@ -2071,6 +2072,7 @@ public final class IslandOverlayService extends Service {
         int iconSz = dp(land ? 17 : 22);
         tile.setClickable(true);
         Motion.applyPress(tile);
+        TouchFx.attach(tile, NovaTheme.ACCENT);
         tile.setOnClickListener(v -> qcRunTile(id));
 
         FrameLayout iconWrap = new FrameLayout(this);
@@ -2145,6 +2147,7 @@ public final class IslandOverlayService extends Service {
         bg.setCornerRadius(dp(16));
         bg.setColor(active ? NovaTheme.ACCENT : NovaTheme.TILE);
         root.setBackground(bg);
+        TouchFx.onActive(root, active, NovaTheme.ACCENT);
         root.setAlpha(unavail ? 0.45f : 1f);
         root.setEnabled(!busy);
         ImageView icon = (ImageView) root.findViewWithTag("icon");
