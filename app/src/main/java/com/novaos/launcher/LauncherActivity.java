@@ -919,7 +919,7 @@ public final class LauncherActivity extends Activity implements
                 || settings.showDock != fresh.showDock;
         boolean layoutChanged = lastLayoutVersion != LauncherPrefs.layoutVersion(this);
         settings = fresh;
-        Motion.setPowerSaver(QuickControls.batterySaver(this));
+        Motion.sync(this);
         if (workspace != null && (workspaceChanged || layoutChanged)) reloadWorkspace();
         if (dock != null && (dockChanged || layoutChanged)) rebuildDock();
         if (drawer != null) drawer.setSearchEnabled(settings.drawerSearch);

@@ -390,7 +390,7 @@ public final class IslandOverlayService extends Service {
         };
         running = true;
         instance = this;
-        Motion.setPowerSaver(QuickControls.batterySaver(this));
+        Motion.sync(this);
         findQcTorch();
         if (qcCam != null && qcTorchId != null) {
             try { qcCam.registerTorchCallback(qcTorchCb, handler); } catch (RuntimeException ignored) { }
@@ -2453,7 +2453,7 @@ public final class IslandOverlayService extends Service {
                 break;
             case "battery":
                 QuickControls.setBatterySaver(this, !QuickControls.batterySaver(this));
-                Motion.setPowerSaver(QuickControls.batterySaver(this));
+                Motion.sync(this);
                 refreshQcTiles();
                 break;
             case "rotate":
@@ -3696,7 +3696,11 @@ public final class IslandOverlayService extends Service {
             active = on;
             if (fill != null) { fill.cancel(); fill = null; }
             if (breathe != null) { breathe.cancel(); breathe = null; }
-            if (on) {
+            if (on && Motion.isPowerSaver()) {
+                progress = 1f;
+                pulse = 1f;
+                invalidateSelf();
+            } else if (on) {
                 progress = 0f;
                 fill = ValueAnimator.ofFloat(0f, 1f);
                 fill.setDuration(4200L);
@@ -3708,7 +3712,7 @@ public final class IslandOverlayService extends Service {
                         breathe = ValueAnimator.ofFloat(1f, 0.45f);
                         breathe.setDuration(1100L);
                         breathe.setRepeatMode(ValueAnimator.REVERSE);
-                        breathe.setRepeatCount(ValueAnimator.INFINITE);
+                        breathe.setRepeatCount(26); // settles after about a minute
                         breathe.addUpdateListener(b -> { pulse = (Float) b.getAnimatedValue(); invalidateSelf(); });
                         breathe.start();
                     }
@@ -3799,6 +3803,7 @@ public final class IslandOverlayService extends Service {
             if (on) {
                 for (int i = 0; i < bx.length; i++) respawn(i, true);
                 lastNs = 0L;
+                activeSince = 0L;
                 anim = ValueAnimator.ofFloat(0f, 1f);
                 anim.setDuration(1000L);
                 anim.setRepeatCount(ValueAnimator.INFINITE);
@@ -3866,8 +3871,18 @@ public final class IslandOverlayService extends Service {
             lastH = b.height();
         }
 
+        private long activeSince;
+
         private void step() {
             long now = System.nanoTime();
+            if (activeSince == 0L) activeSince = now;
+            if (now - activeSince > 120_000_000_000L && anim != null) {
+                // Idle for two minutes: the water settles and the sensor sleeps.
+                anim.cancel();
+                anim = null;
+                try { if (sm != null) sm.unregisterListener(this); } catch (RuntimeException ignored) { }
+                return;
+            }
             float dt = lastNs == 0L ? 1f / 60f : Math.min(0.05f, (now - lastNs) / 1e9f);
             lastNs = now;
             time += dt;
@@ -3898,12 +3913,12 @@ public final class IslandOverlayService extends Service {
                 }
             }
             // A little idle swell so a resting phone still looks alive.
-            for (int l = 0; l < 2; l++) {
+            for (int l = 0; l < (Motion.isPowerSaver() ? 0 : 2); l++) {
                 int i = (int) ((Math.sin(time * 1.7f + l) * 0.5f + 0.5f) * (N - 3)) + 1;
                 vel[l][i] += (float) Math.sin(time * 3.1f + l * 2f) * dp(5) * dt * 20f;
             }
             float h = Math.max(1, getBounds().height());
-            for (int i = 0; i < bx.length; i++) {
+            for (int i = 0; i < (Motion.isPowerSaver() ? 0 : bx.length); i++) {
                 by[i] -= bv[i] * dt;
                 bx[i] += (float) Math.sin(time * 3f + i) * dp(6) * dt;
                 float surf = surfaceY(h) + sampleHeight(0, bx[i], w);

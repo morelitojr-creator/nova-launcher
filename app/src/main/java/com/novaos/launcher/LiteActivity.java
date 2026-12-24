@@ -108,6 +108,14 @@ public final class LiteActivity extends Activity {
                     .putBoolean("island_solid", !solid).apply();
             build();
         });
+        final boolean reduce = getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE)
+                .getBoolean("reduce_motion", false);
+        row("Reduce motion", reduce ? "On" : "Off", reduce, () -> {
+            getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE).edit()
+                    .putBoolean("reduce_motion", !reduce).apply();
+            Motion.sync(this);
+            build();
+        });
         final boolean qcSolid = getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE)
                 .getBoolean("qc_solid", false);
         row("Solid Quick Controls", qcSolid ? "On" : "Off", qcSolid, () -> {

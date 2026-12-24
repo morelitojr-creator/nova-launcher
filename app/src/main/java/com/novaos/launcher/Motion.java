@@ -16,16 +16,25 @@ final class Motion {
     static final PathInterpolator EASE_IN = new PathInterpolator(0.3f, 0f, 0.8f, 0.15f);
     private static final OvershootInterpolator PRESS_OVERSHOOT = new OvershootInterpolator(0.8f);
     private static boolean powerSaver;
-    static boolean isPowerSaver() { return powerSaver; }
+    private static boolean reduced;
+    static boolean isPowerSaver() { return powerSaver || reduced; }
+    static void setReduced(boolean on) { reduced = on; }
+
+    /** Re-reads battery saver and the reduce-motion switch for this process. */
+    static void sync(android.content.Context c) {
+        powerSaver = QuickControls.batterySaver(c);
+        reduced = c.getSharedPreferences(IslandOverlayService.PREFS, android.content.Context.MODE_PRIVATE)
+                .getBoolean("reduce_motion", false);
+    }
 
     private Motion() { }
 
     /** NOVA battery-saver profile: shorter transitions. (The glass sweep was retired: one signature moment, not sheen on everything.) */
     static void setPowerSaver(boolean on) { powerSaver = on; }
 
-    private static long duration(long ms) { return powerSaver ? Math.max(80L, ms / 2) : ms; }
+    private static long duration(long ms) { return (powerSaver || reduced) ? Math.max(80L, ms / 2) : ms; }
 
-    private static long delay(long ms) { return powerSaver ? Math.min(ms, 80L) : ms; }
+    private static long delay(long ms) { return (powerSaver || reduced) ? Math.min(ms, 80L) : ms; }
 
     /** Duration for progress-driven launcher transitions that share the NOVA power-saver profile. */
     static long scaledDuration(long ms) { return duration(ms); }

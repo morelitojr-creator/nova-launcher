@@ -58,7 +58,7 @@ public final class QuickControlsActivity extends Activity {
                 }
             }
             @Override public void powerStateChanged() {
-                Motion.setPowerSaver(QuickControls.batterySaver(QuickControlsActivity.this));
+                Motion.sync(QuickControlsActivity.this);
             }
             @Override public void startScreenRecord(int audioMode) { beginScreenRecord(audioMode); }
         });
