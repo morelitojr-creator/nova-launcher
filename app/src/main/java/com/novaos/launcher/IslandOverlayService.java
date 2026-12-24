@@ -18,6 +18,10 @@ import android.graphics.PixelFormat;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.hardware.SensorManager;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorEvent;
+import android.hardware.Sensor;
 import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Handler;
@@ -117,6 +121,7 @@ public final class IslandOverlayService extends Service {
     private LinearLayout islandMusicRow;
     private LinearLayout islandMainRow;
     private ChargingWaveView chargingWave;
+    private ChargingWaterDrawable chargingWater;
     private ImageView islandHeroArt, islandHeroIcon;
     private TextView islandHeroTitle, islandHeroLine;
     private TextView islandHeroPrev, islandHeroNext;
@@ -430,6 +435,7 @@ public final class IslandOverlayService extends Service {
         handler.removeCallbacks(mergeIsland);
         if (islandEqAnimator != null) islandEqAnimator.cancel();
         if (chargingPulse != null) chargingPulse.cancel();
+        if (chargingWater != null) chargingWater.setActive(false);
         releaseEqVisualizer();
         if (receiversRegistered) {
             try { unregisterReceiver(batteryReceiver); } catch (RuntimeException ignored) { }
@@ -736,7 +742,8 @@ public final class IslandOverlayService extends Service {
         chargingGlow.setAlpha(0);
         islandLayers = new android.graphics.drawable.LayerDrawable(
                 new android.graphics.drawable.Drawable[]{
-                        NovaTheme.panel(this, 26), adaptiveTint, chargingGlow});
+                        NovaTheme.panel(this, 26), adaptiveTint,
+                        chargingWater = new ChargingWaterDrawable(), chargingGlow});
         island.setBackground(islandLayers);
         solidApplied = false;
         NovaTheme.elevate(island, this, 16);
@@ -2579,6 +2586,7 @@ public final class IslandOverlayService extends Service {
         // replaces the main row when charging itself is the primary kind.
         boolean showWave = expanded && charging;
         if (chargingWave != null) chargingWave.setVisibility(showWave ? View.VISIBLE : View.GONE);
+        if (chargingWater != null) chargingWater.setActive(showWave);
         if (islandMainRow != null) islandMainRow.setVisibility(
                 showWave && "charging".equals(kind) ? View.GONE : View.VISIBLE);
     }
@@ -3590,6 +3598,224 @@ public final class IslandOverlayService extends Service {
         return whole + "." + frac + "\u00B0C";
     }
 
+    /** Charging water filling the whole island: a real 1-D shallow-water
+     *  simulation (coupled height columns with velocity, springs and damping)
+     *  driven by tilt/shake from the accelerometer, bubbles popping at the
+     *  surface, and the island's own morph. Opaque layers only. */
+    private final class ChargingWaterDrawable extends android.graphics.drawable.Drawable
+            implements SensorEventListener {
+        private static final int N = 56;
+        private final float[][] hgt = new float[2][N];
+        private final float[][] vel = new float[2][N];
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private final Path clip = new Path();
+        private final float[] bx = new float[9], by = new float[9], bv = new float[9], br = new float[9];
+        private ValueAnimator anim;
+        private boolean active;
+        private long lastNs;
+        private float tilt, lastLat, tiltTarget;
+        private float levelAnim = -1f;
+        private int lastH;
+        private LinearGradient backGrad, frontGrad, deepGrad;
+        private int gradH = -1;
+        private SensorManager sm;
+        private float time;
+
+        void setActive(boolean on) {
+            if (on == active) return;
+            active = on;
+            if (on) {
+                for (int i = 0; i < bx.length; i++) respawn(i, true);
+                lastNs = 0L;
+                anim = ValueAnimator.ofFloat(0f, 1f);
+                anim.setDuration(1000L);
+                anim.setRepeatCount(ValueAnimator.INFINITE);
+                anim.setInterpolator(new android.view.animation.LinearInterpolator());
+                anim.addUpdateListener(a -> { step(); invalidateSelf(); });
+                anim.start();
+                try {
+                    sm = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
+                    Sensor acc = sm != null ? sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) : null;
+                    if (acc != null) sm.registerListener(this, acc, SensorManager.SENSOR_DELAY_GAME);
+                } catch (RuntimeException ignored) { }
+            } else {
+                if (anim != null) { anim.cancel(); anim = null; }
+                try { if (sm != null) sm.unregisterListener(this); } catch (RuntimeException ignored) { }
+                invalidateSelf();
+            }
+        }
+
+        private void respawn(int i, boolean anywhere) {
+            int w = Math.max(1, getBounds().width());
+            int h = Math.max(1, getBounds().height());
+            bx[i] = (float) (Math.random() * w);
+            by[i] = anywhere ? (float) (Math.random() * h) : h + dp(4);
+            bv[i] = dp(26) + (float) Math.random() * dp(34);
+            br[i] = dp(2) + (float) Math.random() * dp(2);
+        }
+
+        @Override public void onSensorChanged(SensorEvent e) {
+            if (e.values == null || e.values.length < 2) return;
+            int rot = 0;
+            try {
+                rot = ((android.view.WindowManager) getSystemService(Context.WINDOW_SERVICE))
+                        .getDefaultDisplay().getRotation();
+            } catch (RuntimeException ignored) { }
+            float lat;
+            switch (rot) {
+                case android.view.Surface.ROTATION_90: lat = -e.values[1]; break;
+                case android.view.Surface.ROTATION_180: lat = -e.values[0]; break;
+                case android.view.Surface.ROTATION_270: lat = e.values[1]; break;
+                default: lat = e.values[0];
+            }
+            tiltTarget = Math.max(-1f, Math.min(1f, -lat / 6f));
+            float jerk = lat - lastLat;
+            lastLat = lat;
+            if (Math.abs(jerk) > 0.25f) {
+                for (int l = 0; l < 2; l++) {
+                    for (int i = 0; i < N; i++) {
+                        float x = (i / (float) (N - 1)) - 0.5f;
+                        vel[l][i] += jerk * x * dp(26) * (l == 0 ? 1f : 0.7f);
+                    }
+                }
+            }
+        }
+
+        @Override public void onAccuracyChanged(Sensor sensor, int accuracy) { }
+
+        @Override protected void onBoundsChange(android.graphics.Rect b) {
+            if (lastH > 0 && b.height() != lastH) {
+                // The island grew or shrank: the whole body of water jolts.
+                float jolt = (b.height() - lastH) * 9f;
+                for (int l = 0; l < 2; l++) {
+                    for (int i = 0; i < N; i++) vel[l][i] -= jolt * (l == 0 ? 1f : 0.8f) / 20f;
+                }
+            }
+            lastH = b.height();
+        }
+
+        private void step() {
+            long now = System.nanoTime();
+            float dt = lastNs == 0L ? 1f / 60f : Math.min(0.05f, (now - lastNs) / 1e9f);
+            lastNs = now;
+            time += dt;
+            int w = Math.max(1, getBounds().width());
+            float dx = w / (float) (N - 1);
+            float c = dp(230);
+            float k = (c / dx) * (c / dx);
+            float max = dp(16);
+            int sub = Math.max(1, Math.round(dt * 240f));
+            float h2 = dt / sub;
+            tilt += (tiltTarget - tilt) * Math.min(1f, dt * 6f);
+            for (int s2 = 0; s2 < sub; s2++) {
+                for (int l = 0; l < 2; l++) {
+                    float[] hh = hgt[l], vv = vel[l];
+                    float kb = l == 0 ? 9f : 6f;
+                    float damp = l == 0 ? 1.5f : 1.2f;
+                    for (int i = 0; i < N; i++) {
+                        float left = hh[i == 0 ? 1 : i - 1];
+                        float right = hh[i == N - 1 ? N - 2 : i + 1];
+                        float x = (i / (float) (N - 1)) - 0.5f;
+                        float target = tilt * x * dp(26);
+                        float a = k * (left + right - 2f * hh[i]) + kb * (target - hh[i]) - damp * vv[i];
+                        vv[i] += a * h2;
+                    }
+                    for (int i = 0; i < N; i++) {
+                        hh[i] = Math.max(-max, Math.min(max, hh[i] + vv[i] * h2));
+                    }
+                }
+            }
+            // A little idle swell so a resting phone still looks alive.
+            for (int l = 0; l < 2; l++) {
+                int i = (int) ((Math.sin(time * 1.7f + l) * 0.5f + 0.5f) * (N - 3)) + 1;
+                vel[l][i] += (float) Math.sin(time * 3.1f + l * 2f) * dp(5) * dt * 20f;
+            }
+            float h = Math.max(1, getBounds().height());
+            for (int i = 0; i < bx.length; i++) {
+                by[i] -= bv[i] * dt;
+                bx[i] += (float) Math.sin(time * 3f + i) * dp(6) * dt;
+                float surf = surfaceY(h) + sampleHeight(0, bx[i], w);
+                if (by[i] < surf) {
+                    int col = Math.max(1, Math.min(N - 2, Math.round(bx[i] / dx)));
+                    vel[0][col] += dp(38);
+                    vel[1][col] += dp(30);
+                    respawn(i, false);
+                }
+            }
+        }
+
+        private float sampleHeight(int layer, float x, int w) {
+            float f = Math.max(0f, Math.min(N - 1f, x / Math.max(1f, w) * (N - 1)));
+            int i = (int) f;
+            int j = Math.min(N - 1, i + 1);
+            float t = f - i;
+            return hgt[layer][i] * (1f - t) + hgt[layer][j] * t;
+        }
+
+        private float surfaceY(float h) {
+            float level = batteryPercent >= 0 ? batteryPercent / 100f : 0f;
+            if (levelAnim < 0f) levelAnim = level;
+            levelAnim += (level - levelAnim) * 0.04f;
+            return h * (0.9f - levelAnim * 0.78f);
+        }
+
+        private void surface(Path p, int layer, float w, float h, float base, float off) {
+            p.reset();
+            float dx = w / (N - 1);
+            p.moveTo(0, base + hgt[layer][0] + off);
+            for (int i = 1; i < N; i++) {
+                float x0 = (i - 1) * dx, x1 = i * dx;
+                float y0 = base + hgt[layer][i - 1] + off, y1 = base + hgt[layer][i] + off;
+                p.quadTo(x0, y0, (x0 + x1) / 2f, (y0 + y1) / 2f);
+            }
+            p.lineTo(w, base + hgt[layer][N - 1] + off);
+            p.lineTo(w, h);
+            p.lineTo(0, h);
+            p.close();
+        }
+
+        @Override public void draw(Canvas canvas) {
+            if (!active) return;
+            android.graphics.Rect b = getBounds();
+            float w = b.width(), h = b.height();
+            if (w <= 0 || h <= 0) return;
+            int save = canvas.save();
+            canvas.translate(b.left, b.top);
+            clip.reset();
+            clip.addRoundRect(new android.graphics.RectF(0, 0, w, h), dp(26), dp(26), Path.Direction.CW);
+            canvas.clipPath(clip);
+            if (gradH != (int) h) {
+                gradH = (int) h;
+                deepGrad = new LinearGradient(0, 0, 0, h, 0xFF0F5A34, 0xFF08301C, Shader.TileMode.CLAMP);
+                backGrad = new LinearGradient(0, 0, 0, h, 0xFF2E9E5F, 0xFF0C6B38, Shader.TileMode.CLAMP);
+                frontGrad = new LinearGradient(0, 0, 0, h, 0xFF4FCB86, 0xFF117A40, Shader.TileMode.CLAMP);
+            }
+            paint.setStyle(Paint.Style.FILL);
+            paint.setShader(deepGrad);
+            canvas.drawRect(0, 0, w, h, paint);
+            float base = surfaceY(h);
+            paint.setShader(backGrad);
+            surface(path, 1, w, h, base, dp(3));
+            canvas.drawPath(path, paint);
+            paint.setShader(frontGrad);
+            surface(path, 0, w, h, base, 0f);
+            canvas.drawPath(path, paint);
+            paint.setShader(null);
+            paint.setColor(0xFF9BE8BC);
+            for (int i = 0; i < bx.length; i++) {
+                if (by[i] > base + hgt[0][Math.max(0, Math.min(N - 1, Math.round(bx[i] / w * (N - 1))))]) {
+                    canvas.drawCircle(bx[i], by[i], br[i], paint);
+                }
+            }
+            canvas.restoreToCount(save);
+        }
+
+        @Override public void setAlpha(int alpha) { }
+        @Override public void setColorFilter(android.graphics.ColorFilter cf) { }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
     /** Expanded charging card: animated green liquid wave at the battery
      *  level, rising bubbles, big percent and V/W/temp stats. */
     private final class ChargingWaveView extends View {
@@ -3643,33 +3869,9 @@ public final class IslandOverlayService extends Service {
             int w = getWidth();
             int h = getHeight();
             if (w <= 0 || h <= 0) return;
-            Path clip = new Path();
-            clip.addRoundRect(new android.graphics.RectF(0, 0, w, h), dpf(26), dpf(26), Path.Direction.CW);
             canvas.save();
-            canvas.clipPath(clip);
             wavePaint.setStyle(Paint.Style.FILL);
             wavePaint.setShader(null);
-            wavePaint.setColor(0xFF0B3D24);
-            canvas.drawRect(0, 0, w, h, wavePaint);
-            if (gradient == null || gradientW != w || gradientH != h) {
-                gradient = new LinearGradient(0, 0, 0, h,
-                        0xFF63D68E, 0xFF0E7A3D, Shader.TileMode.CLAMP);
-                gradientW = w;
-                gradientH = h;
-            }
-            wavePaint.setShader(gradient);
-            float level = batteryPercent >= 0 ? batteryPercent / 100f : 0f;
-            float surfaceY = h * (0.84f - level * 0.62f);
-            drawWave(canvas, w, h, surfaceY + dpf(3), phase + 1.7f, dpf(5), 90);
-            drawWave(canvas, w, h, surfaceY, phase, dpf(4), 255);
-            wavePaint.setShader(null);
-            wavePaint.setColor(0x66FFFFFF);
-            for (int i = 0; i < 9; i++) {
-                float bx = ((i * 37 + 13) % 97) / 97f * w;
-                float cycle = (phase * 0.9f + i * 0.173f) % 1f;
-                float by = h - cycle * h;
-                canvas.drawCircle(bx, by, dpf(2) + (i % 3), wavePaint);
-            }
             wavePaint.setColor(0xFFFFFFFF);
             wavePaint.setFakeBoldText(true);
             wavePaint.setTextSize(spf(13));
