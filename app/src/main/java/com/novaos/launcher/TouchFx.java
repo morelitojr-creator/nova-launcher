@@ -35,6 +35,7 @@ final class TouchFx {
             if (Motion.isPowerSaver() || !ValueAnimator.areAnimatorsEnabled()) return false;
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
+                    unclip(v);
                     ripple(v, e.getX(), e.getY(), ringColor);
                     lean(v, e.getX(), e.getY());
                     break;
@@ -51,6 +52,17 @@ final class TouchFx {
             }
             return false;
         });
+    }
+
+    /** Lets springs, ripples and bursts overshoot their cell instead of being cut at its edge. */
+    static void unclip(View v) {
+        android.view.ViewParent p = v.getParent();
+        for (int i = 0; i < 6 && p instanceof android.view.ViewGroup; i++) {
+            android.view.ViewGroup g = (android.view.ViewGroup) p;
+            g.setClipChildren(false);
+            g.setClipToPadding(false);
+            p = g.getParent();
+        }
     }
 
     private static void lean(View v, float x, float y) {
@@ -117,6 +129,7 @@ final class TouchFx {
         final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         paint.setColor(color);
         final int n = 10;
+        unclip(v);
         final float[] p = {0f};
         final float cx = v.getWidth() / 2f, cy = v.getHeight() / 2f;
         final float base = Math.min(v.getWidth(), v.getHeight()) / 2f;
