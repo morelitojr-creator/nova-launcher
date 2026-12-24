@@ -301,7 +301,7 @@ final class QuickControls {
             android.graphics.drawable.GradientDrawable sheetBg = new android.graphics.drawable.GradientDrawable();
             sheetBg.setColor(0xFF1B1C20);
             float r32 = dp(26);
-            sheetBg.setCornerRadii(new float[]{0, 0, 0, 0, r32, r32, r32, r32});
+            sheetBg.setCornerRadius(r32);
             panelCard.setBackground(sheetBg);
             panelCard.setMinimumHeight(activity.getResources().getDisplayMetrics().heightPixels / 4);
             panelCard.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> {
@@ -315,6 +315,8 @@ final class QuickControls {
         LinearLayout.LayoutParams cardLp;
         cardLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        // Floating card like the island: inset from the edges with a gap at the top.
+        cardLp.setMargins(dp(12), dp(8), dp(12), 0);
         body.addView(panelCard, cardLp);
 
         panelCard.addView(buildHeader());
@@ -715,7 +717,7 @@ final class QuickControls {
         closeCompleted = false;
         panelCard.setAlpha(1f);
         float startOff = panelCard.getHeight() > 0
-                ? -(panelCard.getHeight() + dp(4)) : -dp(360);
+                ? -(panelCard.getHeight() + dp(14)) : -dp(360);
         panelCard.setTranslationY(startOff);
         panelCard.animate().translationY(0f).setDuration(180L)
                 .setInterpolator(Motion.EASE_OUT).start();
@@ -1002,7 +1004,7 @@ final class QuickControls {
         panel.animate().cancel();
         panelCard.animate().cancel();
         float offscreen = panelCard.getHeight() > 0
-                ? -(panelCard.getHeight() + dp(4)) : -dp(360);
+                ? -(panelCard.getHeight() + dp(14)) : -dp(360);
         closeCompleted = false;
         panelCard.animate().translationY(offscreen).setDuration(120L)
                 .setInterpolator(Motion.EASE_IN)
