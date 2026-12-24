@@ -3818,10 +3818,10 @@ public final class IslandOverlayService extends Service {
 
         ChargeRingDrawable() {
             core.setStyle(Paint.Style.STROKE);
-            core.setStrokeCap(Paint.Cap.ROUND);
+            core.setStrokeCap(Paint.Cap.BUTT);
             core.setColor(0xFF2FBE6B);
             halo.setStyle(Paint.Style.STROKE);
-            halo.setStrokeCap(Paint.Cap.ROUND);
+            halo.setStrokeCap(Paint.Cap.BUTT);
             halo.setColor(0xFF2FBE6B);
         }
 
@@ -3892,14 +3892,20 @@ public final class IslandOverlayService extends Service {
             halo.setStrokeWidth(dp(6));
             core.setAlpha(Math.round(255 * pulse));
             halo.setAlpha(Math.round(70 * pulse));
-            seg.reset();
-            measure.getSegment(0f, half, seg, true);
-            canvas.drawPath(seg, halo);
-            canvas.drawPath(seg, core);
-            seg.reset();
-            measure.getSegment(len - half, len, seg, true);
-            canvas.drawPath(seg, halo);
-            canvas.drawPath(seg, core);
+            if (progress >= 0.999f) {
+                // Complete: one closed stroke, so nothing double-draws at top or bottom centre.
+                canvas.drawPath(rect, halo);
+                canvas.drawPath(rect, core);
+            } else {
+                seg.reset();
+                measure.getSegment(0f, half, seg, true);
+                canvas.drawPath(seg, halo);
+                canvas.drawPath(seg, core);
+                seg.reset();
+                measure.getSegment(len - half, len, seg, true);
+                canvas.drawPath(seg, halo);
+                canvas.drawPath(seg, core);
+            }
         }
 
         @Override public void setAlpha(int alpha) { }

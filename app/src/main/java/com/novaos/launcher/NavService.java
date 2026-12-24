@@ -984,7 +984,7 @@ public class NavService extends AccessibilityService {
         recentList = new LinearLayout(this);
         recentList.setOrientation(LinearLayout.HORIZONTAL);
         recentList.setGravity(Gravity.CENTER_VERTICAL);
-        recentList.setPadding(dp(8), dp(4), dp(8), dp(8));
+        recentList.setPadding(dp(8), dp(16), dp(8), dp(16));
         scroll.setClipToPadding(false);
         scroll.setClipChildren(false);
         scroll.addView(recentList, new HorizontalScrollView.LayoutParams(
@@ -1018,7 +1018,7 @@ public class NavService extends AccessibilityService {
                 dp(38), dp(5), Gravity.CENTER));
         miniCard.addView(miniHead);
         miniCard.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(210)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(236)));
 
         ImageView clear = new ImageView(this);
         clear.setImageResource(R.drawable.ic_delete);

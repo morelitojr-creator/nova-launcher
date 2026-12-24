@@ -94,7 +94,7 @@ final class NoticeStack {
     private int windowHeight() {
         int n = column == null ? 0 : column.getChildCount();
         int content = n * (dp(64) + dp(8)) + dp(8);
-        return Math.min(content, Math.min(maxWindowH, (dp(64) + dp(8)) * 5 + dp(38)));
+        return Math.min(content, Math.min(maxWindowH, (dp(64) + dp(8)) * 5 + dp(38))) + dp(18);
     }
 
     private void resizeWindow() {
@@ -134,7 +134,7 @@ final class NoticeStack {
         column = new LinearLayout(context);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setClipChildren(false);
-        column.setPadding(0, gap, 0, 0);
+        column.setPadding(dp(14), gap, dp(14), dp(18));
         scroll.addView(column, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -155,14 +155,14 @@ final class NoticeStack {
         maxWindowH = Math.max(dp(140), screenH - top - dp(24));
         int h = windowHeight();
 
-        lp = new WindowManager.LayoutParams(w, h, overlayType(),
+        lp = new WindowManager.LayoutParams(w + dp(28), h, overlayType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.LEFT;
-        lp.x = b.left + (b.width() - w) / 2;
+        lp.x = b.left + (b.width() - w) / 2 - dp(14);
         lp.y = top;
         lastX = lp.x;
         lastY = lp.y;
@@ -518,7 +518,7 @@ final class NoticeStack {
                 fold();
                 return;
             }
-            int x = b.left + (b.width() - lp.width) / 2;
+            int x = b.left + (b.width() - (lp.width - dp(28))) / 2 - dp(14);
             int y = b.bottom + dp(2);
             if (x != lastX || y != lastY) {
                 lastX = x;
