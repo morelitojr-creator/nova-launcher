@@ -157,6 +157,28 @@ public final class DynamicIslandService extends NotificationListenerService {
         }
     }
 
+    /** Remembered notifications, newest first: {key, title, detail, package}. */
+    public static java.util.List<String[]> noticeList() {
+        java.util.List<String[]> out = new ArrayList<>();
+        DynamicIslandService service = instance;
+        if (service == null || QuickControls.dnd(service)) return out;
+        try {
+            for (Notice n : service.notices.values()) {
+                out.add(0, new String[]{n.key, n.title, n.detail, n.packageName});
+            }
+        } catch (RuntimeException ignored) { }
+        return out;
+    }
+
+    /** Removes one notification from the shade (and from the island's memory). */
+    public static void dismissNotice(String key) {
+        DynamicIslandService service = instance;
+        if (service == null || key == null) return;
+        try { service.cancelNotification(key); } catch (RuntimeException ignored) { }
+        service.notices.remove(key);
+        service.publish();
+    }
+
     /** Dismisses the currently shown notification from the shade. */
     public static boolean dismissLatestNotification() {
         DynamicIslandService listener = instance;

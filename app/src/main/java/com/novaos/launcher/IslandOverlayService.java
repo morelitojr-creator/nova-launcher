@@ -1218,6 +1218,15 @@ public final class IslandOverlayService extends Service {
             if (islandMerged) {
                 setIslandMerged(false);
                 render();
+            } else if (islandExpanded && NoticeStack.isOpen()) {
+                NoticeStack.close();
+            } else if (islandExpanded && qcSection != null && qcSection.getVisibility() == View.VISIBLE) {
+                setIslandExpanded(false);
+                render();
+            } else if (islandExpanded && !DynamicIslandService.noticeList().isEmpty()) {
+                // Seek mode tapped again: one island per notification springs down.
+                NoticeStack.open(this);
+                handler.removeCallbacks(collapseIsland);
             } else {
                 setIslandExpanded(!islandExpanded);
                 render();
@@ -1720,6 +1729,7 @@ public final class IslandOverlayService extends Service {
     /** Expands the floating island in place; it stays open while used, collapsing after 10s idle. */
     private void setIslandExpanded(boolean expanded) {
         islandExpanded = expanded;
+        if (!expanded) NoticeStack.close();
         if (!expanded) {
             qcInlineShown = false;
             qcInlineMore = false;
@@ -3137,6 +3147,7 @@ public final class IslandOverlayService extends Service {
         }
         islandMerged = merged;
         handler.removeCallbacks(mergeIsland);
+        if (merged) NoticeStack.close();
         mergePending = false;
         if (merged) {
             DynamicIslandService.Snapshot s = DynamicIslandService.snapshot();
