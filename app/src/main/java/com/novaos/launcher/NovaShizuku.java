@@ -262,6 +262,20 @@ final class NovaShizuku {
         });
     }
 
+    private static long lastBrightnessAt;
+
+    /** Brightness 10..255 through the shell when WRITE_SETTINGS isn't granted. */
+    static boolean setBrightness(Context context, int value, boolean force) {
+        if (!canUse()) return false;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (!force && now - lastBrightnessAt < 80L) return true;
+        lastBrightnessAt = now;
+        int v = Math.max(1, Math.min(255, value));
+        exec(context, "settings put system screen_brightness_mode 0; "
+                + "settings put system screen_brightness " + v, null);
+        return true;
+    }
+
     static void enableFreeform(Context context, Callback callback) {
         exec(context, "settings put global enable_freeform_support 1; "
                 + "settings put global force_resizable_activities 1", callback);

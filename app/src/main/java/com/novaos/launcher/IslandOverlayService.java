@@ -1874,22 +1874,13 @@ public final class IslandOverlayService extends Service {
         qcBrightnessBar.setPadding(dp(8), dp(6), dp(8), dp(6));
         qcBrightnessBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                if (!fromUser || qcSliderDragging) return;
-                if (!Settings.System.canWrite(IslandOverlayService.this)) return;
-                try {
-                    Settings.System.putInt(getContentResolver(),
-                            Settings.System.SCREEN_BRIGHTNESS_MODE,
-                            Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
-                    Settings.System.putInt(getContentResolver(),
-                            Settings.System.SCREEN_BRIGHTNESS, progress + 10);
-                } catch (RuntimeException ex) {
-                    qcToast("Can't change brightness");
-                }
+                if (!fromUser) return;
+                qcSetBrightness(progress + 10, false);
             }
             @Override public void onStartTrackingTouch(SeekBar bar) { qcSliderDragging = true; }
             @Override public void onStopTrackingTouch(SeekBar bar) {
                 qcSliderDragging = false;
-                if (!Settings.System.canWrite(IslandOverlayService.this)) {
+                if (!qcSetBrightness(bar.getProgress() + 10, true)) {
                     syncQcSliders();
                     qcRequestWriteSettings();
                 }
@@ -2266,6 +2257,21 @@ public final class IslandOverlayService extends Service {
                 qcToast("Can't open settings");
             }
         }
+    }
+
+    /** Writes brightness: system settings when allowed, else through Shizuku. */
+    private boolean qcSetBrightness(int value, boolean force) {
+        if (Settings.System.canWrite(this)) {
+            try {
+                Settings.System.putInt(getContentResolver(),
+                        Settings.System.SCREEN_BRIGHTNESS_MODE,
+                        Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
+                Settings.System.putInt(getContentResolver(),
+                        Settings.System.SCREEN_BRIGHTNESS, value);
+                return true;
+            } catch (RuntimeException ignored) { }
+        }
+        return NovaShizuku.setBrightness(this, value, force);
     }
 
     private void qcRequestWriteSettings() {

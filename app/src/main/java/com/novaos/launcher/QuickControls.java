@@ -491,20 +491,11 @@ final class QuickControls {
             @Override public void onProgress(int progress, boolean fromUser) {
                 if (fromUser) sliderDragging = true;
                 if (!fromUser || updatingSlider) return;
-                if (!Settings.System.canWrite(activity)) return;
-                try {
-                    Settings.System.putInt(activity.getContentResolver(),
-                            Settings.System.SCREEN_BRIGHTNESS_MODE,
-                            Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
-                    Settings.System.putInt(activity.getContentResolver(),
-                            Settings.System.SCREEN_BRIGHTNESS, progress + 10);
-                } catch (RuntimeException ex) {
-                    toast("Can't change brightness");
-                }
+                setBrightnessValue(progress + 10, false);
             }
             @Override public void onStop() {
                 sliderDragging = false;
-                if (!Settings.System.canWrite(activity)) {
+                if (!setBrightnessValue(brightness.getProgress() + 10, true)) {
                     refreshBrightness();
                     actions.requestWriteSettings();
                 } else {
@@ -1155,6 +1146,22 @@ final class QuickControls {
         t.setEnabled(!busy.contains(id));
     }
 
+    private boolean setBrightnessValue(int value, boolean force) {
+        if (Settings.System.canWrite(activity)) {
+            try {
+                Settings.System.putInt(activity.getContentResolver(),
+                        Settings.System.SCREEN_BRIGHTNESS_MODE,
+                        Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
+                Settings.System.putInt(activity.getContentResolver(),
+                        Settings.System.SCREEN_BRIGHTNESS, value);
+                return true;
+            } catch (RuntimeException ex) {
+                toast("Can't change brightness");
+            }
+        }
+        return NovaShizuku.setBrightness(activity, value, force);
+    }
+
     private void refreshBrightness() {
         if (brightness == null) return;
         int cur = 128;
@@ -1165,7 +1172,7 @@ final class QuickControls {
         updatingSlider = true;
         brightness.setValueProgrammatic(Math.max(0, Math.min(245, cur - 10)));
         updatingSlider = false;
-        boolean can = Settings.System.canWrite(activity);
+        boolean can = Settings.System.canWrite(activity) || NovaShizuku.canUse();
         if (brightnessNote != null) {
             brightnessNote.setText(can ? "Brightness" : "Brightness · locked");
         }
@@ -1864,6 +1871,8 @@ final class QuickControls {
         void setMax(int m) { max = Math.max(1, m); }
 
         void setListener(Listener l) { listener = l; }
+
+        int getProgress() { return Math.round(value); }
 
         void setValueProgrammatic(int v) {
             value = v;
