@@ -1753,7 +1753,7 @@ public class NavService extends AccessibilityService {
         int stateIcon = 0;
         DynamicIslandService.Snapshot snap = DynamicIslandService.snapshot();
         if (snap != null && packageName.equals(snap.musicPackage)
-                && !TextUtils.isEmpty(snap.musicTitle)) {
+                && !android.text.TextUtils.isEmpty(snap.musicTitle)) {
             stateIcon = snap.musicPlaying ? R.drawable.ic_note : R.drawable.ic_pause;
         } else if (snap != null && snap.timerRunning && packageName.contains("clock")) {
             stateIcon = R.drawable.ic_timer;
