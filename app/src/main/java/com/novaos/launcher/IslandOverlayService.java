@@ -1107,6 +1107,7 @@ public final class IslandOverlayService extends Service {
         island.addView(islandCustomWrap, customWrapLp);
 
         final float[] islandDown = {0f, 0f};
+        final long[] islandDownT = {0L};
         final Runnable[] islandHoldHide = new Runnable[1];
         island.setOnTouchListener((v, event) -> {
             int action = event.getActionMasked();
@@ -1114,6 +1115,7 @@ public final class IslandOverlayService extends Service {
             if (action == MotionEvent.ACTION_DOWN) {
                 islandDown[0] = event.getRawX();
                 islandDown[1] = event.getRawY();
+                islandDownT[0] = event.getEventTime();
                 qcSnapshot();
                 // Hide only after a deliberate 3s hold; any movement cancels it so
                 // swiping through notifications is never swallowed.
@@ -1164,7 +1166,18 @@ public final class IslandOverlayService extends Service {
                 }
                 if (qcScrubbing) {
                     v.setPressed(false);
-                    if (action == MotionEvent.ACTION_UP && qcScrubProgress > 0.3f) {
+                    float dyEnd = event.getRawY() - islandDown[1];
+                    long dt = Math.max(1L, event.getEventTime() - islandDownT[0]);
+                    float endProgress = Math.max(qcScrubProgress, Math.min(1f, dyEnd / dp(150)));
+                    boolean flick = dyEnd > dp(14) && dyEnd / (float) dt > 0.35f;
+                    float need = qcSavedMerged ? 0.12f : 0.3f;
+                    if (action == MotionEvent.ACTION_CANCEL) {
+                        flick = false;
+                        endProgress = qcScrubProgress;
+                    }
+                    if ((action == MotionEvent.ACTION_UP || qcScrubProgress > 0.5f)
+                            && (endProgress > need || flick)) {
+                        qcScrubProgress = Math.max(qcScrubProgress, endProgress);
                         openQcFromIslandOverlay();
                     } else {
                         qcScrubbing = false;
