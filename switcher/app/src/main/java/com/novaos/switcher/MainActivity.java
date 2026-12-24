@@ -85,6 +85,15 @@ public final class MainActivity extends Activity {
     private static final int ST_OK = 2;
     private static final int ST_OFFLINE = 3;
 
+    private static final class Issue {
+        String text = "";
+        String kind = "";
+        int fixedIn;
+    }
+
+    private static final String[] AI_KEYS = {"claude", "muse", "flint", "deepseek", "other", "unattributed"};
+    private static final String[] AI_TITLES = {"Claude", "Muse", "Flint", "DeepSeek", "Other AI", "Unattributed"};
+
     private static final class Entry {
         String file = "";
         String label = "";
@@ -94,6 +103,11 @@ public final class MainActivity extends Activity {
         String channel = "";
         String sha = "";
         String description = "";
+        final ArrayList<String> features = new ArrayList<>();
+        final ArrayList<Issue> issues = new ArrayList<>();
+        final int[] aiSplit = new int[AI_KEYS.length];
+        String aiSummary = "";
+        String prompt = "";
         long builtAt;
         long commitAt;
         long size;
@@ -150,8 +164,12 @@ public final class MainActivity extends Activity {
         title.setPadding(dp(4), 0, 0, dp(2));
         root.addView(title);
         subtitleView = text("Oldest first \u00B7 #1 is the first build", 12.5f, DIM, false);
-        subtitleView.setPadding(dp(4), 0, 0, dp(14));
+        subtitleView.setPadding(dp(4), 0, 0, dp(2));
         root.addView(subtitleView);
+        TextView legend = text("AI % from commit credits \u00B7 prompt shown when recorded",
+                11f, DIM, false);
+        legend.setPadding(dp(4), 0, 0, dp(14));
+        root.addView(legend);
 
         // Status card: connection state at a glance, updates in place.
         LinearLayout statusCard = new LinearLayout(this);
@@ -246,6 +264,33 @@ public final class MainActivity extends Activity {
             e.commitAt = item.optLong("commitAt", 0);
             e.size = item.optLong("size", 0);
             e.seq = item.optInt("seq", 0);
+            JSONArray feats = item.optJSONArray("features");
+            if (feats != null) {
+                for (int j = 0; j < feats.length(); j++) {
+                    String f = feats.optString(j, "").trim();
+                    if (!f.isEmpty()) e.features.add(f);
+                }
+            }
+            JSONArray iss = item.optJSONArray("issues");
+            if (iss != null) {
+                for (int j = 0; j < iss.length(); j++) {
+                    JSONObject io = iss.optJSONObject(j);
+                    if (io == null) continue;
+                    Issue issue = new Issue();
+                    issue.text = io.optString("text", "").trim();
+                    issue.kind = io.optString("kind", "");
+                    issue.fixedIn = io.optInt("fixedIn", 0);
+                    if (!issue.text.isEmpty()) e.issues.add(issue);
+                }
+            }
+            JSONObject split = item.optJSONObject("aiSplit");
+            if (split != null) {
+                for (int j = 0; j < AI_KEYS.length; j++) {
+                    e.aiSplit[j] = split.optInt(AI_KEYS[j], 0);
+                }
+            }
+            e.aiSummary = item.optString("aiSummary", "").trim();
+            e.prompt = item.optString("prompt", "").trim();
             if (e.channel.isEmpty()) e.channel = channelOfPackage(e.pkg);
             out.add(e);
         }
@@ -421,6 +466,57 @@ public final class MainActivity extends Activity {
             texts.addView(desc);
         }
 
+        int shownFeatures = Math.min(2, e.features.size());
+        for (int i = 0; i < shownFeatures; i++) {
+            TextView feat = text("\u2022 " + e.features.get(i), 11.5f, DESC, false);
+            feat.setSingleLine(true);
+            feat.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            feat.setPadding(0, dp(2), 0, 0);
+            texts.addView(feat);
+        }
+        if (e.features.size() > shownFeatures) {
+            TextView more = text("+" + (e.features.size() - shownFeatures) + " more features",
+                    11f, DIM, false);
+            more.setPadding(0, dp(2), 0, 0);
+            texts.addView(more);
+        }
+
+        int shownIssues = Math.min(2, e.issues.size());
+        for (int i = 0; i < shownIssues; i++) {
+            Issue issue = e.issues.get(i);
+            String prefix = "fixed".equals(issue.kind) ? "Fixed glitch: " : "Known issue: ";
+            String suffix = "";
+            if (!"fixed".equals(issue.kind) && issue.fixedIn > 0) {
+                suffix = " \u00B7 fixed in #" + issue.fixedIn;
+            }
+            TextView iss = text(prefix + issue.text + suffix, 11.5f, RED, false);
+            iss.setMaxLines(2);
+            iss.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            iss.setPadding(0, dp(2), 0, 0);
+            texts.addView(iss);
+        }
+        if (e.issues.size() > shownIssues) {
+            TextView more = text("+" + (e.issues.size() - shownIssues) + " more issues",
+                    11f, RED, false);
+            more.setPadding(0, dp(2), 0, 0);
+            texts.addView(more);
+        }
+
+        TextView aiLine = text("AI \u2014 " + aiLineText(e), 11.5f, ACCENT, false);
+        aiLine.setSingleLine(true);
+        aiLine.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        aiLine.setPadding(0, dp(3), 0, 0);
+        texts.addView(aiLine);
+
+        if (!e.prompt.isEmpty()) {
+            TextView promptView = text("Prompt: " + e.prompt, 11.5f, DIM, false);
+            promptView.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.ITALIC));
+            promptView.setMaxLines(3);
+            promptView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            promptView.setPadding(0, dp(2), 0, 0);
+            texts.addView(promptView);
+        }
+
         String meta = metaLine(e, rankInChannel);
         TextView metaView = text(meta, 11.5f, DIM, false);
         metaView.setSingleLine(true);
@@ -446,6 +542,21 @@ public final class MainActivity extends Activity {
         lp.bottomMargin = dp(8);
         row.setLayoutParams(lp);
         return row;
+    }
+
+    private String aiLineText(Entry e) {
+        StringBuilder sb = new StringBuilder();
+        boolean any = false;
+        for (int i = 0; i < AI_KEYS.length - 1; i++) {
+            if (e.aiSplit[i] > 0) {
+                if (sb.length() > 0) sb.append(", ");
+                sb.append(AI_TITLES[i]).append(' ').append(e.aiSplit[i]).append('%');
+                any = true;
+            }
+        }
+        String who = e.aiSummary.isEmpty() ? "No AI credit in commit" : e.aiSummary;
+        if (!any) return who;
+        return who + " \u00B7 " + sb.toString();
     }
 
     private String metaLine(Entry e, int rankInChannel) {
