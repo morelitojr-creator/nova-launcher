@@ -76,6 +76,9 @@ public final class IslandOverlayService extends Service {
     private FrameLayout.LayoutParams islandChildLp;
     private LinearLayout island;
     private ImageView islandIcon;
+    private LinearLayout islandFavRow;
+    private final java.util.LinkedHashMap<String, LinearLayout> qcFavRoots = new java.util.LinkedHashMap<>();
+    private String qcFavKey = "";
     private LinearLayout islandLabels;
     private TextView islandTitle, islandDetail;
     private ImageView islandArt;
@@ -1153,6 +1156,12 @@ public final class IslandOverlayService extends Service {
         island.addView(islandControls);
         qcSection = buildQcSection();
         island.addView(qcSection);
+        islandFavRow = new LinearLayout(this);
+        islandFavRow.setOrientation(LinearLayout.HORIZONTAL);
+        islandFavRow.setGravity(Gravity.CENTER);
+        islandFavRow.setVisibility(View.GONE);
+        island.addView(islandFavRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         // Recording controls live inside the island while it is expanded; the separate
         // recording pill folds back into it.
         islandRecRow = new LinearLayout(this);
@@ -1980,9 +1989,10 @@ public final class IslandOverlayService extends Service {
         qcBrightnessBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 if (!fromUser) return;
+                qcDetent(bar, progress, 245);
                 qcSetBrightness(progress + 10, false);
             }
-            @Override public void onStartTrackingTouch(SeekBar bar) { qcSliderDragging = true; }
+            @Override public void onStartTrackingTouch(SeekBar bar) { qcSliderDragging = true; qcLastDetent = -1; }
             @Override public void onStopTrackingTouch(SeekBar bar) {
                 qcSliderDragging = false;
                 if (!qcSetBrightness(bar.getProgress() + 10, true)) {
@@ -2008,6 +2018,7 @@ public final class IslandOverlayService extends Service {
         qcVolumeBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 if (!fromUser) return;
+                qcDetent(bar, progress, Math.max(1, bar.getMax()));
                 AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
                 try {
                     if (am != null) am.setStreamVolume(AudioManager.STREAM_MUSIC, progress, 0);
@@ -2107,6 +2118,11 @@ public final class IslandOverlayService extends Service {
         Motion.applyPress(tile);
         TouchFx.attach(tile, NovaTheme.ACCENT);
         tile.setOnClickListener(v -> qcRunTile(id));
+        tile.setOnLongClickListener(v -> {
+            TouchFx.tick(v, true);
+            qcTileOptions(id);
+            return true;
+        });
 
         FrameLayout iconWrap = new FrameLayout(this);
         ImageView icon = new ImageView(this);
@@ -2351,6 +2367,66 @@ public final class IslandOverlayService extends Service {
 
     private void qcToast(String message) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+    }
+
+    private int qcLastDetent = -1;
+
+    /** A light tick each time a slider crosses 0 / 25 / 50 / 75 / 100 percent. */
+    private void qcDetent(View bar, int progress, int max) {
+        int d = Math.round(progress * 4f / Math.max(1, max));
+        if (d != qcLastDetent) {
+            if (qcLastDetent != -1) TouchFx.tick(bar, d == 0 || d == 4);
+            qcLastDetent = d;
+        }
+    }
+
+    /** The first three tiles in your Quick Controls order, one tap away in the expanded island. */
+    private void refreshFavs(boolean show) {
+        if (islandFavRow == null) return;
+        int before = islandFavRow.getVisibility();
+        islandFavRow.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (!show) return;
+        java.util.List<String> all = qcVisibleOrder();
+        java.util.List<String> favs = new java.util.ArrayList<>();
+        for (String id : all) {
+            if (favs.size() >= 3) break;
+            if ("settings".equals(id) || "clock".equals(id)) continue;
+            favs.add(id);
+        }
+        String key = TextUtils.join(",", favs) + "|" + qcLandscape();
+        if (!key.equals(qcFavKey)) {
+            qcFavKey = key;
+            islandFavRow.removeAllViews();
+            qcFavRoots.clear();
+            for (String id : favs) {
+                LinearLayout tile = makeQcTile(id);
+                qcFavRoots.put(id, tile);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                lp.setMargins(dp(3), dp(6), dp(3), dp(2));
+                islandFavRow.addView(tile, lp);
+            }
+        }
+        for (java.util.Map.Entry<String, LinearLayout> e : qcFavRoots.entrySet()) {
+            restyleQcTile(e.getKey(), e.getValue());
+        }
+        if (before != View.VISIBLE) fadeInRow(islandFavRow, before);
+    }
+
+    /** Long-press a tile: jump to that feature's own system settings page. */
+    private void qcTileOptions(String id) {
+        String action;
+        switch (id) {
+            case "wifi": action = Settings.ACTION_WIFI_SETTINGS; break;
+            case "bluetooth": action = Settings.ACTION_BLUETOOTH_SETTINGS; break;
+            case "data": action = Settings.ACTION_DATA_ROAMING_SETTINGS; break;
+            case "airplane": action = Settings.ACTION_AIRPLANE_MODE_SETTINGS; break;
+            case "dark": case "rotate": case "auto_brightness": action = Settings.ACTION_DISPLAY_SETTINGS; break;
+            case "dnd": action = Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS; break;
+            case "battery": action = Settings.ACTION_BATTERY_SAVER_SETTINGS; break;
+            default: return;
+        }
+        qcStartSettings(action);
     }
 
     private void qcStartSettings(String action) {
@@ -2665,6 +2741,7 @@ public final class IslandOverlayService extends Service {
                 refreshQcTiles();
             }
         }
+        refreshFavs(expanded && !qcInlineShown);
         if (islandRecRow != null) {
             int recBefore = islandRecRow.getVisibility();
             boolean showRec = expanded && ScreenRecordService.isRecording();

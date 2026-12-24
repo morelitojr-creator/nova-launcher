@@ -494,6 +494,7 @@ final class QuickControls {
             @Override public void onProgress(int progress, boolean fromUser) {
                 if (fromUser) sliderDragging = true;
                 if (!fromUser || updatingSlider) return;
+                detent(brightness, progress, 245);
                 setBrightnessValue(progress + 10, false);
             }
             @Override public void onStop() {
@@ -523,6 +524,7 @@ final class QuickControls {
         volume.setPadding(dp(8), dp(6), dp(8), dp(6));
         volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (fromUser) detent(bar, progress, Math.max(1, bar.getMax()));
                 if (!fromUser) return;
                 AudioManager am = (AudioManager) activity.getSystemService(Context.AUDIO_SERVICE);
                 try {
@@ -1157,6 +1159,16 @@ final class QuickControls {
         TouchFx.onActive(t, active, NovaTheme.ACCENT);
         t.setAlpha(unavailable || busy.contains(id) ? 0.5f : 1f);
         t.setEnabled(!busy.contains(id));
+    }
+
+    private int lastDetent = -1;
+
+    private void detent(View bar, int progress, int max) {
+        int d = Math.round(progress * 4f / Math.max(1, max));
+        if (d != lastDetent) {
+            if (lastDetent != -1) TouchFx.tick(bar, d == 0 || d == 4);
+            lastDetent = d;
+        }
     }
 
     private boolean setBrightnessValue(int value, boolean force) {
