@@ -2998,6 +2998,13 @@ public final class IslandOverlayService extends Service {
         }
         qcInlineMore = false;
         qcInlineShown = true;
+        // Opening from the bezel circle: leave the merged state first, or the
+        // expand morph targets the circle again and the sheet squeezes back down.
+        if (islandMerged) {
+            islandMerged = false;
+            handler.removeCallbacks(mergeIsland);
+            mergePending = false;
+        }
         setIslandExpanded(true);
         refreshQcTiles();
         if (island != null) island.post(this::ensureHostHeightForIsland);
