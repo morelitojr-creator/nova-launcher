@@ -45,7 +45,23 @@ final class LauncherHeader {
         header.addView(clockBlock, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
+        header.setClickable(true);
+        header.setContentDescription("Clock");
+        header.setOnClickListener(v -> jelly(clockBlock));
+        header.post(() -> jelly(clockBlock));
         return header;
+    }
+
+    /** Liquid jelly wobble: stretch tall, then spring back wide-then-settled. */
+    static void jelly(View v) {
+        if (Motion.isPowerSaver() || !android.animation.ValueAnimator.areAnimatorsEnabled()) return;
+        TouchFx.unclip(v);
+        v.animate().cancel();
+        v.setPivotX(v.getWidth() / 2f);
+        v.setPivotY(v.getHeight() / 2f);
+        v.setScaleX(0.9f); v.setScaleY(1.14f);
+        v.animate().scaleX(1f).scaleY(1f).setDuration(700L)
+                .setInterpolator(new SpringInterpolator(0.28f, 700L)).start();
     }
 
     static View createRemoveTarget(Context context) {

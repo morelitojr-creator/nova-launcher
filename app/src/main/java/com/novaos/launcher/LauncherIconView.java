@@ -128,7 +128,50 @@ final class LauncherIconView extends LinearLayout {
         return drawable instanceof BitmapDrawable ? ((BitmapDrawable) drawable).getBitmap() : null;
     }
 
-    void animatePop() { Motion.pop(this, 0.92f, 0L, 180L); }
+    void animatePop() { springIn(0L); }
+
+    /** Solid spring entrance: rises from below with a squash-and-stretch landing. */
+    void springIn(long delayMs) {
+        if (Motion.isPowerSaver() || !android.animation.ValueAnimator.areAnimatorsEnabled()) return;
+        TouchFx.unclip(this);
+        animate().cancel();
+        setScaleX(0.6f); setScaleY(0.6f);
+        setTranslationY(NovaTheme.dp(getContext(), 18));
+        animate().scaleX(1f).scaleY(1f).translationY(0f).setStartDelay(delayMs).setDuration(520L)
+                .setInterpolator(new SpringInterpolator(0.45f, 520L)).start();
+    }
+
+    /** Liquid press: squashes wide and flat, releases with a bouncy opposite-axis wobble. */
+    private void squish(boolean down) {
+        if (Motion.isPowerSaver() || !android.animation.ValueAnimator.areAnimatorsEnabled()) return;
+        TouchFx.unclip(this);
+        animate().cancel();
+        if (down) {
+            animate().scaleX(0.9f).scaleY(0.84f).translationY(NovaTheme.dp(getContext(), 1.5f))
+                    .setStartDelay(0L).setDuration(110L)
+                    .setInterpolator(Motion.EASE_OUT).start();
+        } else {
+            animate().scaleX(1f).scaleY(1f).translationY(0f).setStartDelay(0L).setDuration(560L)
+                    .setInterpolator(new SpringInterpolator(0.3f, 560L)).start();
+        }
+    }
+
+    @Override public boolean onHoverEvent(MotionEvent event) {
+        if (!Motion.isPowerSaver() && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            int a = event.getActionMasked();
+            if (a == MotionEvent.ACTION_HOVER_ENTER) {
+                TouchFx.unclip(this);
+                animate().cancel();
+                animate().scaleX(1.12f).scaleY(1.12f).translationY(-NovaTheme.dp(getContext(), 3))
+                        .setDuration(380L).setInterpolator(new SpringInterpolator(0.4f, 380L)).start();
+            } else if (a == MotionEvent.ACTION_HOVER_EXIT) {
+                animate().cancel();
+                animate().scaleX(1f).scaleY(1f).translationY(0f)
+                        .setDuration(420L).setInterpolator(new SpringInterpolator(0.4f, 420L)).start();
+            }
+        }
+        return super.onHoverEvent(event);
+    }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
         switch (event.getActionMasked()) {
@@ -141,7 +184,7 @@ final class LauncherIconView extends LinearLayout {
                 handler.removeCallbacks(armLongPress);
                 handler.postDelayed(armLongPress, 420L);
                 setPressed(true);
-                Motion.pressDown(this);
+                squish(true);
                 return true;
             case MotionEvent.ACTION_MOVE:
                 float dx = event.getRawX() - downX;
@@ -161,7 +204,7 @@ final class LauncherIconView extends LinearLayout {
             case MotionEvent.ACTION_UP:
                 handler.removeCallbacks(armLongPress);
                 setPressed(false);
-                Motion.pressUp(this);
+                squish(false);
                 if (dragging) {
                     if (listener != null) listener.onDragEnd(event.getRawX(), event.getRawY());
                 } else if (longArmed) {
@@ -176,7 +219,7 @@ final class LauncherIconView extends LinearLayout {
             case MotionEvent.ACTION_CANCEL:
                 handler.removeCallbacks(armLongPress);
                 setPressed(false);
-                Motion.pressUp(this);
+                squish(false);
                 if (dragging && listener != null) listener.onDragEnd(event.getRawX(), event.getRawY());
                 requestParentIntercept(true);
                 dragging = false;

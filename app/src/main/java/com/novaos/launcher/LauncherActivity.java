@@ -181,8 +181,10 @@ public final class LauncherActivity extends Activity implements
         }
     }
 
+    private int lastPopPage = 0;
+
     private boolean prefHtmlHome() {
-        return getSharedPreferences("nova_home", MODE_PRIVATE).getBoolean("html_home", true);
+        return false;
     }
 
     private void buildRoot() {
@@ -230,7 +232,10 @@ public final class LauncherActivity extends Activity implements
         dock.setPadding(dp(10), dp(2), dp(10), dp(2));
         LinearLayout.LayoutParams dockLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(landscape ? 46 : 52));
-        dockLp.bottomMargin = dp(2);
+        dockLp.bottomMargin = dp(6);
+        dockLp.leftMargin = dp(14);
+        dockLp.rightMargin = dp(14);
+        dock.setBackground(NovaTheme.pill(this, 26, NovaTheme.SURFACE, 0));
         homeContent.addView(dock, dockLp);
 
         if (htmlHome) {
@@ -325,6 +330,7 @@ public final class LauncherActivity extends Activity implements
             tile.bind(item, catalog, this);
             dock.addView(tile, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            tile.springIn(60L * dock.getChildCount());
         }
         ImageView drawerButton = new ImageView(this);
         drawerButton.setImageResource(R.drawable.ic_launcher_grid);
@@ -396,6 +402,14 @@ public final class LauncherActivity extends Activity implements
 
     @Override public void onPageChanged(int page, int pages, float scrollProgress) {
         updateDots(page, pages);
+        if (page != lastPopPage && Math.abs(scrollProgress - page) < 0.02f) {
+            lastPopPage = page;
+            HomeGrid g = workspace != null ? workspace.gridAt(page) : null;
+            if (g != null) for (int i = 0; i < g.getChildCount(); i++) {
+                View c = g.getChildAt(i);
+                if (c instanceof LauncherIconView) ((LauncherIconView) c).springIn(25L * i);
+            }
+        }
         if (WallpaperStore.parallax(this) && wallpaper != null) {
             wallpaper.setTranslationX(-((scrollProgress - page) * dp(10)));
         } else if (wallpaper != null) wallpaper.setTranslationX(0f);

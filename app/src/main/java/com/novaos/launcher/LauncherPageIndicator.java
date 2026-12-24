@@ -43,8 +43,25 @@ final class LauncherPageIndicator extends LinearLayout {
                 ((GradientDrawable) dot.getBackground()).setColor(
                         active ? NovaTheme.ACCENT : NovaTheme.SUBTLE_WHITE);
             }
-            dot.setScaleX(active ? 1.35f : 1f);
-            dot.setScaleY(active ? 1.35f : 1f);
+            morphDot(dot, active);
         }
+    }
+
+    private void morphDot(final View dot, boolean active) {
+        final LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) dot.getLayoutParams();
+        final int from = lp.width;
+        final int to = NovaTheme.dp(getContext(), active ? 16 : 5);
+        if (from == to) return;
+        if (Motion.isPowerSaver() || !android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            lp.width = to; dot.setLayoutParams(lp); return;
+        }
+        android.animation.ValueAnimator va = android.animation.ValueAnimator.ofInt(from, to);
+        va.setDuration(460L);
+        va.setInterpolator(new SpringInterpolator(0.45f, 460L));
+        va.addUpdateListener(a -> {
+            lp.width = Math.max(NovaTheme.dp(getContext(), 4), (Integer) a.getAnimatedValue());
+            dot.setLayoutParams(lp);
+        });
+        va.start();
     }
 }
