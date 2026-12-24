@@ -417,7 +417,7 @@ public final class MainActivity extends Activity {
         for (final Entry e : sorted) {
             int rankInChannel = channelRanks.getOrDefault(e.channel, 0) + 1;
             channelRanks.put(e.channel, rankInChannel);
-            int number = e.seq > 0 ? e.seq : index + 1;
+            int number = index + 1;
             View row = buildRow(e, number, rankInChannel);
             rowsBox.addView(row);
             if (animate) animateRowIn(row, Math.min(index * 16, 320));
