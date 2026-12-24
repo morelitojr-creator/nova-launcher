@@ -3293,7 +3293,8 @@ public final class IslandOverlayService extends Service {
             setIconIfChanged(islandIcon, R.drawable.ic_bolt);
             islandIcon.setColorFilter(0xFF6FD39B);
             setTextIfChanged(islandTitle, "Charging");
-            setTextIfChanged(islandDetail, batteryPercent >= 0 ? batteryPercent + "% · plugged in" : "Power connected");
+            setTextIfChanged(islandDetail, batteryPercent < 0 ? (islandExpanded ? "Power connected" : "")
+                    : islandExpanded ? batteryPercent + "% · plugged in" : batteryPercent + "%");
         } else if ("notification".equals(islandKind)) {
             setIconIfChanged(islandIcon, R.drawable.ic_bell);
             islandIcon.setColorFilter(0xFFC9B79C);
@@ -3308,7 +3309,7 @@ public final class IslandOverlayService extends Service {
             islandIcon.setColorFilter(0xFFFFCB66);
             setTextIfChanged(islandTitle, batteryPercent >= 0 ? "Battery" : "NOVA");
             setTextIfChanged(islandDetail, batteryPercent >= 0
-                    ? batteryPercent + "%" + (charging ? " · charging" : " remaining")
+                    ? batteryPercent + "%" + (!islandExpanded ? "" : charging ? " · charging" : " remaining")
                     : "Tap for live updates");
         }
 
