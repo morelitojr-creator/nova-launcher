@@ -14,8 +14,8 @@ android {
         applicationId 'com.novaos.switcher'
         minSdk 26
         targetSdk 30
-        versionCode 1
-        versionName '1.0-test'
+        versionCode 2
+        versionName '1.1-test'
     }
 
     signingConfigs {
