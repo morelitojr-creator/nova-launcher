@@ -16,6 +16,7 @@ final class Motion {
     static final PathInterpolator EASE_IN = new PathInterpolator(0.3f, 0f, 0.8f, 0.15f);
     private static final OvershootInterpolator PRESS_OVERSHOOT = new OvershootInterpolator(0.8f);
     private static boolean powerSaver;
+    static boolean isPowerSaver() { return powerSaver; }
 
     private Motion() { }
 
@@ -87,21 +88,37 @@ final class Motion {
     /** Soft scale feedback for ordinary clickable views. */
     static void applyPress(View view) {
         if (view == null || !ValueAnimator.areAnimatorsEnabled()) return;
+        final boolean icon = view instanceof android.widget.ImageView;
         StateListAnimator states = new StateListAnimator();
+        // Pressed: squash (wider, shorter) with a small tilt on icons.
         AnimatorSet pressed = new AnimatorSet();
         pressed.playTogether(
-                ObjectAnimator.ofFloat(view, View.SCALE_X, 0.96f),
-                ObjectAnimator.ofFloat(view, View.SCALE_Y, 0.96f),
+                ObjectAnimator.ofFloat(view, View.SCALE_X, 0.92f),
+                ObjectAnimator.ofFloat(view, View.SCALE_Y, 0.88f),
+                ObjectAnimator.ofFloat(view, View.ROTATION, icon ? -7f : 0f),
                 ObjectAnimator.ofFloat(view, View.TRANSLATION_Z, 0f, 2f));
-        pressed.setDuration(duration(90L));
+        pressed.setDuration(duration(110L));
+        pressed.setInterpolator(EASE_OUT);
+        // Hover / focus: the icon swells and leans in.
+        AnimatorSet hovered = new AnimatorSet();
+        hovered.playTogether(
+                ObjectAnimator.ofFloat(view, View.SCALE_X, 1.1f),
+                ObjectAnimator.ofFloat(view, View.SCALE_Y, 1.1f),
+                ObjectAnimator.ofFloat(view, View.ROTATION, icon ? 5f : 0f));
+        hovered.setDuration(duration(240L));
+        hovered.setInterpolator(new SpringInterpolator(0.55f, duration(240L)));
+        // Released: springs back past rest and wobbles into place.
         AnimatorSet released = new AnimatorSet();
         released.playTogether(
                 ObjectAnimator.ofFloat(view, View.SCALE_X, 1f),
                 ObjectAnimator.ofFloat(view, View.SCALE_Y, 1f),
+                ObjectAnimator.ofFloat(view, View.ROTATION, 0f),
                 ObjectAnimator.ofFloat(view, View.TRANSLATION_Z, 2f, 0f));
-        released.setDuration(duration(260L));
-        released.setInterpolator(EASE_OUT);
+        released.setDuration(duration(520L));
+        released.setInterpolator(new SpringInterpolator(0.32f, duration(520L)));
         states.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        states.addState(new int[]{android.R.attr.state_hovered}, hovered);
+        states.addState(new int[]{android.R.attr.state_focused}, hovered);
         states.addState(new int[]{}, released);
         view.setStateListAnimator(states);
     }

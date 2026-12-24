@@ -127,7 +127,7 @@ public final class IslandOverlayService extends Service {
     private TextView islandHeroPrev, islandHeroNext;
     private View islandHeroDot;
     private GradientDrawable adaptiveTint;
-    private GradientDrawable chargingGlow;
+    private ChargeRingDrawable chargingGlow;
     private ValueAnimator chargingPulse;
     private ValueAnimator adaptiveAnimator;
     private int adaptiveTop;
@@ -435,6 +435,8 @@ public final class IslandOverlayService extends Service {
         handler.removeCallbacks(mergeIsland);
         if (islandEqAnimator != null) islandEqAnimator.cancel();
         if (chargingPulse != null) chargingPulse.cancel();
+        if (chargingGlow != null) chargingGlow.setActive(false);
+        if (iconAnim != null) { iconAnim.cancel(); iconAnim = null; }
         if (chargingWater != null) chargingWater.setActive(false);
         releaseEqVisualizer();
         if (receiversRegistered) {
@@ -523,6 +525,81 @@ public final class IslandOverlayService extends Service {
     }
 
     /** Pulsing green ring + soft green spot-shadow halo while charging. */
+    private String iconAnimKind = "";
+    private android.animation.Animator iconAnim;
+
+    /** Each kind gets its own idle motion on the island icon: the bolt
+     *  pulses, the note sways, the bell rings, the timer swings, the dot blinks. */
+    private void syncIconAnim(String kind) {
+        if (islandIcon == null) return;
+        String k = kind == null ? "" : kind;
+        if (k.equals(iconAnimKind) && iconAnim != null) return;
+        iconAnimKind = k;
+        if (iconAnim != null) { iconAnim.cancel(); iconAnim = null; }
+        islandIcon.setRotation(0f);
+        islandIcon.setScaleX(1f);
+        islandIcon.setScaleY(1f);
+        islandIcon.setTranslationY(0f);
+        if (Motion.isPowerSaver() || !ValueAnimator.areAnimatorsEnabled()) return;
+        android.animation.ObjectAnimator a;
+        android.animation.PropertyValuesHolder sx, sy, rot, ty;
+        switch (k) {
+            case "charging":
+                sx = android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.22f);
+                sy = android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.22f);
+                a = android.animation.ObjectAnimator.ofPropertyValuesHolder(islandIcon, sx, sy);
+                a.setDuration(620L);
+                a.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+                break;
+            case "music":
+                rot = android.animation.PropertyValuesHolder.ofFloat(View.ROTATION, -12f, 12f);
+                ty = android.animation.PropertyValuesHolder.ofFloat(View.TRANSLATION_Y, dp(1), -dp(2));
+                a = android.animation.ObjectAnimator.ofPropertyValuesHolder(islandIcon, rot, ty);
+                a.setDuration(520L);
+                a.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+                break;
+            case "notification": {
+                rot = android.animation.PropertyValuesHolder.ofKeyframe(View.ROTATION,
+                        android.animation.Keyframe.ofFloat(0f, 0f),
+                        android.animation.Keyframe.ofFloat(0.04f, -20f),
+                        android.animation.Keyframe.ofFloat(0.09f, 18f),
+                        android.animation.Keyframe.ofFloat(0.14f, -14f),
+                        android.animation.Keyframe.ofFloat(0.19f, 10f),
+                        android.animation.Keyframe.ofFloat(0.24f, -5f),
+                        android.animation.Keyframe.ofFloat(0.3f, 0f),
+                        android.animation.Keyframe.ofFloat(1f, 0f));
+                a = android.animation.ObjectAnimator.ofPropertyValuesHolder(islandIcon, rot);
+                a.setDuration(3400L);
+                a.setRepeatMode(ValueAnimator.RESTART);
+                a.setInterpolator(new android.view.animation.LinearInterpolator());
+                a.setRepeatCount(ValueAnimator.INFINITE);
+                a.start();
+                iconAnim = a;
+                return;
+            }
+            case "timer":
+                rot = android.animation.PropertyValuesHolder.ofFloat(View.ROTATION, -14f, 14f);
+                a = android.animation.ObjectAnimator.ofPropertyValuesHolder(islandIcon, rot);
+                a.setDuration(900L);
+                a.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+                break;
+            case "recording":
+                a = android.animation.ObjectAnimator.ofFloat(islandIcon, View.ALPHA, 1f, 0.35f);
+                a.setDuration(650L);
+                break;
+            default:
+                sx = android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.1f);
+                sy = android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.1f);
+                a = android.animation.ObjectAnimator.ofPropertyValuesHolder(islandIcon, sx, sy);
+                a.setDuration(1700L);
+                a.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+        }
+        a.setRepeatMode(ValueAnimator.REVERSE);
+        a.setRepeatCount(ValueAnimator.INFINITE);
+        a.start();
+        iconAnim = a;
+    }
+
     private void updateChargingGlow(boolean active) {
         if (chargingGlow == null) return;
         if (island != null) {
@@ -531,25 +608,7 @@ public final class IslandOverlayService extends Service {
                 island.setOutlineSpotShadowColor(active ? 0xB32FBE6B : 0xFF000000);
             }
         }
-        if (active) {
-            chargingGlow.setAlpha(255);
-            if (chargingPulse == null) {
-                chargingPulse = ValueAnimator.ofInt(255, 90);
-                chargingPulse.setDuration(650L);
-                chargingPulse.setRepeatMode(ValueAnimator.REVERSE);
-                chargingPulse.setRepeatCount(ValueAnimator.INFINITE);
-                chargingPulse.addUpdateListener(a -> {
-                    if (chargingGlow != null) chargingGlow.setAlpha((Integer) a.getAnimatedValue());
-                });
-                chargingPulse.start();
-            }
-        } else {
-            if (chargingPulse != null) {
-                chargingPulse.cancel();
-                chargingPulse = null;
-            }
-            chargingGlow.setAlpha(0);
-        }
+        chargingGlow.setActive(active);
     }
 
     private boolean islandExpandUp() {
@@ -734,12 +793,7 @@ public final class IslandOverlayService extends Service {
         adaptiveTint = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0, 0});
         adaptiveTint.setCornerRadius(dp(26));
-        chargingGlow = new GradientDrawable();
-        chargingGlow.setShape(GradientDrawable.RECTANGLE);
-        chargingGlow.setColor(0x00000000);
-        chargingGlow.setCornerRadius(dp(26));
-        chargingGlow.setStroke(dp(2), 0xFF2FBE6B);
-        chargingGlow.setAlpha(0);
+        chargingGlow = new ChargeRingDrawable();
         islandLayers = new android.graphics.drawable.LayerDrawable(
                 new android.graphics.drawable.Drawable[]{
                         NovaTheme.panel(this, 26), adaptiveTint,
@@ -3313,6 +3367,7 @@ public final class IslandOverlayService extends Service {
                     : "Tap for live updates");
         }
 
+        syncIconAnim(islandKind);
         updateChargingGlow(charging && "charging".equals(islandKind));
 
         applyArt(artToShow);
@@ -3608,6 +3663,107 @@ public final class IslandOverlayService extends Service {
         int whole = tenths / 10;
         int frac = Math.abs(tenths % 10);
         return whole + "." + frac + "\u00B0C";
+    }
+
+    /** Green charging ring that slowly fills around the island's edge from the
+     *  top centre, both sides meeting at the bottom, then breathes. */
+    private final class ChargeRingDrawable extends android.graphics.drawable.Drawable {
+        private final Paint core = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint halo = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path rect = new Path();
+        private final Path seg = new Path();
+        private android.graphics.PathMeasure measure;
+        private float progress;
+        private float pulse = 1f;
+        private boolean active;
+        private ValueAnimator fill, breathe;
+        private int lastW = -1, lastH = -1;
+
+        ChargeRingDrawable() {
+            core.setStyle(Paint.Style.STROKE);
+            core.setStrokeCap(Paint.Cap.ROUND);
+            core.setColor(0xFF2FBE6B);
+            halo.setStyle(Paint.Style.STROKE);
+            halo.setStrokeCap(Paint.Cap.ROUND);
+            halo.setColor(0xFF2FBE6B);
+        }
+
+        void setActive(boolean on) {
+            if (on == active) return;
+            active = on;
+            if (fill != null) { fill.cancel(); fill = null; }
+            if (breathe != null) { breathe.cancel(); breathe = null; }
+            if (on) {
+                progress = 0f;
+                fill = ValueAnimator.ofFloat(0f, 1f);
+                fill.setDuration(4200L);
+                fill.setInterpolator(new android.view.animation.DecelerateInterpolator(1.3f));
+                fill.addUpdateListener(a -> { progress = (Float) a.getAnimatedValue(); invalidateSelf(); });
+                fill.addListener(new android.animation.AnimatorListenerAdapter() {
+                    @Override public void onAnimationEnd(android.animation.Animator an) {
+                        if (!active) return;
+                        breathe = ValueAnimator.ofFloat(1f, 0.45f);
+                        breathe.setDuration(1100L);
+                        breathe.setRepeatMode(ValueAnimator.REVERSE);
+                        breathe.setRepeatCount(ValueAnimator.INFINITE);
+                        breathe.addUpdateListener(b -> { pulse = (Float) b.getAnimatedValue(); invalidateSelf(); });
+                        breathe.start();
+                    }
+                });
+                fill.start();
+            } else {
+                progress = 0f;
+                invalidateSelf();
+            }
+        }
+
+        @Override public void draw(Canvas canvas) {
+            if (!active || progress <= 0f) return;
+            android.graphics.Rect b = getBounds();
+            if (b.width() <= 0 || b.height() <= 0) return;
+            float inset = dp(2);
+            if (measure == null || lastW != b.width() || lastH != b.height()) {
+                lastW = b.width();
+                lastH = b.height();
+                float w = b.width() - inset * 2, h = b.height() - inset * 2;
+                float r = Math.min(dp(26), Math.min(w, h) / 2f);
+                rect.reset();
+                // Start at top centre and run clockwise.
+                rect.moveTo(b.left + inset + w / 2f, b.top + inset);
+                rect.lineTo(b.left + inset + w - r, b.top + inset);
+                rect.arcTo(new android.graphics.RectF(b.left + inset + w - 2 * r, b.top + inset,
+                        b.left + inset + w, b.top + inset + 2 * r), -90, 90);
+                rect.lineTo(b.left + inset + w, b.top + inset + h - r);
+                rect.arcTo(new android.graphics.RectF(b.left + inset + w - 2 * r, b.top + inset + h - 2 * r,
+                        b.left + inset + w, b.top + inset + h), 0, 90);
+                rect.lineTo(b.left + inset + r, b.top + inset + h);
+                rect.arcTo(new android.graphics.RectF(b.left + inset, b.top + inset + h - 2 * r,
+                        b.left + inset + 2 * r, b.top + inset + h), 90, 90);
+                rect.lineTo(b.left + inset, b.top + inset + r);
+                rect.arcTo(new android.graphics.RectF(b.left + inset, b.top + inset,
+                        b.left + inset + 2 * r, b.top + inset + 2 * r), 180, 90);
+                rect.close();
+                measure = new android.graphics.PathMeasure(rect, false);
+            }
+            float len = measure.getLength();
+            float half = len * 0.5f * progress;
+            core.setStrokeWidth(dp(2));
+            halo.setStrokeWidth(dp(6));
+            core.setAlpha(Math.round(255 * pulse));
+            halo.setAlpha(Math.round(70 * pulse));
+            seg.reset();
+            measure.getSegment(0f, half, seg, true);
+            canvas.drawPath(seg, halo);
+            canvas.drawPath(seg, core);
+            seg.reset();
+            measure.getSegment(len - half, len, seg, true);
+            canvas.drawPath(seg, halo);
+            canvas.drawPath(seg, core);
+        }
+
+        @Override public void setAlpha(int alpha) { }
+        @Override public void setColorFilter(android.graphics.ColorFilter cf) { }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
     }
 
     /** Charging water filling the whole island: a real 1-D shallow-water
