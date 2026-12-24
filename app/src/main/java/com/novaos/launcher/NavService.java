@@ -1789,7 +1789,8 @@ public class NavService extends AccessibilityService {
                 }
                 case MotionEvent.ACTION_UP: {
                     float drag = event.getRawY() - startY[0];
-                    if (drag > dp(70)) {
+                    float sideUp = Math.abs(event.getRawX() - startX[0]);
+                    if (isDownSwipe(event.getRawX() - startX[0], drag) && sideUp < dp(40)) {
                         removeRecents();
                     } else if (swiping[0] && drag < -dp(70)) {
                         dismissRecentCard(view, packageName);
