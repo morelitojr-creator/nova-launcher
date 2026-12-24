@@ -299,7 +299,7 @@ final class QuickControls {
             boolean qcSolid = activity.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
                     .getBoolean("qc_solid", false);
             android.graphics.drawable.GradientDrawable sheetBg = new android.graphics.drawable.GradientDrawable();
-            sheetBg.setColor(0xFF1B1C20);
+            sheetBg.setColor(qcSolid ? 0xFF1B1C20 : 0xB31B1C20);
             float r32 = dp(26);
             sheetBg.setCornerRadius(r32);
             panelCard.setBackground(sheetBg);
@@ -1141,7 +1141,10 @@ final class QuickControls {
         t.setCompoundDrawablePadding(dp(2));
         int tileSize = dp(isLandscape() ? 40 : 46);
         t.setPadding(0, Math.max(0, (tileSize - dp(22)) / 2), 0, 0);
-        int fill = active ? NovaTheme.ACCENT : NovaTheme.TILE;
+        boolean solidQc = activity.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+                .getBoolean("qc_solid", false);
+        int fill = solidQc ? (active ? NovaTheme.ACCENT : NovaTheme.TILE)
+                : (active ? 0xD9000000 | (NovaTheme.ACCENT & 0xFFFFFF) : 0x802E3036);
         android.graphics.drawable.GradientDrawable tileBg = new android.graphics.drawable.GradientDrawable();
         tileBg.setCornerRadius(dp(18));
         tileBg.setColor(fill);
