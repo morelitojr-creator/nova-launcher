@@ -107,6 +107,7 @@ final class NoticeStack {
         int w = Math.max(dp(280), Math.min(dp(420), Math.max(b.width(), dp(300))));
         w = Math.min(w, screenW - dp(16));
         int cardH = dp(64), gap = dp(8);
+        int top = b.bottom + dp(2);
         scroll = new ScrollView(context);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
