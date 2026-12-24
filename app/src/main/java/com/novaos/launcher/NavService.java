@@ -1749,6 +1749,41 @@ public class NavService extends AccessibilityService {
         card.addView(column, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        // Last-seen state as a tiny icon, and a pin dot, in the top-left corner.
+        int stateIcon = 0;
+        DynamicIslandService.Snapshot snap = DynamicIslandService.snapshot();
+        if (snap != null && packageName.equals(snap.musicPackage)
+                && !TextUtils.isEmpty(snap.musicTitle)) {
+            stateIcon = snap.musicPlaying ? R.drawable.ic_note : R.drawable.ic_pause;
+        } else if (snap != null && snap.timerRunning && packageName.contains("clock")) {
+            stateIcon = R.drawable.ic_timer;
+        } else if (ScreenRecordService.isRecording() && packageName.equals(getPackageName())) {
+            stateIcon = R.drawable.ic_record;
+        }
+        LinearLayout badges = new LinearLayout(this);
+        badges.setOrientation(LinearLayout.HORIZONTAL);
+        if (stateIcon != 0) {
+            ImageView st = new ImageView(this);
+            st.setImageResource(stateIcon);
+            st.setColorFilter(0xFF6FD39B);
+            st.setPadding(dp(5), dp(5), dp(5), dp(5));
+            st.setBackground(NovaTheme.pill(this, 14, 0x1AFFFFFF, 0));
+            badges.addView(st, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        }
+        final ImageView pin = new ImageView(this);
+        pin.setImageResource(R.drawable.ic_pin_dot);
+        pin.setColorFilter(NovaTheme.ACCENT);
+        pin.setPadding(dp(6), dp(6), dp(6), dp(6));
+        pin.setVisibility(RecentApps.isPinned(this, packageName) ? View.VISIBLE : View.GONE);
+        LinearLayout.LayoutParams pinLp = new LinearLayout.LayoutParams(dp(26), dp(26));
+        pinLp.leftMargin = dp(stateIcon != 0 ? 4 : 0);
+        badges.addView(pin, pinLp);
+        FrameLayout.LayoutParams badgeLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.START);
+        badgeLp.setMargins(dp(8), dp(8), 0, 0);
+        card.addView(badges, badgeLp);
+
         ImageView close = new ImageView(this);
         close.setImageResource(R.drawable.ic_win_close);
         close.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
@@ -1766,12 +1801,25 @@ public class NavService extends AccessibilityService {
         final float[] startY = {0f};
         final float[] startX = {0f};
         final boolean[] swiping = {false};
+        final boolean[] pinned = {false};
+        final Runnable pinRun = () -> {
+            pinned[0] = true;
+            boolean now = RecentApps.togglePin(this, packageName);
+            pin.setVisibility(now ? View.VISIBLE : View.GONE);
+            TouchFx.tick(card, true);
+            card.animate().cancel();
+            card.animate().scaleX(1f).scaleY(1f).setDuration(260L)
+                    .setInterpolator(new SpringInterpolator(0.4f, 260L)).start();
+        };
         card.setOnTouchListener((view, event) -> {
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     startY[0] = event.getRawY();
                     startX[0] = event.getRawX();
                     swiping[0] = false;
+                    pinned[0] = false;
+                    view.removeCallbacks(pinRun);
+                    view.postDelayed(pinRun, 480L);
                     view.animate().cancel();
                     view.animate().scaleX(0.98f).scaleY(0.98f).setDuration(80L).start();
                     return true;
@@ -1779,6 +1827,7 @@ public class NavService extends AccessibilityService {
                     float drag = event.getRawY() - startY[0];
                     float side = Math.abs(event.getRawX() - startX[0]);
                     // Horizontal drags belong to the card row's scroller, not to dismissal.
+                    if (Math.abs(drag) > dp(10) || side > dp(10)) view.removeCallbacks(pinRun);
                     if (Math.abs(drag) > side && drag < -dp(10)) swiping[0] = true;
                     if (swiping[0]) {
                         view.setTranslationY(Math.min(0f, drag));
@@ -1788,6 +1837,8 @@ public class NavService extends AccessibilityService {
                     return true;
                 }
                 case MotionEvent.ACTION_UP: {
+                    view.removeCallbacks(pinRun);
+                    if (pinned[0]) return true;
                     float drag = event.getRawY() - startY[0];
                     float sideUp = Math.abs(event.getRawX() - startX[0]);
                     if (isDownSwipe(event.getRawX() - startX[0], drag) && sideUp < dp(40)) {
@@ -1804,6 +1855,7 @@ public class NavService extends AccessibilityService {
                     return true;
                 }
                 case MotionEvent.ACTION_CANCEL:
+                    view.removeCallbacks(pinRun);
                     view.animate().translationY(0f).alpha(1f)
                             .scaleX(1f).scaleY(1f).setDuration(180L).start();
                     return true;
@@ -1857,7 +1909,9 @@ public class NavService extends AccessibilityService {
 
     private void clearRecentListAnimated() {
         if (recentList == null) { clearRecentsHistory(); return; }
-        for (String packageName : RecentApps.get(this)) stopPackage(packageName);
+        for (String packageName : RecentApps.get(this)) {
+            if (!RecentApps.isPinned(this, packageName)) stopPackage(packageName);
+        }
         LinearLayout list = recentList;
         list.animate().cancel();
         list.animate().alpha(0f).setDuration(130L).withEndAction(() -> {

@@ -23,7 +23,33 @@ final class RecentApps {
         for (String pkg : raw.split("\n")) {
             if (!pkg.isEmpty() && !packages.contains(pkg) && packages.size() < LIMIT) packages.add(pkg);
         }
-        return packages;
+        // Pinned apps stay at the front.
+        List<String> pinned = pinned(context);
+        ArrayList<String> ordered = new ArrayList<>();
+        for (String p : pinned) if (packages.contains(p)) ordered.add(p);
+        for (String p : packages) if (!ordered.contains(p)) ordered.add(p);
+        return ordered;
+    }
+
+    static List<String> pinned(Context context) {
+        String raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("pinned", "");
+        ArrayList<String> out = new ArrayList<>();
+        if (raw != null) for (String p : raw.split("\n")) if (!p.isEmpty() && !out.contains(p)) out.add(p);
+        return out;
+    }
+
+    static boolean isPinned(Context context, String packageName) {
+        return pinned(context).contains(packageName);
+    }
+
+    /** Returns the new pinned state. */
+    static boolean togglePin(Context context, String packageName) {
+        List<String> pins = pinned(context);
+        boolean now = !pins.remove(packageName);
+        if (now) pins.add(packageName);
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString("pinned", TextUtils.join("\n", pins)).apply();
+        return now;
     }
 
     static void record(Context context, String packageName) {
@@ -37,11 +63,20 @@ final class RecentApps {
     static void remove(Context context, String packageName) {
         List<String> packages = get(context);
         packages.remove(packageName);
+        List<String> pins = pinned(context);
+        if (pins.remove(packageName)) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .putString("pinned", TextUtils.join("\n", pins)).apply();
+        }
         save(context, packages);
     }
 
+    /** Clear all keeps pinned apps. */
     static void clear(Context context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY).apply();
+        List<String> keep = pinned(context);
+        SharedPreferences.Editor e = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit();
+        if (keep.isEmpty()) e.remove(KEY); else e.putString(KEY, TextUtils.join("\n", keep));
+        e.apply();
     }
 
     private static void save(Context context, List<String> packages) {
