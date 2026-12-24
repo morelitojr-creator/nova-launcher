@@ -292,6 +292,21 @@ public final class IslandOverlayService extends Service {
     private int batteryTempTenths = Integer.MIN_VALUE;
     private int batteryCurrentMa;
     private boolean charging;
+    private boolean chargeSeen;
+
+    /** Plugging in: a ring of green particles bursts off the island, the water splashes, one tick. */
+    private void onPlugIn() {
+        if (island == null || Motion.isPowerSaver()) return;
+        handler.post(() -> {
+            TouchFx.burst(island, 0xFF2FBE6B);
+            TouchFx.tick(island, true);
+            if (chargingWater != null) chargingWater.splash();
+        });
+    }
+
+    private boolean batteryLow() {
+        return batteryPercent >= 0 && batteryPercent <= 15 && !charging;
+    }
     private int islandCycle;
     private boolean islandCycleDirty;
     private String islandKind = "battery";
@@ -583,6 +598,24 @@ public final class IslandOverlayService extends Service {
                 a.setDuration(900L);
                 a.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
                 break;
+            case "battery_low": {
+                rot = android.animation.PropertyValuesHolder.ofKeyframe(View.ROTATION,
+                        android.animation.Keyframe.ofFloat(0f, 0f),
+                        android.animation.Keyframe.ofFloat(0.05f, -14f),
+                        android.animation.Keyframe.ofFloat(0.1f, 14f),
+                        android.animation.Keyframe.ofFloat(0.15f, -10f),
+                        android.animation.Keyframe.ofFloat(0.2f, 10f),
+                        android.animation.Keyframe.ofFloat(0.27f, 0f),
+                        android.animation.Keyframe.ofFloat(1f, 0f));
+                a = android.animation.ObjectAnimator.ofPropertyValuesHolder(islandIcon, rot);
+                a.setDuration(2600L);
+                a.setInterpolator(new android.view.animation.LinearInterpolator());
+                a.setRepeatMode(ValueAnimator.RESTART);
+                a.setRepeatCount(ValueAnimator.INFINITE);
+                a.start();
+                iconAnim = a;
+                return;
+            }
             case "recording":
                 a = android.animation.ObjectAnimator.ofFloat(islandIcon, View.ALPHA, 1f, 0.35f);
                 a.setDuration(650L);
@@ -3370,7 +3403,8 @@ public final class IslandOverlayService extends Service {
                     : "Tap for live updates");
         }
 
-        syncIconAnim(islandKind);
+        syncIconAnim("battery".equals(islandKind) && batteryLow() ? "battery_low" : islandKind);
+        if ("battery".equals(islandKind) && batteryLow()) islandIcon.setColorFilter(0xFFFF7A59);
         updateChargingGlow(charging && "charging".equals(islandKind));
 
         applyArt(artToShow);
@@ -3620,8 +3654,11 @@ public final class IslandOverlayService extends Service {
         int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
         if (level >= 0 && scale > 0) batteryPercent = Math.round(level * 100f / scale);
         int status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+        boolean wasCharging = charging;
         charging = status == BatteryManager.BATTERY_STATUS_CHARGING
                 || status == BatteryManager.BATTERY_STATUS_FULL;
+        if (charging && !wasCharging && chargeSeen) onPlugIn();
+        chargeSeen = true;
         batteryVoltageMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1);
         batteryTempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Integer.MIN_VALUE);
         try {
@@ -3796,6 +3833,7 @@ public final class IslandOverlayService extends Service {
         private int gradH = -1;
         private SensorManager sm;
         private float time;
+        private boolean lastLow;
 
         void setActive(boolean on) {
             if (on == active) return;
@@ -3915,7 +3953,8 @@ public final class IslandOverlayService extends Service {
             // A little idle swell so a resting phone still looks alive.
             for (int l = 0; l < (Motion.isPowerSaver() ? 0 : 2); l++) {
                 int i = (int) ((Math.sin(time * 1.7f + l) * 0.5f + 0.5f) * (N - 3)) + 1;
-                vel[l][i] += (float) Math.sin(time * 3.1f + l * 2f) * dp(5) * dt * 20f;
+                vel[l][i] += (float) Math.sin(time * (batteryPercent <= 15 ? 6f : 3.1f) + l * 2f)
+                        * dp(batteryPercent <= 15 ? 12 : 5) * dt * 20f;
             }
             float h = Math.max(1, getBounds().height());
             for (int i = 0; i < (Motion.isPowerSaver() ? 0 : bx.length); i++) {
@@ -3927,6 +3966,14 @@ public final class IslandOverlayService extends Service {
                     vel[0][col] += dp(38);
                     vel[1][col] += dp(30);
                     respawn(i, false);
+                }
+            }
+        }
+
+        void splash() {
+            for (int l = 0; l < 2; l++) {
+                for (int i = N / 2 - 6; i <= N / 2 + 6; i++) {
+                    vel[l][i] += dp(150) * (1f - Math.abs(i - N / 2) / 7f) * (l == 0 ? 1f : 0.8f);
                 }
             }
         }
@@ -3971,11 +4018,17 @@ public final class IslandOverlayService extends Service {
             clip.reset();
             clip.addRoundRect(new android.graphics.RectF(0, 0, w, h), dp(26), dp(26), Path.Direction.CW);
             canvas.clipPath(clip);
+            boolean lowNow = batteryPercent >= 0 && batteryPercent <= 15;
+            if (lowNow != lastLow) { lastLow = lowNow; gradH = -1; }
             if (gradH != (int) h) {
                 gradH = (int) h;
-                deepGrad = new LinearGradient(0, 0, 0, h, 0xFF0F5A34, 0xFF08301C, Shader.TileMode.CLAMP);
-                backGrad = new LinearGradient(0, 0, 0, h, 0xFF2E9E5F, 0xFF0C6B38, Shader.TileMode.CLAMP);
-                frontGrad = new LinearGradient(0, 0, 0, h, 0xFF4FCB86, 0xFF117A40, Shader.TileMode.CLAMP);
+                boolean low = batteryPercent >= 0 && batteryPercent <= 15;
+                deepGrad = new LinearGradient(0, 0, 0, h, low ? 0xFF5A3A0F : 0xFF0F5A34,
+                        low ? 0xFF301C08 : 0xFF08301C, Shader.TileMode.CLAMP);
+                backGrad = new LinearGradient(0, 0, 0, h, low ? 0xFF9E6A2E : 0xFF2E9E5F,
+                        low ? 0xFF6B450C : 0xFF0C6B38, Shader.TileMode.CLAMP);
+                frontGrad = new LinearGradient(0, 0, 0, h, low ? 0xFFCB9A4F : 0xFF4FCB86,
+                        low ? 0xFF7A4A11 : 0xFF117A40, Shader.TileMode.CLAMP);
             }
             paint.setStyle(Paint.Style.FILL);
             paint.setShader(deepGrad);
