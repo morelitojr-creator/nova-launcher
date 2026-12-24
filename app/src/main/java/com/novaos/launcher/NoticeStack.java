@@ -46,6 +46,22 @@ final class NoticeStack {
         if (stack.attach(list)) current = stack;
     }
 
+    /** One notification slides out of the island, waits a moment, then folds back in. */
+    static void peek(Context context, String[] notice) {
+        if (current != null) return;
+        Context app = context.getApplicationContext();
+        if (!Settings.canDrawOverlays(app)) return;
+        NoticeStack stack = new NoticeStack(app);
+        stack.peeking = true;
+        java.util.List<String[]> one = new java.util.ArrayList<>();
+        one.add(notice);
+        if (stack.attach(one)) {
+            current = stack;
+            TouchFx.tick(stack.column.getChildAt(0), false);
+            MAIN.postDelayed(stack.autoFold, 3000L);
+        }
+    }
+
     static void close() {
         NoticeStack stack = current;
         if (stack != null) stack.fold();
@@ -62,6 +78,8 @@ final class NoticeStack {
     private LinearLayout column;
     private WindowManager.LayoutParams lp;
     private boolean closing;
+    private boolean peeking;
+    private final Runnable autoFold = this::fold;
     private boolean attached;
     private int lastX = Integer.MIN_VALUE, lastY = Integer.MIN_VALUE;
     private int maxWindowH;
@@ -130,6 +148,7 @@ final class NoticeStack {
             g.add(n);
         }
         PackageManager pm = context.getPackageManager();
+        if (!peeking) column.addView(buildStatusCard(cardH), cardLp(cardH - dp(14), gap));
         for (java.util.List<String[]> g : groups.values()) {
             column.addView(buildCard(g, pm, cardH), cardLp(cardH, gap));
         }
@@ -162,6 +181,56 @@ final class NoticeStack {
         return Build.VERSION.SDK_INT >= 26
                 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                 : WindowManager.LayoutParams.TYPE_PHONE;
+    }
+
+    /** Time and battery at the top of the stack. */
+    private View buildStatusCard(int cardH) {
+        FrameLayout card = new FrameLayout(context);
+        card.setBackground(NovaTheme.pill(context, 24, NovaTheme.SURFACE, 0));
+        card.setElevation(dp(6));
+        card.setTag(new String[0]);
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(18), 0, dp(18), 0);
+        TextView time = new TextView(context);
+        time.setText(new java.text.SimpleDateFormat("h:mm", java.util.Locale.getDefault())
+                .format(new java.util.Date()));
+        time.setTextColor(NovaTheme.TEXT);
+        time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        time.setTypeface(NovaType.strong());
+        row.addView(time);
+        TextView date = new TextView(context);
+        date.setText(new java.text.SimpleDateFormat("EEE d MMM", java.util.Locale.getDefault())
+                .format(new java.util.Date()));
+        date.setTextColor(NovaTheme.DIM);
+        date.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        date.setPadding(dp(10), 0, 0, 0);
+        row.addView(date, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        android.content.Intent bat = context.registerReceiver(null,
+                new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        if (bat != null) {
+            int level = bat.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1);
+            int scale = bat.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100);
+            int status = bat.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1);
+            boolean chg = status == android.os.BatteryManager.BATTERY_STATUS_CHARGING
+                    || status == android.os.BatteryManager.BATTERY_STATUS_FULL;
+            ImageView ic = new ImageView(context);
+            ic.setImageResource(chg ? R.drawable.ic_bolt : R.drawable.ic_battery);
+            ic.setColorFilter(chg ? 0xFF6FD39B : NovaTheme.TEXT);
+            row.addView(ic, new LinearLayout.LayoutParams(dp(18), dp(18)));
+            TextView pct = new TextView(context);
+            pct.setText(level < 0 ? "" : Math.round(level * 100f / Math.max(1, scale)) + "%");
+            pct.setTextColor(NovaTheme.TEXT);
+            pct.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            pct.setTypeface(NovaType.strong());
+            pct.setPadding(dp(6), 0, 0, 0);
+            row.addView(pct);
+        }
+        card.addView(row, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        return card;
     }
 
     private View buildCard(final java.util.List<String[]> items, PackageManager pm, int cardH) {
@@ -411,6 +480,7 @@ final class NoticeStack {
         if (!attached || closing) return;
         closing = true;
         MAIN.removeCallbacks(poll);
+        MAIN.removeCallbacks(autoFold);
         final int n = column.getChildCount();
         final int cardH = dp(64), gap = dp(8);
         scroll.scrollTo(0, 0);
@@ -444,7 +514,7 @@ final class NoticeStack {
         @Override public void run() {
             if (!attached || closing) return;
             Rect b = IslandOverlayService.islandBounds();
-            if (b == null || !IslandOverlayService.islandIsExpanded()) {
+            if (b == null || (!peeking && !IslandOverlayService.islandIsExpanded())) {
                 fold();
                 return;
             }

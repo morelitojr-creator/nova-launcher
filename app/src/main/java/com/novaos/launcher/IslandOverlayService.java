@@ -3359,6 +3359,25 @@ public final class IslandOverlayService extends Service {
         }
     }
 
+    private String lastPeekKey = "";
+    private boolean peekPrimed;
+
+    /** A fresh notification pops a small card out of the island for a moment. */
+    private void maybePeek() {
+        DynamicIslandService.Snapshot s = DynamicIslandService.snapshot();
+        if (s == null || TextUtils.isEmpty(s.notificationTitle)) return;
+        String key = notificationKey(s);
+        if (key.equals(lastPeekKey)) return;
+        boolean first = !peekPrimed;
+        peekPrimed = true;
+        lastPeekKey = key;
+        if (first || islandExpanded || qcInlineShown || QuickControls.dnd(this)
+                || NoticeStack.isOpen() || Motion.isPowerSaver()) return;
+        if (!islandMerged && "notification".equals(resolveIslandKind(s))) return;
+        java.util.List<String[]> list = DynamicIslandService.noticeList();
+        if (!list.isEmpty()) NoticeStack.peek(this, list.get(0));
+    }
+
     private void render() {
         if (island == null) return;
         applyIslandSurface();
@@ -3377,6 +3396,7 @@ public final class IslandOverlayService extends Service {
         }
         handler.post(syncTouch);
         if (hidden) return;
+        maybePeek();
         checkKeyboardState();
         if (!morphing && islandChildLp != null
                 && islandChildLp.topMargin != restingTop(islandMerged)
