@@ -64,6 +64,29 @@ final class NoticeStack {
     private boolean closing;
     private boolean attached;
     private int lastX = Integer.MIN_VALUE, lastY = Integer.MIN_VALUE;
+    private int maxWindowH;
+
+    private LinearLayout.LayoutParams cardLp(int cardH, int gap) {
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, cardH);
+        clp.bottomMargin = gap;
+        return clp;
+    }
+
+    private int windowHeight() {
+        int n = column == null ? 0 : column.getChildCount();
+        int content = n * (dp(64) + dp(8)) + dp(8);
+        return Math.min(content, Math.min(maxWindowH, (dp(64) + dp(8)) * 5 + dp(38)));
+    }
+
+    private void resizeWindow() {
+        if (!attached || lp == null) return;
+        int h = windowHeight();
+        if (h != lp.height) {
+            lp.height = h;
+            try { wm.updateViewLayout(scroll, lp); } catch (RuntimeException ignored) { }
+        }
+    }
 
     private NoticeStack(Context c) {
         context = c;
@@ -83,13 +106,7 @@ final class NoticeStack {
         int screenH = context.getResources().getDisplayMetrics().heightPixels;
         int w = Math.max(dp(280), Math.min(dp(420), Math.max(b.width(), dp(300))));
         w = Math.min(w, screenW - dp(16));
-        int shown = Math.min(list.size(), 20);
         int cardH = dp(64), gap = dp(8);
-        int content = shown * (cardH + gap) + gap;
-        int top = b.bottom + dp(2);
-        int maxH = Math.max(dp(140), screenH - top - dp(24));
-        int h = Math.min(content, Math.min(maxH, (cardH + gap) * 5 + gap + dp(30)));
-
         scroll = new ScrollView(context);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -102,14 +119,21 @@ final class NoticeStack {
         scroll.addView(column, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        PackageManager pm = context.getPackageManager();
-        for (int i = 0; i < shown; i++) {
-            View card = buildCard(list.get(i), pm, cardH);
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, cardH);
-            clp.bottomMargin = gap;
-            column.addView(card, clp);
+        // Notifications from the same app share one card; tap it to spread them out.
+        java.util.LinkedHashMap<String, java.util.List<String[]>> groups = new java.util.LinkedHashMap<>();
+        int count = 0;
+        for (String[] n : list) {
+            if (count++ >= 30) break;
+            java.util.List<String[]> g = groups.get(n[3]);
+            if (g == null) { g = new java.util.ArrayList<>(); groups.put(n[3], g); }
+            g.add(n);
         }
+        PackageManager pm = context.getPackageManager();
+        for (java.util.List<String[]> g : groups.values()) {
+            column.addView(buildCard(g, pm, cardH), cardLp(cardH, gap));
+        }
+        maxWindowH = Math.max(dp(140), screenH - top - dp(24));
+        int h = windowHeight();
 
         lp = new WindowManager.LayoutParams(w, h, overlayType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -139,19 +163,22 @@ final class NoticeStack {
                 : WindowManager.LayoutParams.TYPE_PHONE;
     }
 
-    private View buildCard(final String[] n, PackageManager pm, int cardH) {
+    private View buildCard(final java.util.List<String[]> items, PackageManager pm, int cardH) {
+        final String[] n = items.get(0);
+        final boolean group = items.size() > 1;
+        final String[] keys = new String[items.size()];
+        for (int i = 0; i < keys.length; i++) keys[i] = items.get(i)[0];
         final FrameLayout card = new FrameLayout(context);
         card.setBackground(NovaTheme.pill(context, 26, NovaTheme.SURFACE, 0));
         card.setElevation(dp(6));
-        card.setTag(n[0]);
+        card.setTag(keys);
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(14), 0, dp(52), 0);
+        row.setPadding(dp(14), 0, dp(group ? 92 : 52), 0);
         ImageView icon = new ImageView(context);
         try {
-            Drawable d = pm.getApplicationIcon(n[3]);
-            icon.setImageDrawable(d);
+            icon.setImageDrawable(pm.getApplicationIcon(n[3]));
         } catch (PackageManager.NameNotFoundException ignored) {
             icon.setImageResource(R.drawable.ic_bell);
         }
@@ -186,16 +213,35 @@ final class NoticeStack {
         x.setBackground(NovaTheme.pill(context, 18, 0xFF2A2C32, 0));
         x.setContentDescription("Dismiss");
         Motion.applyPress(x);
-        x.setOnClickListener(v -> dismissCard(card, n[0]));
+        x.setOnClickListener(v -> dismissCard(card, keys, true));
         FrameLayout.LayoutParams xlp = new FrameLayout.LayoutParams(dp(36), dp(36),
                 Gravity.CENTER_VERTICAL | Gravity.END);
         xlp.rightMargin = dp(12);
         card.addView(x, xlp);
 
+        if (group) {
+            TextView badge = new TextView(context);
+            badge.setText(String.valueOf(items.size()));
+            badge.setGravity(Gravity.CENTER);
+            badge.setTextColor(NovaTheme.BG);
+            badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            badge.setTypeface(NovaType.strong());
+            badge.setBackground(NovaTheme.pill(context, 14, NovaTheme.ACCENT, 0));
+            FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(dp(30), dp(26),
+                    Gravity.CENTER_VERTICAL | Gravity.END);
+            blp.rightMargin = dp(54);
+            card.addView(badge, blp);
+        }
+
         card.setClickable(true);
         Motion.applyPressSoft(card);
-        card.setContentDescription("Open " + (TextUtils.isEmpty(n[1]) ? n[3] : n[1]));
+        card.setContentDescription((group ? "Expand " : "Open ")
+                + (TextUtils.isEmpty(n[1]) ? n[3] : n[1]));
         card.setOnClickListener(v -> {
+            if (group) {
+                toggleGroup(card, items, pm, cardH);
+                return;
+            }
             Intent launch = context.getPackageManager().getLaunchIntentForPackage(n[3]);
             fold();
             if (launch != null) {
@@ -203,7 +249,94 @@ final class NoticeStack {
                 try { context.startActivity(launch); } catch (RuntimeException ignored) { }
             }
         });
+        attachSwipe(card, keys);
         return card;
+    }
+
+    /** Drag a card sideways to throw it away; the cards below slide up into the gap. */
+    private void attachSwipe(final View card, final String[] keys) {
+        final float slop = dp(10);
+        final float[] down = new float[2];
+        final boolean[] dragging = {false};
+        card.setOnTouchListener((v, e) -> {
+            switch (e.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    down[0] = e.getRawX();
+                    down[1] = e.getRawY();
+                    dragging[0] = false;
+                    return false;
+                case android.view.MotionEvent.ACTION_MOVE: {
+                    float dx = e.getRawX() - down[0], dy = e.getRawY() - down[1];
+                    if (!dragging[0] && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.4f) {
+                        dragging[0] = true;
+                        v.setPressed(false);
+                        v.cancelLongPress();
+                        if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
+                    }
+                    if (dragging[0]) {
+                        v.animate().cancel();
+                        v.setTranslationX(dx);
+                        v.setScaleY(1f - Math.min(0.12f, Math.abs(dx) / v.getWidth() * 0.2f));
+                        return true;
+                    }
+                    return false;
+                }
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    if (!dragging[0]) return false;
+                    float dx = e.getRawX() - down[0];
+                    if (e.getActionMasked() == android.view.MotionEvent.ACTION_UP
+                            && Math.abs(dx) > v.getWidth() * 0.38f) {
+                        TouchFx.tick(v, true);
+                        dismissCard(v, keys, false);
+                    } else {
+                        v.animate().translationX(0f).scaleY(1f).setDuration(420L)
+                                .setInterpolator(new SpringInterpolator(0.45f, 420L)).start();
+                    }
+                    dragging[0] = false;
+                    return true;
+                default:
+                    return false;
+            }
+        });
+    }
+
+    private void toggleGroup(final FrameLayout head, final java.util.List<String[]> items,
+                             PackageManager pm, int cardH) {
+        int at = column.indexOfChild(head);
+        if (at < 0) return;
+        TouchFx.tick(head, false);
+        if (childrenShown(at)) {
+            while (at + 1 < column.getChildCount()
+                    && "child".equals(column.getChildAt(at + 1).getTransitionName())) {
+                column.removeViewAt(at + 1);
+            }
+            resizeWindow();
+            return;
+        }
+        int gap = dp(8);
+        for (int i = 0; i < items.size(); i++) {
+            java.util.List<String[]> one = new java.util.ArrayList<>();
+            one.add(items.get(i));
+            View c = buildCard(one, pm, cardH);
+            c.setTransitionName("child");
+            column.addView(c, at + 1 + i, cardLp(cardH, gap));
+            c.setPivotY(0f);
+            c.setScaleY(0.2f);
+            c.setScaleX(0.8f);
+            c.setTranslationY(-(cardH));
+            c.animate().scaleX(1f).scaleY(1f).translationY(0f)
+                    .setStartDelay(i * 55L).setDuration(520L)
+                    .setInterpolator(new SpringInterpolator(0.5f, 520L)).start();
+            final View cc = c;
+            MAIN.postDelayed(() -> { if (attached) TouchFx.tick(cc, false); }, i * 55L + 220L);
+        }
+        resizeWindow();
+    }
+
+    private boolean childrenShown(int headIndex) {
+        return headIndex + 1 < column.getChildCount()
+                && "child".equals(column.getChildAt(headIndex + 1).getTransitionName());
     }
 
     /** Cards pour out of the island top to bottom: each stretches, overshoots and settles. */
@@ -211,6 +344,7 @@ final class NoticeStack {
         final int n = column.getChildCount();
         final int cardH = dp(64), gap = dp(8);
         for (int i = 0; i < n; i++) {
+            final int i0 = i;
             final View c = column.getChildAt(i);
             c.setPivotX(c.getWidth() > 0 ? c.getWidth() / 2f : dp(150));
             c.setPivotY(0f);
@@ -222,24 +356,54 @@ final class NoticeStack {
                     .setDuration(620L)
                     .setInterpolator(new SpringInterpolator(0.5f, 620L))
                     .start();
+            final View landed = c;
+            MAIN.postDelayed(() -> { if (attached && !closing) TouchFx.tick(landed, i0 == n - 1); },
+                    i * 75L + 230L);
         }
     }
 
-    private void dismissCard(final View card, String key) {
-        DynamicIslandService.dismissNotice(key);
+    private void dismissCard(final View card, String[] keys, boolean tap) {
+        for (String k : keys) DynamicIslandService.dismissNotice(k);
+        if (tap) TouchFx.tick(card, false);
         card.animate().cancel();
-        card.animate().translationX(card.getWidth()).setDuration(200L)
+        final boolean right = card.getTranslationX() >= 0f;
+        card.animate().translationX(right ? card.getWidth() * 1.2f : -card.getWidth() * 1.2f)
+                .setDuration(190L)
                 .setInterpolator(new android.view.animation.AccelerateInterpolator(1.4f))
-                .withEndAction(() -> {
-                    if (!attached) return;
-                    column.removeView(card);
-                    if (column.getChildCount() == 0) { detach(); return; }
-                    int h = Math.min(lp.height, column.getChildCount() * dp(72) + dp(8));
-                    if (h != lp.height) {
-                        lp.height = h;
-                        try { wm.updateViewLayout(scroll, lp); } catch (RuntimeException ignored) { }
-                    }
-                }).start();
+                .withEndAction(() -> collapseSlot(card)).start();
+    }
+
+    /** The empty slot closes smoothly so the cards below slide up into it. */
+    private void collapseSlot(final View card) {
+        if (!attached) return;
+        final LinearLayout.LayoutParams clp = (LinearLayout.LayoutParams) card.getLayoutParams();
+        final int h0 = clp.height, m0 = clp.bottomMargin;
+        card.setVisibility(View.INVISIBLE);
+        android.animation.ValueAnimator a = android.animation.ValueAnimator.ofFloat(1f, 0f);
+        a.setDuration(240L);
+        a.setInterpolator(new android.view.animation.DecelerateInterpolator(1.3f));
+        a.addUpdateListener(an -> {
+            float f = (Float) an.getAnimatedValue();
+            clp.height = Math.max(1, Math.round(h0 * f));
+            clp.bottomMargin = Math.round(m0 * f);
+            card.setLayoutParams(clp);
+        });
+        a.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator an) {
+                if (!attached) return;
+                int at = column.indexOfChild(card);
+                column.removeView(card);
+                // A dismissed group header takes its spread-out children with it.
+                while (at >= 0 && at < column.getChildCount()
+                        && "child".equals(column.getChildAt(at).getTransitionName())
+                        && !"child".equals(card.getTransitionName())) {
+                    column.removeViewAt(at);
+                }
+                if (column.getChildCount() == 0) { detach(); return; }
+                resizeWindow();
+            }
+        });
+        a.start();
     }
 
     private void fold() {

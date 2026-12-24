@@ -92,10 +92,21 @@ final class TouchFx {
         a.start();
     }
 
+    /** Short haptic tick; strong = a firmer landing/confirm tick. */
+    static void tick(View v, boolean strong) {
+        if (v == null) return;
+        try {
+            v.performHapticFeedback(strong ? android.view.HapticFeedbackConstants.CONTEXT_CLICK
+                    : android.view.HapticFeedbackConstants.CLOCK_TICK,
+                    android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+        } catch (RuntimeException ignored) { }
+    }
+
     /** Call whenever a toggle is restyled; bursts when it turns on. */
     static void onActive(View v, boolean active, int color) {
         if (v == null) return;
         Boolean prev = LAST_STATE.put(v, active);
+        if (prev != null && prev != active) tick(v, active);
         if (prev != null && !prev && active && v.getWidth() > 0
                 && !Motion.isPowerSaver() && ValueAnimator.areAnimatorsEnabled()) {
             burst(v, color);
