@@ -183,6 +183,24 @@ public final class LauncherActivity extends Activity implements
 
     private int lastPopPage = 0;
 
+    /** Icons trail the page scroll by column so the grid feels like it drags through liquid. */
+    private void liquidLag(int page, float progress) {
+        if (workspace == null || Motion.isPowerSaver()) return;
+        int cols = Math.max(1, settings != null ? settings.columns : 4);
+        for (int p = Math.max(0, page - 1); p <= page + 1; p++) {
+            HomeGrid g = workspace.gridAt(p);
+            if (g == null) continue;
+            float off = progress - p; // -1..1
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View c = g.getChildAt(i);
+                if (!(c instanceof LauncherIconView)) continue;
+                float lag = (i % cols) / (float) Math.max(1, cols - 1) - 0.5f;
+                c.setTranslationX(Math.abs(off) < 0.015f ? 0f : -off * dp(16) * (1f + lag));
+                c.setScaleX(1f - Math.min(0.1f, Math.abs(off) * 0.2f));
+            }
+        }
+    }
+
     private boolean prefHtmlHome() {
         return false;
     }
@@ -402,6 +420,7 @@ public final class LauncherActivity extends Activity implements
 
     @Override public void onPageChanged(int page, int pages, float scrollProgress) {
         updateDots(page, pages);
+        liquidLag(page, scrollProgress);
         if (page != lastPopPage && Math.abs(scrollProgress - page) < 0.02f) {
             lastPopPage = page;
             HomeGrid g = workspace != null ? workspace.gridAt(page) : null;
