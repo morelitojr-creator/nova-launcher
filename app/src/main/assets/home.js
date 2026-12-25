@@ -92,12 +92,13 @@
     track.style.transform = 'translate3d(' + x + 'px,0,0)';
   }
   function goPage(n, anim) {
+    var prev = page;
     page = Math.max(0, Math.min(pages - 1, n));
     setX(-page * pager.clientWidth, anim !== false);
     var d = dotsEl.children;
     for (var i = 0; i < d.length; i++) d[i].className = i === page ? 'on' : '';
     var pgs = track.children;
-    if (pgs[page]) { pgs[page].classList.remove('in'); void pgs[page].offsetWidth; pgs[page].classList.add('in'); }
+    if (page !== prev && pgs[page]) { pgs[page].classList.remove('in'); void pgs[page].offsetWidth; pgs[page].classList.add('in'); }
   }
   function jelly(e) { e.classList.remove('jelly'); void e.offsetWidth; e.classList.add('jelly'); }
   clockEl.addEventListener('click', function () { jelly(clockEl); });
