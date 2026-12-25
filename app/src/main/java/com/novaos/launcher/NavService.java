@@ -1700,7 +1700,7 @@ public class NavService extends AccessibilityService {
                 if (packageName.startsWith(AppCatalog.TOOL_RECENT)) {
                     String id = packageName.substring(AppCatalog.TOOL_RECENT.length());
                     appLabel = AppCatalog.toolLabel(id);
-                    appIcon = getResources().getDrawable(AppCatalog.toolIcon(id), getTheme()).mutate();
+                    appIcon = getResources().getDrawable(AppCatalog.toolIconRes(id), getTheme()).mutate();
                     appIcon.setTint(NovaTheme.TEXT);
                 } else {
                     ApplicationInfo info = pm.getApplicationInfo(packageName, 0);
