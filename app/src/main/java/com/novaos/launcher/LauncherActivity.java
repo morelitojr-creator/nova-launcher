@@ -458,6 +458,7 @@ public final class LauncherActivity extends Activity implements
         }
         drawerVisible = true;
         animateDrawerTo(1f, false);
+        drawer.post(drawer::popVisible);
     }
 
     private void prepareDrawer() {

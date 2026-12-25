@@ -426,6 +426,25 @@ final class AppDrawerView extends FrameLayout {
         return header;
     }
 
+    /** Visible icons spring up in a stagger when the drawer opens. */
+    void popVisible() {
+        if (Motion.isPowerSaver() || !android.animation.ValueAnimator.areAnimatorsEnabled()) return;
+        int n = 0;
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View row = list.getChildAt(i);
+            if (!(row instanceof GridRow)) continue;
+            for (DrawerCell c : ((GridRow) row).cells) {
+                if (c.getVisibility() != View.VISIBLE) continue;
+                TouchFx.unclip(c);
+                c.animate().cancel();
+                c.setScaleX(0.6f); c.setScaleY(0.6f);
+                c.setTranslationY(NovaTheme.dp(getContext(), 18));
+                c.animate().scaleX(1f).scaleY(1f).translationY(0f).setStartDelay(18L * n++)
+                        .setDuration(520L).setInterpolator(new SpringInterpolator(0.45f, 520L)).start();
+            }
+        }
+    }
+
     private final class GridRow extends LinearLayout {
         final DrawerCell[] cells;
 
@@ -473,7 +492,36 @@ final class AppDrawerView extends FrameLayout {
             nameLp.topMargin = NovaTheme.dp(context, 5);
             addView(name, nameLp);
             setClickable(true);
-            Motion.applyPressSoft(this);
+            setOnTouchListener((v, e) -> {
+                if (Motion.isPowerSaver() || !android.animation.ValueAnimator.areAnimatorsEnabled()) return false;
+                int a = e.getActionMasked();
+                if (a == MotionEvent.ACTION_DOWN) {
+                    TouchFx.unclip(v);
+                    v.animate().cancel();
+                    v.animate().scaleX(0.9f).scaleY(0.84f).setDuration(110L)
+                            .setInterpolator(Motion.EASE_OUT).start();
+                } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                    v.animate().cancel();
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(560L)
+                            .setInterpolator(new SpringInterpolator(0.3f, 560L)).start();
+                }
+                return false;
+            });
+            setOnHoverListener((v, e) -> {
+                if (Motion.isPowerSaver() || !android.animation.ValueAnimator.areAnimatorsEnabled()) return false;
+                int a = e.getActionMasked();
+                if (a == MotionEvent.ACTION_HOVER_ENTER) {
+                    TouchFx.unclip(v);
+                    v.animate().cancel();
+                    v.animate().scaleX(1.1f).scaleY(1.1f).translationY(-NovaTheme.dp(getContext(), 3))
+                            .setDuration(380L).setInterpolator(new SpringInterpolator(0.4f, 380L)).start();
+                } else if (a == MotionEvent.ACTION_HOVER_EXIT) {
+                    v.animate().cancel();
+                    v.animate().scaleX(1f).scaleY(1f).translationY(0f)
+                            .setDuration(420L).setInterpolator(new SpringInterpolator(0.4f, 420L)).start();
+                }
+                return false;
+            });
             setOnClickListener(v -> {
                 if (bound == null) return;
                 hideKeyboard();
