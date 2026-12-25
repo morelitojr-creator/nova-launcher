@@ -10,6 +10,8 @@
   --bottom:92px;         /* native dock reserve */
   --pad:20px;
   --ease:cubic-bezier(.2,.9,.25,1);
+  --spring:cubic-bezier(.34,1.56,.64,1);
+  --spring2:cubic-bezier(.3,1.9,.5,1);
   --font:"Roboto","Inter",system-ui,sans-serif;
   --cond:"Roboto Condensed","sans-serif-condensed","Inter",sans-serif;
 }
@@ -39,8 +41,9 @@ input{font:inherit;color:inherit;background:none;border:0;outline:0;-webkit-user
 
 /* ---------- widget strip ---------- */
 #strip{display:flex;gap:8px;margin-top:20px}
-.tile{flex:1;height:64px;background:var(--bg);border-radius:var(--r);padding:10px 12px;display:flex;flex-direction:column;justify-content:space-between;transition:transform .16s var(--ease)}
-.tile:active{transform:scale(.97)}
+.tile{flex:1;height:64px;background:var(--bg);border-radius:var(--r);padding:10px 12px;display:flex;flex-direction:column;justify-content:space-between;transition:transform .5s var(--spring2)}
+.tile:active{transform:scale(.94,.88);transition-duration:.1s}
+@media (hover:hover){.tile:hover{transform:translateY(-3px) scale(1.03)}}
 .lbl{font-size:9px;letter-spacing:.24em;color:var(--dim);font-weight:500}
 .val{font-family:var(--cond);font-size:26px;font-weight:300;line-height:1;letter-spacing:-.01em}
 .val.arrow{color:var(--accent);font-family:var(--font);font-weight:300}
@@ -51,15 +54,20 @@ input{font:inherit;color:inherit;background:none;border:0;outline:0;-webkit-user
 /* ---------- icon pages ---------- */
 #pager{flex:1;min-height:0;margin:14px calc(var(--pad) * -1) 0;overflow:hidden;touch-action:none;position:relative}
 #track{display:flex;height:100%;will-change:transform;touch-action:none}
-#track.snap{transition:transform .34s var(--ease)}
+#track.snap{transition:transform .5s cubic-bezier(.3,1.25,.5,1)}
 .page{flex:0 0 100%;height:100%;padding:0 var(--pad);display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:1fr;align-content:start}
-.app{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-width:0;transition:transform .16s var(--ease)}
-.app.press{transform:scale(.92)}
+.app{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-width:0;transition:transform .55s var(--spring2)}
+.app.press{transform:scale(.88,.82);transition-duration:.1s}
+@media (hover:hover){.app:hover{transform:translateY(-4px) scale(1.1)}}
+.page.in .app{animation:rise .55s var(--spring) both;animation-delay:calc(var(--i) * 22ms)}
+@keyframes rise{from{transform:translateY(22px) scale(.6)}to{transform:none}}
+#clock.jelly{animation:jelly .7s var(--spring2)}
+@keyframes jelly{0%{transform:scale(.92,1.12)}40%{transform:scale(1.04,.97)}70%{transform:scale(.99,1.01)}100%{transform:none}}
 .app img{width:52px;height:52px;border-radius:8px;display:block;pointer-events:none;background:var(--bg)}
 .app span{max-width:100%;font-size:10.5px;color:#C9CCD2;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 2px}
 
 #dots{display:flex;justify-content:center;align-items:center;gap:6px;height:18px;margin-top:2px}
-#dots i{width:6px;height:2px;background:#4A4F58;display:block;transition:width .25s var(--ease),background .25s}
+#dots i{width:6px;height:2px;background:#4A4F58;display:block;transition:width .5s var(--spring2),background .25s}
 #dots i.on{width:18px;background:var(--accent)}
 
 /* ---------- search ---------- */
@@ -106,4 +114,5 @@ body.searching #head,body.searching #strip,body.searching #pager,body.searching 
 
 @media (prefers-reduced-motion:reduce){
   #track.snap,.tile,.app,#dots i,#search{transition:none}
+  .page.in .app,#clock.jelly{animation:none}
 }

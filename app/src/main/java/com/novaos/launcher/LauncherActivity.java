@@ -202,7 +202,7 @@ public final class LauncherActivity extends Activity implements
     }
 
     private boolean prefHtmlHome() {
-        return false;
+        return getSharedPreferences("nova_home", MODE_PRIVATE).getBoolean("html_home", true);
     }
 
     private void buildRoot() {

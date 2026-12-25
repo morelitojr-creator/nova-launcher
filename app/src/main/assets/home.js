@@ -70,7 +70,7 @@
       var slice = list.slice(p * perPage, (p + 1) * perPage);
       for (var i = 0; i < slice.length; i++) {
         var a = slice[i], b = el('button', 'app');
-        b.setAttribute('data-i', p * perPage + i);
+        b.setAttribute('data-i', p * perPage + i); b.style.setProperty('--i', i);
         var im = el('img'); im.src = a.icon || ''; im.alt = ''; im.decoding = 'async'; b.appendChild(im);
         var s = el('span'); s.textContent = a.label; b.appendChild(s);
         pg.appendChild(b);
@@ -79,6 +79,7 @@
     }
     track.innerHTML = '';
     track.appendChild(frag);
+    if (track.children[page]) track.children[page].classList.add('in');
     var dh = '';
     for (var k = 0; k < pages; k++) dh += '<i' + (k === page ? ' class="on"' : '') + '></i>';
     dotsEl.innerHTML = dh;
@@ -95,7 +96,12 @@
     setX(-page * pager.clientWidth, anim !== false);
     var d = dotsEl.children;
     for (var i = 0; i < d.length; i++) d[i].className = i === page ? 'on' : '';
+    var pgs = track.children;
+    if (pgs[page]) { pgs[page].classList.remove('in'); void pgs[page].offsetWidth; pgs[page].classList.add('in'); }
   }
+  function jelly(e) { e.classList.remove('jelly'); void e.offsetWidth; e.classList.add('jelly'); }
+  clockEl.addEventListener('click', function () { jelly(clockEl); });
+  setTimeout(function () { jelly(clockEl); }, 60);
 
   /* ---------------- touch: horizontal page drag, tap, long-press ---------------- */
   var st = null, LP = 450, SLOP = 10;
