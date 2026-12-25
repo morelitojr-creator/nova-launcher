@@ -159,26 +159,45 @@
 
   /* ---------------- search ---------------- */
   function esc(s) { return s.replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
+  var rowCache = {}, labLow = null, raf = 0;
+  function rowFor(idx) {
+    var r = rowCache[idx];
+    if (!r) {
+      var a = apps[idx];
+      r = el('button', 'row'); r.setAttribute('data-i', idx);
+      var im = el('img'); im.alt = ''; im.src = a.icon || ''; r.appendChild(im);
+      r.appendChild(el('span')); var go = el('span', 'go'); go.textContent = 'OPEN'; r.appendChild(go);
+      rowCache[idx] = r;
+    }
+    return r;
+  }
   function runSearch() {
+    if (raf) return;
+    raf = requestAnimationFrame(function () { raf = 0; doSearch(); });
+  }
+  function doSearch() {
     var v = q.value.trim().toLowerCase();
     document.body.classList.toggle('searching', document.activeElement === q || v.length > 0);
     resultsEl.setAttribute('aria-hidden', v ? 'false' : 'true');
-    if (!v) { resultsEl.innerHTML = '<div class="hint"><span>TYPE TO FILTER</span><span>' + apps.length + ' APPS</span></div>'; return; }
+    if (!labLow || labLow.length !== apps.length) { labLow = apps.map(function (a) { return a.label.toLowerCase(); }); rowCache = {}; }
+    resultsEl.textContent = '';
+    var hint = el('div', 'hint');
+    if (!v) { hint.innerHTML = '<span>TYPE TO FILTER</span><span>' + apps.length + ' APPS</span>'; resultsEl.appendChild(hint); return; }
     var hits = [];
-    for (var i = 0; i < apps.length && hits.length < 7; i++) {
-      var l = apps[i].label.toLowerCase(), at = l.indexOf(v);
-      if (at >= 0) hits.push({ a: apps[i], at: at, w: at === 0 ? 0 : (l.charAt(at - 1) === ' ' ? 1 : 2) });
+    for (var i = 0; i < apps.length; i++) {
+      var l = labLow[i], at = l.indexOf(v);
+      if (at >= 0) hits.push({ i: i, at: at, w: at === 0 ? 0 : (l.charAt(at - 1) === ' ' ? 1 : 2) });
     }
-    hits.sort(function (x, y) { return x.w - y.w || x.a.label.localeCompare(y.a.label); });
-    var h = '<div class="hint"><span>' + hits.length + ' RESULT' + (hits.length === 1 ? '' : 'S') + '</span><span>ENTER TO OPEN</span></div>';
-    if (!hits.length) h += '<div class="none">No match</div>';
+    hits.sort(function (x, y) { return x.w - y.w || labLow[x.i].localeCompare(labLow[y.i]); });
+    hits = hits.slice(0, 7);
+    hint.innerHTML = '<span>' + hits.length + ' RESULT' + (hits.length === 1 ? '' : 'S') + '</span><span>ENTER TO OPEN</span>';
+    resultsEl.appendChild(hint);
+    if (!hits.length) { var n = el('div', 'none'); n.textContent = 'No match'; resultsEl.appendChild(n); }
     for (var j = 0; j < hits.length; j++) {
-      var a = hits[j].a, at2 = hits[j].at, lab = a.label;
-      h += '<button class="row" data-i="' + apps.indexOf(a) + '"><img alt="" src="' + a.icon + '"><span>' +
-        esc(lab.slice(0, at2)) + '<mark>' + esc(lab.slice(at2, at2 + v.length)) + '</mark>' + esc(lab.slice(at2 + v.length)) +
-        '</span><span class="go">OPEN</span></button>';
+      var lab = apps[hits[j].i].label, at2 = hits[j].at, r = rowFor(hits[j].i);
+      r.children[1].innerHTML = esc(lab.slice(0, at2)) + '<mark>' + esc(lab.slice(at2, at2 + v.length)) + '</mark>' + esc(lab.slice(at2 + v.length));
+      resultsEl.appendChild(r);
     }
-    resultsEl.innerHTML = h;
   }
   q.addEventListener('focus', runSearch);
   q.addEventListener('input', runSearch);
@@ -212,6 +231,7 @@
   });
   var lw = 0, lh = 0;
   window.addEventListener('resize', function () {
+    if (document.body.classList.contains('searching')) return;
     if (pager.clientWidth === lw && pager.clientHeight === lh) return; /* real layout change only (rotation, IME) */
     lw = pager.clientWidth; lh = pager.clientHeight;
     var n = page; render(); goPage(n, false);

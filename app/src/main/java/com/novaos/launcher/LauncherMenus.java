@@ -75,8 +75,19 @@ final class LauncherMenus {
 
     private static void uninstallPackage(Activity activity, String packageName) {
         try {
-            activity.startActivity(new android.content.Intent(
-                    android.content.Intent.ACTION_DELETE, Uri.parse("package:" + packageName)));
-        } catch (RuntimeException ignored) { }
+            android.content.Intent i = new android.content.Intent(
+                    android.content.Intent.ACTION_UNINSTALL_PACKAGE, Uri.parse("package:" + packageName));
+            i.putExtra(android.content.Intent.EXTRA_RETURN_RESULT, false);
+            i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity.startActivity(i);
+        } catch (RuntimeException first) {
+            try {
+                activity.startActivity(new android.content.Intent(
+                        android.content.Intent.ACTION_DELETE, Uri.parse("package:" + packageName))
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (RuntimeException second) {
+                android.widget.Toast.makeText(activity, "Can't uninstall", android.widget.Toast.LENGTH_SHORT).show();
+            }
+        }
     }
 }

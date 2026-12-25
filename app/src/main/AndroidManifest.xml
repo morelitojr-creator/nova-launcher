@@ -42,6 +42,7 @@
     <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
     <!-- NOVA Keys voice typing (in-keyboard speech recognition); asked at runtime. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <!-- Only NOVA's own signed components may ask NavService for Back/Home/Recents. -->
     <permission
         android:name="com.novaos.lite.permission.NAV_COMMAND"
