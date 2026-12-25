@@ -67,7 +67,7 @@ final class AppDrawerView extends FrameLayout {
         catalog = appCatalog;
         listener = callbacks;
         dragSlop = android.view.ViewConfiguration.get(context).getScaledTouchSlop();
-        setBackgroundColor(0xF0101114);
+        setBackgroundColor(0xFF0E1013);
         setClipToPadding(false);
 
         content = new LinearLayout(context);
@@ -78,10 +78,11 @@ final class AppDrawerView extends FrameLayout {
 
         search = new EditText(context);
         search.setSingleLine(true);
-        search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         search.setTextColor(NovaTheme.TEXT);
         search.setHintTextColor(NovaTheme.DIM);
-        search.setHint("Search apps");
+        search.setHint("SEARCH APPS");
+        search.setLetterSpacing(0.12f);
         search.setCompoundDrawablePadding(NovaTheme.dp(context, 10));
         android.graphics.drawable.Drawable glass = context.getResources()
                 .getDrawable(R.drawable.ic_search, context.getTheme()).mutate();
@@ -90,12 +91,12 @@ final class AppDrawerView extends FrameLayout {
         search.setCompoundDrawables(glass, null, null, null);
         search.setPadding(NovaTheme.dp(context, 16), 0, NovaTheme.dp(context, 16), 0);
         GradientDrawable searchBg = new GradientDrawable();
-        searchBg.setColor(NovaTheme.TILE);
-        searchBg.setCornerRadius(NovaTheme.dp(context, 28));
+        searchBg.setColor(0xFF14161A);
+        searchBg.setCornerRadius(NovaTheme.dp(context, 6));
         search.setBackground(searchBg);
         LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, NovaTheme.dp(context, 46));
-        searchLp.bottomMargin = NovaTheme.dp(context, 6);
+                LayoutParams.MATCH_PARENT, NovaTheme.dp(context, 42));
+        searchLp.bottomMargin = NovaTheme.dp(context, 4);
         content.addView(search, searchLp);
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
@@ -419,10 +420,11 @@ final class AppDrawerView extends FrameLayout {
     private TextView makeHeader(Context context) {
         TextView header = new TextView(context);
         header.setTextColor(NovaTheme.ACCENT);
-        header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        header.setTypeface(NovaType.strong());
-        header.setPadding(NovaTheme.dp(context, 10), NovaTheme.dp(context, 14),
-                0, NovaTheme.dp(context, 4));
+        header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        header.setTypeface(NovaType.medium());
+        header.setLetterSpacing(0.28f);
+        header.setPadding(NovaTheme.dp(context, 8), NovaTheme.dp(context, 6),
+                0, NovaTheme.dp(context, 0));
         return header;
     }
 
@@ -475,8 +477,8 @@ final class AppDrawerView extends FrameLayout {
             super(context);
             setOrientation(VERTICAL);
             setGravity(Gravity.CENTER_HORIZONTAL);
-            setPadding(NovaTheme.dp(context, 2), NovaTheme.dp(context, 8),
-                    NovaTheme.dp(context, 2), NovaTheme.dp(context, 6));
+            setPadding(NovaTheme.dp(context, 2), NovaTheme.dp(context, 5),
+                    NovaTheme.dp(context, 2), NovaTheme.dp(context, 3));
             icon = new ImageView(context);
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
             addView(icon, new LinearLayout.LayoutParams(NovaTheme.dp(context, 50), NovaTheme.dp(context, 50)));

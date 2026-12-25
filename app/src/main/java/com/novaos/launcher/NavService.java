@@ -778,7 +778,7 @@ public class NavService extends AccessibilityService {
                         edgeRegion = -1;
                         hideEdgeSliders();
                         gestureConsumed = true;
-                        performGlobalAction(GLOBAL_ACTION_BACK);
+                        if (recentsOverlay == null) performGlobalAction(GLOBAL_ACTION_BACK);
                     } else if (!adjustingEdge && !gestureConsumed
                             && System.currentTimeMillis() - gestureDownTime > 350L
                             && inward <= dp(20)) {
@@ -819,7 +819,9 @@ public class NavService extends AccessibilityService {
                 boolean quickFlick = -velocityY > dp(500);
                 boolean held = now - lastMoveTime > 180L;
                 float threshold = dp(48);
-                if (region == GESTURE_LEFT_EDGE && dx > threshold) {
+                if (recentsOverlay != null && region != GESTURE_BOTTOM) {
+                    // Recents is up: sideways edge swipes scroll it, they never go Back.
+                } else if (region == GESTURE_LEFT_EDGE && dx > threshold) {
                     performGlobalAction(GLOBAL_ACTION_BACK);
                 } else if (region == GESTURE_RIGHT_EDGE && dx < -threshold) {
                     performGlobalAction(GLOBAL_ACTION_BACK);
@@ -828,7 +830,7 @@ public class NavService extends AccessibilityService {
                     if (quickFlick && !held) performGlobalAction(GLOBAL_ACTION_HOME);
                     else toggleRecents();
                 } else if (region == GESTURE_BOTTOM && dy > threshold) {
-                    performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
+                    if (recentsOverlay == null) performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
                 }
                 return true;
             case MotionEvent.ACTION_CANCEL:

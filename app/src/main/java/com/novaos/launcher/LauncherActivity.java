@@ -468,7 +468,7 @@ public final class LauncherActivity extends Activity implements
             FrostedGlass.capture(root);
             drawer.setBackground(NovaTheme.sheet(this, 0));
         } else {
-            drawer.setBackgroundColor(0xF0101114);
+            drawer.setBackgroundColor(0xFF0E1013);
         }
     }
 
