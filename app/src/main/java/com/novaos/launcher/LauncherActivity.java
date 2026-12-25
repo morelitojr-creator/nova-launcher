@@ -253,7 +253,6 @@ public final class LauncherActivity extends Activity implements
         dockLp.bottomMargin = dp(6);
         dockLp.leftMargin = dp(14);
         dockLp.rightMargin = dp(14);
-        dock.setBackground(NovaTheme.pill(this, 26, NovaTheme.SURFACE, 0));
         homeContent.addView(dock, dockLp);
 
         if (htmlHome) {
@@ -337,9 +336,6 @@ public final class LauncherActivity extends Activity implements
 
     private void rebuildDock() {
         if (dock == null) return;
-        dock.removeAllViews();
-        dock.setVisibility(View.GONE);
-        if (true) return;
         dock.removeAllViews();
         settings = LauncherPrefs.settings(this);
         dock.setVisibility(settings.showDock ? View.VISIBLE : View.GONE);

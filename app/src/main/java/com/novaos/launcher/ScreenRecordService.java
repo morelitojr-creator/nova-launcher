@@ -255,6 +255,7 @@ public final class ScreenRecordService extends Service {
     @Override public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
         RecordIsland.hide();
+        touchesOff();
         releaseAll();
         super.onDestroy();
     }
@@ -270,7 +271,31 @@ public final class ScreenRecordService extends Service {
         } catch (RuntimeException ignored) { }
     }
 
+    private boolean touchesForced;
+
+    /** Shows system touch dots (taps, holds, swipe trail) so they appear in the recording. */
+    private void touchesOn() {
+        if (touchesForced || !NovaShizuku.canUse()) return;
+        touchesForced = true;
+        final android.content.SharedPreferences sp = getSharedPreferences("nova_rec", MODE_PRIVATE);
+        NovaShizuku.exec(this, "settings get system show_touches", (ok, out) -> {
+            String prev = out == null ? "0" : out.trim();
+            if (!sp.contains("prev_touches")) sp.edit().putString("prev_touches", "1".equals(prev) ? "1" : "0").apply();
+            NovaShizuku.exec(this, "settings put system show_touches 1", null);
+        });
+    }
+
+    private void touchesOff() {
+        final android.content.SharedPreferences sp = getSharedPreferences("nova_rec", MODE_PRIVATE);
+        if (!sp.contains("prev_touches")) { touchesForced = false; return; }
+        String prev = sp.getString("prev_touches", "0");
+        sp.edit().remove("prev_touches").apply();
+        touchesForced = false;
+        NovaShizuku.exec(this, "settings put system show_touches " + prev, null);
+    }
+
     private void startRecording(int attempt) throws Exception {
+        touchesOn();
         WindowManager windows = (WindowManager) getSystemService(WINDOW_SERVICE);
         DisplayMetrics metrics = new DisplayMetrics();
         if (windows == null || windows.getDefaultDisplay() == null) throw new IllegalStateException();
@@ -636,6 +661,7 @@ public final class ScreenRecordService extends Service {
         }
         recording = false;
         paused = false;
+        touchesOff();
         notifyIsland();
         handler.removeCallbacksAndMessages(null);
         handler.post(() -> {
@@ -652,6 +678,7 @@ public final class ScreenRecordService extends Service {
 
     private void finishWithoutProjection() {
         recording = false;
+        touchesOff();
         stopForeground(true);
         stopSelf();
     }
