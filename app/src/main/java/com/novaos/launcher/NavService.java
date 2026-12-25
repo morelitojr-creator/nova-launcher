@@ -1695,9 +1695,19 @@ public class NavService extends AccessibilityService {
         int count = 0;
         for (String packageName : packages) {
             try {
-                ApplicationInfo info = pm.getApplicationInfo(packageName, 0);
-                CharSequence appLabel = pm.getApplicationLabel(info);
-                View card = recentCard(packageName, appLabel, pm.getApplicationIcon(info),
+                CharSequence appLabel;
+                android.graphics.drawable.Drawable appIcon;
+                if (packageName.startsWith(AppCatalog.TOOL_RECENT)) {
+                    String id = packageName.substring(AppCatalog.TOOL_RECENT.length());
+                    appLabel = AppCatalog.toolLabel(id);
+                    appIcon = getResources().getDrawable(AppCatalog.toolIcon(id), getTheme()).mutate();
+                    appIcon.setTint(NovaTheme.TEXT);
+                } else {
+                    ApplicationInfo info = pm.getApplicationInfo(packageName, 0);
+                    appLabel = pm.getApplicationLabel(info);
+                    appIcon = pm.getApplicationIcon(info);
+                }
+                View card = recentCard(packageName, appLabel, appIcon,
                         count * 14L);
                 LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                         dp(168), dp(196));
@@ -1907,6 +1917,7 @@ public class NavService extends AccessibilityService {
     /** Stop the app after it left Recents so it is not still running in the background. */
     private void stopPackage(String packageName) {
         if (packageName == null || packageName.isEmpty()
+                || packageName.startsWith(AppCatalog.TOOL_RECENT)
                 || getPackageName().equals(packageName)) return;
         if (NovaShizuku.granted()) {
             NovaShizuku.exec(this, "am force-stop " + packageName, (ok, output) -> { });
@@ -1933,6 +1944,15 @@ public class NavService extends AccessibilityService {
     }
 
     private void launchRecent(String packageName, String label) {
+        if (packageName.startsWith(AppCatalog.TOOL_RECENT)) {
+            removeRecentsNow();
+            Intent tool = new Intent(this, NovaAppActivity.class)
+                    .putExtra(NovaAppActivity.EXTRA_TOOL,
+                            packageName.substring(AppCatalog.TOOL_RECENT.length()))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try { startActivity(tool); } catch (RuntimeException ignored) { }
+            return;
+        }
         if (SmartFreeze.has(this, packageName)) {
             removeRecentsNow();
             SmartFreeze.launch(this, packageName);

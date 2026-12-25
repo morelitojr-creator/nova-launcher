@@ -757,6 +757,7 @@ public final class LauncherActivity extends Activity implements
                     // Normal tap = fullscreen like a real app. Floating is opt-in (hold > Float).
                     Intent tool = new Intent(this, NovaAppActivity.class);
                     tool.putExtra(NovaAppActivity.EXTRA_TOOL, item.className);
+                    RecentApps.record(this, AppCatalog.TOOL_RECENT + item.className);
                     startActivity(tool);
                 }
                 return;

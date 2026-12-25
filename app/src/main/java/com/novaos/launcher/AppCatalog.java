@@ -53,6 +53,18 @@ final class AppCatalog {
     }
 
     static final String TOOL_PKG = "nova.tool";
+    static final String TOOL_RECENT = "nova.tool:";
+
+    static String toolLabel(String id) {
+        for (Object[] t : TOOLS) if (t[1].equals(id)) return (String) t[0];
+        return id;
+    }
+
+    static int toolIcon(String id) {
+        for (Object[] t : TOOLS) if (t[1].equals(id)) return (Integer) t[2];
+        return R.drawable.ic_tools;
+    }
+
     private static final Object[][] TOOLS = {
         {"Notes", "notes", R.drawable.ic_app_notes},
         {"Calculator", "calculator", R.drawable.ic_app_calc},
