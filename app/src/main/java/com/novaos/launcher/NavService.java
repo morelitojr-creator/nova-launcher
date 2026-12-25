@@ -967,18 +967,15 @@ public class NavService extends AccessibilityService {
         overlay.addView(scrim, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        final TrackScroll scroll = new TrackScroll(this);
         scroll.setHorizontalScrollBarEnabled(false);
         scroll.setFillViewport(true);
         final float[] scrollDownY = {0f};
         final float[] scrollDownX = {0f};
         scroll.setOnTouchListener((v, event) -> {
-            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                scrollDownY[0] = event.getRawY();
-                scrollDownX[0] = event.getRawX();
-            } else if (event.getActionMasked() == MotionEvent.ACTION_UP) {
-                float dy = event.getRawY() - scrollDownY[0];
-                float dx = event.getRawX() - scrollDownX[0];
+            if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                float dy = event.getRawY() - scroll.downY;
+                float dx = event.getRawX() - scroll.downX;
                 if (isDownSwipe(dx, dy)) removeRecents();
                 else if (-dy > dp(56) && -dy > Math.abs(dx) * 1.6f) extendRecents();
             }
@@ -1148,7 +1145,7 @@ public class NavService extends AccessibilityService {
         grabLp.bottomMargin = dp(8);
         card.addView(grab, grabLp);
 
-        HorizontalScrollView scroller = new HorizontalScrollView(this);
+        final TrackScroll scroller = new TrackScroll(this);
         scroller.setHorizontalScrollBarEnabled(false);
         scroller.setFillViewport(true);
         final float[] downY = {0f};
@@ -1158,7 +1155,7 @@ public class NavService extends AccessibilityService {
                 downY[0] = event.getRawY();
                 downX[0] = event.getRawX();
             } else if (event.getActionMasked() == MotionEvent.ACTION_UP
-                    && isDownSwipe(event.getRawX() - downX[0], event.getRawY() - downY[0])) {
+                    && isDownSwipe(event.getRawX() - scroller.downX, event.getRawY() - scroller.downY)) {
                 collapseRecentsToMini();
             }
             return false;
@@ -1546,6 +1543,16 @@ public class NavService extends AccessibilityService {
     }
 
     /** A real downward swipe: far enough and clearly more vertical than sideways. */
+    /** Scroller that records where each touch began, even when a child card consumed the DOWN. */
+    private static final class TrackScroll extends HorizontalScrollView {
+        float downX, downY;
+        TrackScroll(Context c) { super(c); }
+        @Override public boolean dispatchTouchEvent(MotionEvent e) {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { downX = e.getRawX(); downY = e.getRawY(); }
+            return super.dispatchTouchEvent(e);
+        }
+    }
+
     private boolean isDownSwipe(float dx, float dy) {
         return dy > dp(72) && dy > Math.abs(dx) * 1.8f;
     }

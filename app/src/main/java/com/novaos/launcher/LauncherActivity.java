@@ -347,7 +347,6 @@ public final class LauncherActivity extends Activity implements
             tile.bind(item, catalog, this);
             dock.addView(tile, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-            tile.springIn(60L * dock.getChildCount());
         }
         ImageView drawerButton = new ImageView(this);
         drawerButton.setImageResource(R.drawable.ic_launcher_grid);
@@ -425,7 +424,7 @@ public final class LauncherActivity extends Activity implements
             HomeGrid g = workspace != null ? workspace.gridAt(page) : null;
             if (g != null) for (int i = 0; i < g.getChildCount(); i++) {
                 View c = g.getChildAt(i);
-                if (c instanceof LauncherIconView) ((LauncherIconView) c).springIn(25L * i);
+                
             }
         }
         if (WallpaperStore.parallax(this) && wallpaper != null) {
