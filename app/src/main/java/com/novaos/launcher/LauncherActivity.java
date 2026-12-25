@@ -338,6 +338,9 @@ public final class LauncherActivity extends Activity implements
     private void rebuildDock() {
         if (dock == null) return;
         dock.removeAllViews();
+        dock.setVisibility(View.GONE);
+        if (true) return;
+        dock.removeAllViews();
         settings = LauncherPrefs.settings(this);
         dock.setVisibility(settings.showDock ? View.VISIBLE : View.GONE);
         List<LauncherItem> favorites = LauncherPrefs.dockItems(this);
@@ -905,6 +908,11 @@ public final class LauncherActivity extends Activity implements
                 float dxAbs = Math.abs(event.getRawX() - htmlSwipeDownX);
                 if (dyUp > dp(80) && dyUp > dxAbs) {
                     htmlDrawerSwipeFired = true;
+                    // Cancel the in-flight touch so the page never sees it as a tap.
+                    MotionEvent cancel = MotionEvent.obtain(event);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    super.dispatchTouchEvent(cancel);
+                    cancel.recycle();
                     openDrawer();
                     return true;
                 }

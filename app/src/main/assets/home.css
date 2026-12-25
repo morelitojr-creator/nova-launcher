@@ -7,7 +7,7 @@
   --dim:#9A9FA8;         /* labels */
   --r:6px;
   --top:28px;            /* native status bar inset (css px) */
-  --bottom:92px;         /* native dock reserve */
+  --bottom:24px;         /* native dock reserve */
   --pad:20px;
   --ease:cubic-bezier(.2,.9,.25,1);
   --spring:cubic-bezier(.34,1.56,.64,1);

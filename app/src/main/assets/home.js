@@ -130,7 +130,10 @@
         st.drag = true; clearTimeout(st.lp);
         if (st.tgt) st.tgt.classList.remove('press');
         bridge('swipeLock', true);
-      } else return;
+      } else {
+        if (Math.abs(dx) > SLOP || Math.abs(dy) > SLOP) { st.moved = true; clearTimeout(st.lp); if (st.tgt) st.tgt.classList.remove('press'); }
+        return;
+      }
     }
     var now = Date.now();
     st.vx = (e.clientX - st.lx) / Math.max(1, now - st.lt); st.lx = e.clientX; st.lt = now;
@@ -150,7 +153,7 @@
       goPage(n, true);
       return;
     }
-    if (s.fired || !s.tgt || (e && e.type === 'pointercancel')) return;
+    if (s.fired || s.moved || !s.tgt || (e && e.type === 'pointercancel')) return;
     var a = apps[+s.tgt.getAttribute('data-i')];
     if (a) bridge('openApp', a.pkg, a.cls);
   }
