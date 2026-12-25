@@ -157,6 +157,7 @@ final class NovaArchivePane extends NovaToolPane {
         root.addView(actionBar);
 
         upBtn.setOnClickListener(v -> { if (!onBack()) ((Activity) context).finish(); });
+        title.setOnClickListener(v -> showPlaces());
         newFolder.setOnClickListener(v -> askNewFolder());
         if (hasAccess()) open(Environment.getExternalStorageDirectory());
         else showAccess();
@@ -205,6 +206,104 @@ final class NovaArchivePane extends NovaToolPane {
                     ViewGroup.LayoutParams.MATCH_PARENT));
             open(Environment.getExternalStorageDirectory());
         }
+    }
+
+    // ------------------------------------------------------------- places
+
+    private FrameLayout placesLayer;
+
+    private void addPlace(List<Object[]> out, String label, int icon, File f) {
+        if (f != null && f.isDirectory()) out.add(new Object[]{label, icon, f});
+    }
+
+    /** Spring-open sheet of major locations: Storage, Downloads, Camera, Pictures... */
+    private void showPlaces() {
+        if (placesLayer != null) { hidePlaces(); return; }
+        File root = Environment.getExternalStorageDirectory();
+        List<Object[]> places = new ArrayList<>();
+        addPlace(places, "Storage", R.drawable.ic_app_archive, root);
+        addPlace(places, "Downloads", R.drawable.ic_download,
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS));
+        addPlace(places, "Camera", R.drawable.ic_capture, new File(root, "DCIM/Camera"));
+        addPlace(places, "DCIM", R.drawable.ic_app_albums,
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM));
+        addPlace(places, "Pictures", R.drawable.ic_app_albums,
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES));
+        addPlace(places, "Screenshots", R.drawable.ic_capture, new File(root, "Pictures/Screenshots"));
+        addPlace(places, "Movies", R.drawable.ic_play,
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES));
+        addPlace(places, "Music", R.drawable.ic_note,
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC));
+        addPlace(places, "Documents", R.drawable.ic_file,
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS));
+        addPlace(places, "Recordings", R.drawable.ic_record, new File(root, "Movies/NOVA"));
+        addPlace(places, "Android", R.drawable.ic_tools, new File(root, "Android"));
+        placesLayer = new FrameLayout(context);
+        placesLayer.setBackgroundColor(0x99000000);
+        placesLayer.setOnClickListener(v -> hidePlaces());
+        LinearLayout sheet = new LinearLayout(context);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setPadding(dp(12), dp(12), dp(12), dp(12));
+        sheet.setBackground(NovaTheme.pill(context, 26, 0xFF1B1C20, 0));
+        sheet.setClickable(true);
+        LinearLayout rowL = null;
+        for (int i = 0; i < places.size(); i++) {
+            if (i % 3 == 0) {
+                rowL = row();
+                sheet.addView(rowL, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+            final Object[] pl = places.get(i);
+            LinearLayout tile = new LinearLayout(context);
+            tile.setOrientation(LinearLayout.VERTICAL);
+            tile.setGravity(Gravity.CENTER);
+            tile.setPadding(dp(4), dp(12), dp(4), dp(10));
+            tile.setBackground(NovaTheme.pill(context, 18, 0xFF24262C, 0));
+            ImageView ic = new ImageView(context);
+            ic.setImageResource((Integer) pl[1]);
+            ic.setColorFilter(NovaTheme.ACCENT);
+            tile.addView(ic, new LinearLayout.LayoutParams(dp(26), dp(26)));
+            TextView lb = text((String) pl[0], 12f, NovaTheme.TEXT);
+            lb.setTypeface(NovaType.strong());
+            lb.setSingleLine(true);
+            lb.setPadding(0, dp(6), 0, 0);
+            tile.addView(lb);
+            Motion.applyPress(tile);
+            tile.setOnClickListener(v -> {
+                hidePlaces();
+                open((File) pl[2]);
+                transition(1);
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+            rowL.addView(tile, lp);
+        }
+        FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP);
+        sp.setMargins(dp(12), dp(4), dp(12), 0);
+        placesLayer.addView(sheet, sp);
+        stage.addView(placesLayer, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        if (!Motion.isPowerSaver()) {
+            sheet.setPivotX(dp(60));
+            sheet.setPivotY(0f);
+            sheet.setScaleX(0.82f);
+            sheet.setScaleY(0.5f);
+            sheet.animate().scaleX(1f).scaleY(1f).setDuration(520L)
+                    .setInterpolator(new SpringInterpolator(0.55f, 520L)).start();
+        }
+    }
+
+    private void hidePlaces() {
+        final FrameLayout layer = placesLayer;
+        if (layer == null) return;
+        placesLayer = null;
+        View sheet = layer.getChildAt(0);
+        if (Motion.isPowerSaver() || sheet == null) { stage.removeView(layer); return; }
+        sheet.animate().scaleX(0.9f).scaleY(0.6f).setDuration(180L)
+                .withEndAction(() -> stage.removeView(layer)).start();
     }
 
     // --------------------------------------------------------- navigation
@@ -292,6 +391,7 @@ final class NovaArchivePane extends NovaToolPane {
     }
 
     @Override boolean onBack() {
+        if (placesLayer != null) { hidePlaces(); return true; }
         if (busy) return true;
         if (selecting) { endSelect(true); return true; }
         if (archive != null) {
@@ -358,7 +458,10 @@ final class NovaArchivePane extends NovaToolPane {
         }
         for (int i = 0; i < parts.size(); i++) {
             final File target = targets.get(i);
-            addCrumb(parts.get(i), () -> { open(target); transition(-1); }, false);
+            final boolean isRoot = target.equals(root);
+            addCrumb(isRoot ? "Storage  ▾" : parts.get(i), () -> {
+                if (isRoot) showPlaces(); else { open(target); transition(-1); }
+            }, false);
         }
         if (archive != null) {
             addCrumb(archive.getName(), () -> {

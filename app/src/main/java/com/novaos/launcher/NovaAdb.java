@@ -1,6 +1,14 @@
 package com.novaos.launcher;
 
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.RemoteInput;
 import android.content.Context;
+import android.content.Intent;
+import android.net.nsd.NsdManager;
+import android.net.nsd.NsdServiceInfo;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
@@ -49,6 +57,79 @@ final class NovaAdb {
 
     static String lastError() { return lastError; }
 
+    private static volatile int pairingPort = -1;
+    private static NsdManager.DiscoveryListener discovery;
+    static final String ACTION_PAIR = "com.novaos.lite.ADB_PAIR_CODE";
+    private static final String CHANNEL = "nova_adb";
+
+    interface PortListener { void onPort(int port); }
+
+    static int pairingPort() { return pairingPort; }
+
+    /** Finds the pairing port by itself (mDNS) so only the 6 digit code is typed. */
+    static void startDiscovery(final Context c, final PortListener l) {
+        final Context app = c.getApplicationContext();
+        if (discovery != null) return;
+        final NsdManager nsd = (NsdManager) app.getSystemService(Context.NSD_SERVICE);
+        discovery = new NsdManager.DiscoveryListener() {
+            @Override public void onStartDiscoveryFailed(String t, int e) { discovery = null; }
+            @Override public void onStopDiscoveryFailed(String t, int e) { }
+            @Override public void onDiscoveryStarted(String t) { }
+            @Override public void onDiscoveryStopped(String t) { }
+            @Override public void onServiceLost(NsdServiceInfo i) { pairingPort = -1; }
+            @Override public void onServiceFound(NsdServiceInfo info) {
+                nsd.resolveService(info, new NsdManager.ResolveListener() {
+                    @Override public void onResolveFailed(NsdServiceInfo i, int e) { }
+                    @Override public void onServiceResolved(NsdServiceInfo i) {
+                        pairingPort = i.getPort();
+                        MAIN.post(() -> {
+                            postCodeNotification(app);
+                            if (l != null) l.onPort(pairingPort);
+                        });
+                    }
+                });
+            }
+        };
+        try {
+            nsd.discoverServices("_adb-tls-pairing._tcp", NsdManager.PROTOCOL_DNS_SD, discovery);
+        } catch (RuntimeException e) {
+            discovery = null;
+        }
+    }
+
+    static void stopDiscovery(Context c) {
+        if (discovery == null) return;
+        try {
+            ((NsdManager) c.getApplicationContext().getSystemService(Context.NSD_SERVICE))
+                    .stopServiceDiscovery(discovery);
+        } catch (RuntimeException ignored) { }
+        discovery = null;
+    }
+
+    /** Notification with a text box so the code can be typed while the pairing dialog is open. */
+    static void postCodeNotification(Context c) {
+        if (paired(c) && connected()) return;
+        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Debugging",
+                    NotificationManager.IMPORTANCE_HIGH));
+        }
+        RemoteInput ri = new RemoteInput.Builder("code").setLabel("Pairing code").build();
+        PendingIntent pi = PendingIntent.getBroadcast(c, 91,
+                new Intent(ACTION_PAIR).setPackage(c.getPackageName()),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
+        Notification.Action act = new Notification.Action.Builder(
+                android.graphics.drawable.Icon.createWithResource(c, R.drawable.ic_tools),
+                "Enter code", pi).addRemoteInput(ri).build();
+        nm.notify(9100, new Notification.Builder(c, CHANNEL)
+                .setSmallIcon(R.drawable.ic_tools).setContentTitle("Pairing")
+                .addAction(act).setOngoing(true).build());
+    }
+
+    static void clearNotification(Context c) {
+        ((NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(9100);
+    }
+
     private static long lastAuto;
 
     /** Quietly re-connects after the app/process restarts, when already paired. */
@@ -57,6 +138,12 @@ final class NovaAdb {
         long now = System.currentTimeMillis();
         if (now - lastAuto < 30000L) return;
         lastAuto = now;
+        try {
+            if (c.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                android.provider.Settings.Global.putInt(c.getContentResolver(), "adb_wifi_enabled", 1);
+            }
+        } catch (RuntimeException ignored) { }
         connect(c, 0, null);
     }
 
@@ -76,8 +163,11 @@ final class NovaAdb {
             boolean ok = false; String msg;
             try {
                 ok = mgr(app).pair("127.0.0.1", port, code);
-                if (ok) app.getSharedPreferences("nova_adb", Context.MODE_PRIVATE)
-                        .edit().putBoolean("paired", true).apply();
+                if (ok) {
+                    app.getSharedPreferences("nova_adb", Context.MODE_PRIVATE)
+                            .edit().putBoolean("paired", true).apply();
+                    stopDiscovery(app);
+                }
                 msg = ok ? "Paired" : "Pairing failed";
             } catch (Throwable t) {
                 msg = "Pairing failed";
@@ -100,7 +190,13 @@ final class NovaAdb {
                         : m.autoConnect(app, 10000L);
                 connected = ok;
                 msg = ok ? "Connected" : "Couldn't connect";
-                if (ok) startShizukuIfPresent(app);
+                if (ok) {
+                    clearNotification(app);
+                    // One-time self-grant so wireless debugging can be switched on automatically later.
+                    try { shellBlocking("pm grant " + app.getPackageName()
+                            + " android.permission.WRITE_SECURE_SETTINGS"); } catch (Throwable ignored) { }
+                    startShizukuIfPresent(app);
+                }
             } catch (Throwable t) {
                 msg = "Couldn't connect";
                 lastError = String.valueOf(t);

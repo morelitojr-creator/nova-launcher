@@ -43,6 +43,7 @@
     <!-- NOVA Keys voice typing (in-keyboard speech recognition); asked at runtime. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
@@ -172,6 +173,9 @@
 
         <!-- Microphone-permission trampoline for in-keyboard voice typing. -->
         <activity android:name=".AdbPairActivity" android:exported="false" />
+        <receiver android:name=".AdbPairReceiver" android:exported="false">
+            <intent-filter><action android:name="com.novaos.lite.ADB_PAIR_CODE" /></intent-filter>
+        </receiver>
         <activity
             android:name=".VoiceActivity"
             android:exported="false"

@@ -17,7 +17,7 @@ import android.widget.TextView;
 /** Pair with and connect to this phone's wireless debugging, from inside NOVA. */
 public class AdbPairActivity extends Activity {
     private TextView status;
-    private EditText portField, codeField;
+    private EditText codeField;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -37,9 +37,7 @@ public class AdbPairActivity extends Activity {
         status.setPadding(0, dp(4), 0, dp(14));
         col.addView(status);
 
-        portField = field("Pairing port");
         codeField = field("Pairing code");
-        col.addView(portField, lp());
         col.addView(codeField, lp());
         col.addView(button("Pair", this::doPair), lp());
         col.addView(button("Connect", this::doConnect), lp());
@@ -51,6 +49,7 @@ public class AdbPairActivity extends Activity {
             }
         }), lp());
         refresh(null);
+        NovaAdb.startDiscovery(this, p -> refresh(null));
     }
 
     @Override protected void onResume() {
@@ -59,9 +58,10 @@ public class AdbPairActivity extends Activity {
     }
 
     private void doPair() {
-        int port = parse(portField.getText().toString());
+        int port = NovaAdb.pairingPort();
         String code = codeField.getText().toString().trim();
-        if (port <= 0 || code.length() < 6) { refresh("Enter port and code"); return; }
+        if (port <= 0) { refresh("Open Pair with code first"); return; }
+        if (code.length() < 6) { refresh("Enter the code"); return; }
         refresh("Pairing…");
         NovaAdb.pair(this, port, code, (ok, msg) -> {
             refresh(msg);
@@ -77,7 +77,8 @@ public class AdbPairActivity extends Activity {
     private void refresh(String override) {
         String s = override != null ? override
                 : NovaAdb.connected() ? "Connected"
-                : NovaAdb.paired(this) ? "Paired · not connected" : "Not paired";
+                : NovaAdb.paired(this) ? "Paired · not connected"
+                : NovaAdb.pairingPort() > 0 ? "Pairing code window found" : "Not paired";
         status.setText(s);
     }
 
