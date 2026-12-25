@@ -789,6 +789,10 @@ final class QuickControls {
         if (panelCard == null || panelCard.getWidth() <= 0 || panelCard.getHeight() <= 0) return;
         int[] loc = new int[2];
         panelCard.getLocationOnScreen(loc);
+        // Natural (rest) position: ignore the slide-in translation, otherwise a
+        // measure taken mid-slide sends the island morph up off-screen first.
+        loc[0] -= Math.round(panelCard.getTranslationX());
+        loc[1] -= Math.round(panelCard.getTranslationY()) + (panel != null ? Math.round(panel.getTranslationY()) : 0);
         sheetRectNow.set(loc[0], loc[1],
                 loc[0] + panelCard.getWidth(), loc[1] + panelCard.getHeight());
         activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
