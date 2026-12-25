@@ -219,7 +219,7 @@
 
   /* ---------------- Java -> JS ---------------- */
   window.NovaHome = {
-    setApps: function (list) { apps = list || []; render(); runSearch(); },
+    setApps: function (list) { apps = list || []; labLow = null; render(); runSearch(); },
     setClock: function (hhmm, date) { baseDate = date || ''; tick(); },
     setAccent: function (c) { if (/^#[0-9a-fA-F]{6}$/.test(c)) root.style.setProperty('--accent', c); },
     setWallpaperDim: function (n) { $('scrim').style.opacity = Math.max(0, Math.min(75, +n || 0)) / 100; },
