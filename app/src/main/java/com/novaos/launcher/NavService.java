@@ -827,7 +827,8 @@ public class NavService extends AccessibilityService {
                     performGlobalAction(GLOBAL_ACTION_BACK);
                 } else if (region == GESTURE_BOTTOM && dy < -threshold) {
                     // Quick swipe up: Home. Swipe up and pause: Recents.
-                    if (quickFlick && !held) performGlobalAction(GLOBAL_ACTION_HOME);
+                    if (recentsOverlay != null) { /* Recents stays up; close it with its own gestures */ }
+                    else if (quickFlick && !held) performGlobalAction(GLOBAL_ACTION_HOME);
                     else toggleRecents();
                 } else if (region == GESTURE_BOTTOM && dy > threshold) {
                     if (recentsOverlay == null) performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
@@ -998,6 +999,7 @@ public class NavService extends AccessibilityService {
         miniCard.setBackground(glassBackground());
         miniCard.setElevation(dp(16));
         miniCard.setPadding(dp(8), dp(8), dp(8), dp(6));
+        miniCard.setClickable(true);
         int miniW = Math.min(getResources().getDisplayMetrics().widthPixels - dp(24), dp(460));
         FrameLayout.LayoutParams miniLp = new FrameLayout.LayoutParams(
                 miniW, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1850,7 +1852,7 @@ public class NavService extends AccessibilityService {
                     } else {
                         view.animate().translationY(0f).alpha(1f)
                                 .scaleX(1f).scaleY(1f).setDuration(180L).start();
-                        if (!swiping[0] && Math.abs(drag) < dp(10)) {
+                        if (!swiping[0] && Math.abs(drag) < dp(10) && sideUp < dp(10)) {
                             launchRecent(packageName, String.valueOf(appLabel));
                         }
                     }

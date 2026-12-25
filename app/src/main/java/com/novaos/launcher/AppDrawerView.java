@@ -437,7 +437,6 @@ final class AppDrawerView extends FrameLayout {
             if (!(row instanceof GridRow)) continue;
             for (DrawerCell c : ((GridRow) row).cells) {
                 if (c.getVisibility() != View.VISIBLE) continue;
-                TouchFx.unclip(c);
                 c.animate().cancel();
                 c.setScaleX(0.6f); c.setScaleY(0.6f);
                 c.setTranslationY(NovaTheme.dp(getContext(), 18));
@@ -498,7 +497,6 @@ final class AppDrawerView extends FrameLayout {
                 if (Motion.isPowerSaver() || !android.animation.ValueAnimator.areAnimatorsEnabled()) return false;
                 int a = e.getActionMasked();
                 if (a == MotionEvent.ACTION_DOWN) {
-                    TouchFx.unclip(v);
                     v.animate().cancel();
                     v.animate().scaleX(0.9f).scaleY(0.84f).setDuration(110L)
                             .setInterpolator(Motion.EASE_OUT).start();
@@ -513,7 +511,6 @@ final class AppDrawerView extends FrameLayout {
                 if (Motion.isPowerSaver() || !android.animation.ValueAnimator.areAnimatorsEnabled()) return false;
                 int a = e.getActionMasked();
                 if (a == MotionEvent.ACTION_HOVER_ENTER) {
-                    TouchFx.unclip(v);
                     v.animate().cancel();
                     v.animate().scaleX(1.1f).scaleY(1.1f).translationY(-NovaTheme.dp(getContext(), 3))
                             .setDuration(380L).setInterpolator(new SpringInterpolator(0.4f, 380L)).start();
