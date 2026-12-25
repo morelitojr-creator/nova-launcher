@@ -168,6 +168,7 @@
             android:theme="@style/Theme.Nova" />
 
         <!-- Microphone-permission trampoline for in-keyboard voice typing. -->
+        <activity android:name=".AdbPairActivity" android:exported="false" />
         <activity
             android:name=".VoiceActivity"
             android:exported="false"
