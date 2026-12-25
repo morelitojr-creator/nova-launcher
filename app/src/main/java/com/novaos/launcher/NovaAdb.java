@@ -25,20 +25,6 @@ import java.util.concurrent.TimeUnit;
 
 import io.github.muntashirakon.adb.AbsAdbConnectionManager;
 import io.github.muntashirakon.adb.AdbStream;
-import sun.security.x509.AlgorithmId;
-import sun.security.x509.CertificateAlgorithmId;
-import sun.security.x509.CertificateExtensions;
-import sun.security.x509.CertificateIssuerName;
-import sun.security.x509.CertificateSerialNumber;
-import sun.security.x509.CertificateSubjectName;
-import sun.security.x509.CertificateValidity;
-import sun.security.x509.CertificateVersion;
-import sun.security.x509.CertificateX509Key;
-import sun.security.x509.KeyIdentifier;
-import sun.security.x509.SubjectKeyIdentifierExtension;
-import sun.security.x509.X500Name;
-import sun.security.x509.X509CertImpl;
-import sun.security.x509.X509CertInfo;
 
 /**
  * Built-in wireless-debugging ADB client. Pairs once with the pairing code, then
@@ -110,7 +96,7 @@ final class NovaAdb {
             try {
                 Manager m = mgr(app);
                 m.setTimeout(10, TimeUnit.SECONDS);
-                ok = manualPort > 0 ? m.connectTls("127.0.0.1", manualPort)
+                ok = manualPort > 0 ? m.connect("127.0.0.1", manualPort)
                         : m.autoConnect(app, 10000L);
                 connected = ok;
                 msg = ok ? "Connected" : "Couldn't connect";
@@ -198,25 +184,46 @@ final class NovaAdb {
         @Override public String getDeviceName() { return "NOVA"; }
 
         private static Certificate selfSigned(KeyPair kp) throws Exception {
-            String subject = "CN=NOVA";
+            byte[] sigAlg = der(0x30, cat(der(0x06, new byte[]{0x2A, (byte) 0x86, 0x48, (byte) 0x86,
+                    (byte) 0xF7, 0x0D, 0x01, 0x01, 0x0B}), new byte[]{0x05, 0x00}));
+            byte[] cn = der(0x30, der(0x31, der(0x30, cat(
+                    der(0x06, new byte[]{0x55, 0x04, 0x03}),
+                    der(0x0C, "NOVA".getBytes("UTF-8"))))));
+            java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyMMddHHmmss'Z'",
+                    java.util.Locale.US);
+            f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
             long now = System.currentTimeMillis();
-            Date from = new Date(now), to = new Date(now + 3650L * 24 * 3600 * 1000);
-            CertificateExtensions ext = new CertificateExtensions();
-            ext.set("SubjectKeyIdentifier", new SubjectKeyIdentifierExtension(
-                    new KeyIdentifier(kp.getPublic()).getIdentifier()));
-            X500Name name = new X500Name(subject);
-            X509CertInfo info = new X509CertInfo();
-            info.set("version", new CertificateVersion(2));
-            info.set("serialNumber", new CertificateSerialNumber(new BigInteger(64, new SecureRandom())));
-            info.set("algorithmID", new CertificateAlgorithmId(AlgorithmId.get("SHA512withRSA")));
-            info.set("subject", new CertificateSubjectName(name));
-            info.set("key", new CertificateX509Key(kp.getPublic()));
-            info.set("validity", new CertificateValidity(from, to));
-            info.set("issuer", new CertificateIssuerName(name));
-            info.set("extensions", ext);
-            X509CertImpl cert = new X509CertImpl(info);
-            cert.sign(kp.getPrivate(), "SHA512withRSA");
-            return cert;
+            byte[] validity = der(0x30, cat(
+                    der(0x17, f.format(new Date(now - 86400000L)).getBytes("US-ASCII")),
+                    der(0x17, f.format(new Date(now + 3000L * 24 * 3600 * 1000)).getBytes("US-ASCII"))));
+            byte[] serial = der(0x02, new BigInteger(63, new SecureRandom()).add(BigInteger.ONE).toByteArray());
+            byte[] tbs = der(0x30, cat(new byte[]{(byte) 0xA0, 0x03, 0x02, 0x01, 0x02},
+                    serial, sigAlg, cn, validity, cn, kp.getPublic().getEncoded()));
+            java.security.Signature sg = java.security.Signature.getInstance("SHA256withRSA");
+            sg.initSign(kp.getPrivate());
+            sg.update(tbs);
+            byte[] sig = sg.sign();
+            byte[] bits = new byte[sig.length + 1];
+            System.arraycopy(sig, 0, bits, 1, sig.length);
+            byte[] cert = der(0x30, cat(tbs, sigAlg, der(0x03, bits)));
+            return CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream(cert));
+        }
+
+        private static byte[] cat(byte[]... parts) {
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            for (byte[] p : parts) o.write(p, 0, p.length);
+            return o.toByteArray();
+        }
+
+        private static byte[] der(int tag, byte[] body) {
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            o.write(tag);
+            int n = body.length;
+            if (n < 128) o.write(n);
+            else if (n < 256) { o.write(0x81); o.write(n); }
+            else { o.write(0x82); o.write(n >> 8); o.write(n & 0xFF); }
+            o.write(body, 0, n);
+            return o.toByteArray();
         }
     }
 }
