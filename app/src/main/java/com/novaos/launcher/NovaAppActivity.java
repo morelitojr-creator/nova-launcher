@@ -34,7 +34,9 @@ public final class NovaAppActivity extends Activity {
         switch (tool) {
             case "notes": return new NovaNotesPane(this);
             case "calculator": return new NovaCalculatorPane(this);
-            case "files": return new NovaFilesPane(this);
+            case "files":
+            case "archive": return new NovaArchivePane(this);
+            case "albums": return new NovaAlbumsPane(this);
             case "optimizer": return new NovaOptimizerPane(this, () -> { });
             case "timer": return new NovaTimerPane(this);
             case "help": return new NovaHelpPane(this);
@@ -47,8 +49,24 @@ public final class NovaAppActivity extends Activity {
     }
 
     @Override
+    public void onBackPressed() {
+        if (pane != null && pane.onBack()) return;
+        super.onBackPressed();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (pane instanceof NovaArchivePane) ((NovaArchivePane) pane).refreshAccess();
+    }
+
+    @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (pane instanceof NovaAlbumsPane && requestCode == NovaAlbumsPane.REQUEST_DELETE) {
+            ((NovaAlbumsPane) pane).onDeleteResult(resultCode == RESULT_OK);
+            return;
+        }
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         if (pane instanceof NovaFilesPane) {
             if (requestCode == NovaWorkspace.REQUEST_PICK_FILE) {
@@ -63,6 +81,13 @@ public final class NovaAppActivity extends Activity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions,
                                            int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == NovaAlbumsPane.REQUEST_PERMISSION && pane instanceof NovaAlbumsPane) {
+            ((NovaAlbumsPane) pane).onPermission(grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED);
+        }
+        if (requestCode == NovaArchivePane.REQUEST_PERM && pane instanceof NovaArchivePane) {
+            ((NovaArchivePane) pane).refreshAccess();
+        }
         if (requestCode == NovaMusicPane.REQUEST_MUSIC && pane instanceof NovaMusicPane) {
             boolean granted = grantResults.length > 0
                     && grantResults[0] == PackageManager.PERMISSION_GRANTED;

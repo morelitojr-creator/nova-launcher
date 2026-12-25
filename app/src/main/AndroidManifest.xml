@@ -43,12 +43,15 @@
     <!-- NOVA Keys voice typing (in-keyboard speech recognition); asked at runtime. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <!-- Only NOVA's own signed components may ask NavService for Back/Home/Recents. -->
     <permission
         android:name="com.novaos.lite.permission.NAV_COMMAND"
         android:protectionLevel="signature" />
     <uses-permission android:name="com.novaos.lite.permission.NAV_COMMAND" />
-    <application
+    <application android:requestLegacyExternalStorage="true"
         android:name=".NovaApp"
         android:networkSecurityConfig="@xml/network_security_config"
         android:allowBackup="false"

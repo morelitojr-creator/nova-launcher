@@ -30,6 +30,11 @@ abstract class NovaToolPane extends FrameLayout {
         setClipChildren(false);
     }
 
+    /** Return true when the pane consumed Back (closed an inner screen). */
+    boolean onBack() {
+        return false;
+    }
+
     protected int dp(float value) {
         return NovaTheme.dp(context, value);
     }
