@@ -157,13 +157,16 @@ final class TouchWatch {
             try {
                 new FileOutputStream(st.file).close();
                 android.system.Os.chmod(st.file.getAbsolutePath(), 0666);
+                File err = new File(st.file.getAbsolutePath() + ".err");
+                new FileOutputStream(err).close();
+                android.system.Os.chmod(err.getAbsolutePath(), 0666);
             } catch (Exception ignored) { }
         }
         StringBuilder cmd = new StringBuilder("/system/bin/pkill -f 'getevent -[t]' >/dev/null 2>&1; ");
         for (Stream st : streams) {
             String f = st.file.getAbsolutePath();
-            cmd.append("setsid sh -c \"exec /system/bin/getevent -t ").append(st.dev)
-                    .append(" >> '").append(f).append("' 2>/dev/null\" >/dev/null 2>&1 & ");
+            cmd.append("/system/bin/setsid /system/bin/sh -c \"exec /system/bin/getevent -t ").append(st.dev)
+                    .append(" >> '").append(f).append("' 2>> '").append(f).append(".err'\" >/dev/null 2>&1 & ");
         }
         NovaShizuku.exec(app, cmd.toString(), (ok, out) -> {
             starting = false;
@@ -200,7 +203,10 @@ final class TouchWatch {
                     }
                 }
                 if (anyBytes) continue;
-                if (System.currentTimeMillis() - lastByteMs > 60000L) break;
+                if (System.currentTimeMillis() - lastByteMs > 60000L) {
+                    status = "Reader stale \u00B7 restarting";
+                    break;
+                }
                 Thread.sleep(25);
             }
         } catch (Exception ignored) {
