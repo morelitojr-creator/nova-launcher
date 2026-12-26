@@ -8,6 +8,7 @@ import android.content.Intent;
 public final class FocusScheduleReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent intent) {
         if (intent == null) return;
-        FocusSchedule.fire(context, intent.getIntExtra("sched_id", -1));
+        FocusSchedule.fire(context, intent.getIntExtra("sched_id", -1),
+                intent.getStringExtra("boundary"));
     }
 }

@@ -14,6 +14,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -223,7 +224,7 @@ final class FocusScheduleView extends LinearLayout {
     // ---------------- editor ----------------
 
     private String pickPkg, pickLabel;
-    private int pickH, pickM, pickDur, pickMask;
+    private int pickH, pickM, pickDur, pickMask, pickMode;
 
     private void edit(final FocusSchedule.Item existing) {
         final boolean isNew = existing == null;
@@ -233,6 +234,7 @@ final class FocusScheduleView extends LinearLayout {
         pickM = isNew ? 0 : existing.minute;
         pickDur = isNew ? 60 : existing.durMin;
         pickMask = isNew ? 0b0011111 : existing.mask;
+        pickMode = isNew ? 0 : existing.mode;
 
         final LinearLayout col = new LinearLayout(ctx);
         col.setOrientation(VERTICAL);
@@ -282,7 +284,17 @@ final class FocusScheduleView extends LinearLayout {
         clp.topMargin = dp(6);
         col.addView(chips, clp);
 
-        col.addView(label("App"));
+        col.addView(label("Mode"));
+        LinearLayout modes = new LinearLayout(ctx);
+        final TextView appChip = modeChip("App lock");
+        final TextView textChip = modeChip("Text lock");
+        modes.addView(appChip, new LayoutParams(0, dp(36), 1f));
+        LayoutParams textChipLp = new LayoutParams(0, dp(36), 1f);
+        textChipLp.leftMargin = dp(8);
+        modes.addView(textChip, textChipLp);
+        col.addView(modes, new LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
+        final TextView appSectionLabel = label("App");
+        col.addView(appSectionLabel);
         final TextView app = new TextView(ctx);
         app.setText(pickLabel.isEmpty() ? "Choose app" : pickLabel);
         app.setTextSize(14f);
@@ -294,6 +306,31 @@ final class FocusScheduleView extends LinearLayout {
         Motion.applyPressSoft(app);
         app.setOnClickListener(v -> pickApp(app));
         col.addView(app, new LayoutParams(-1, dp(44)));
+
+        final TextView textSectionLabel = label("Text");
+        col.addView(textSectionLabel);
+        final EditText textField = new EditText(ctx);
+        textField.setText(isNew ? "" : (existing.mode == 1 ? existing.label : ""));
+        textField.setHint("Text to show");
+        textField.setTextColor(NovaTheme.TEXT);
+        textField.setHintTextColor(NovaTheme.DIM);
+        textField.setTextSize(15f);
+        textField.setSingleLine(false);
+        textField.setMaxLines(3);
+        textField.setPadding(dp(14), dp(10), dp(14), dp(10));
+        textField.setBackground(NovaTheme.pill(ctx, 14, 0x1AFFFFFF, 0));
+        col.addView(textField, new LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
+        final Runnable applyMode = () -> {
+            styleModeChip(appChip, pickMode == 0);
+            styleModeChip(textChip, pickMode == 1);
+            appSectionLabel.setVisibility(pickMode == 0 ? View.VISIBLE : View.GONE);
+            app.setVisibility(pickMode == 0 ? View.VISIBLE : View.GONE);
+            textSectionLabel.setVisibility(pickMode == 1 ? View.VISIBLE : View.GONE);
+            textField.setVisibility(pickMode == 1 ? View.VISIBLE : View.GONE);
+        };
+        appChip.setOnClickListener(v -> { pickMode = 0; applyMode.run(); squish(appChip); });
+        textChip.setOnClickListener(v -> { pickMode = 1; applyMode.run(); squish(textChip); });
+        applyMode.run();
 
         col.addView(label("Repeat"));
         LinearLayout days = new LinearLayout(ctx);
@@ -324,12 +361,20 @@ final class FocusScheduleView extends LinearLayout {
         final AlertDialog dlg = b.create();
         dlg.show();
         dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            if (pickPkg.isEmpty()) { Toast.makeText(ctx, "Choose an app", Toast.LENGTH_SHORT).show(); return; }
+            if (pickMode == 0 && pickPkg.isEmpty()) { Toast.makeText(ctx, "Choose an app", Toast.LENGTH_SHORT).show(); return; }
             List<FocusSchedule.Item> all = FocusSchedule.load(ctx);
             FocusSchedule.Item it = null;
             if (!isNew) for (FocusSchedule.Item x : all) if (x.id == existing.id) it = x;
             if (it == null) { it = new FocusSchedule.Item(); it.id = FocusSchedule.nextId(all); all.add(it); }
-            it.pkg = pickPkg; it.label = pickLabel; it.hour = pickH; it.minute = pickM;
+            it.mode = pickMode;
+            if (pickMode == 1) {
+                it.pkg = "";
+                String customText = textField.getText().toString().trim();
+                it.label = customText.isEmpty() ? "Focus" : customText;
+            } else {
+                it.pkg = pickPkg; it.label = pickLabel;
+            }
+            it.hour = pickH; it.minute = pickM;
             it.durMin = pickDur; it.mask = pickMask; it.enabled = true;
             FocusSchedule.save(ctx, all);
             if (!FocusLock.navReady(ctx)) {
@@ -347,6 +392,21 @@ final class FocusScheduleView extends LinearLayout {
         FocusSchedule.save(ctx, all);
         FocusSchedule.cancel(ctx, it.id);
         rebuild(false);
+    }
+
+    private TextView modeChip(String s) {
+        TextView t = new TextView(ctx);
+        t.setText(s);
+        t.setTextSize(13f);
+        t.setTypeface(NovaType.strong());
+        t.setGravity(Gravity.CENTER);
+        Motion.applyPressSoft(t);
+        return t;
+    }
+
+    private void styleModeChip(TextView t, boolean on) {
+        t.setTextColor(on ? NovaTheme.BG : NovaTheme.TEXT);
+        t.setBackground(NovaTheme.pill(ctx, 12, on ? NovaTheme.ACCENT : 0x1AFFFFFF, 0));
     }
 
     private void styleDay(TextView d, boolean on) {

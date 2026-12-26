@@ -155,7 +155,8 @@ final class FocusLock {
             if (className == null) return true;
             boolean activity = className.startsWith("com.novaos.launcher.")
                     && className.endsWith("Activity");
-            return !activity || className.endsWith("AlarmActivity");
+            return !activity || className.endsWith("AlarmActivity")
+                    || className.endsWith("TextLockActivity");
         }
         if (pkg.equals("android") || pkg.equals("com.android.systemui")) return true;
         if (pkg.equals(imePackage(c))) return true;
