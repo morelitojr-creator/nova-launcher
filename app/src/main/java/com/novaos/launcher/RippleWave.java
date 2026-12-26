@@ -232,9 +232,35 @@ final class RippleWave extends View {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
                         | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT);
-        try {
-            wm.addView(w, lp);
-            w.run(() -> { try { wm.removeView(w); } catch (Exception ignored) { } });
-        } catch (Exception ignored) { }
+        final java.util.concurrent.atomic.AtomicBoolean started = new java.util.concurrent.atomic.AtomicBoolean();
+        final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+        final Runnable start = () -> {
+            if (!started.compareAndSet(false, true)) return;
+            try {
+                wm.addView(w, lp);
+                w.run(() -> { try { wm.removeView(w); } catch (Exception ignored) { } });
+            } catch (Exception ignored) { }
+        };
+        if (Motion.isPowerSaver() || !NovaShizuku.canUse()) { start.run(); return; }
+        // Over other apps: grab the real screen through the shell so the wave can bend it.
+        final java.io.File f = new java.io.File(ctx.getExternalFilesDir(null), "rs.png");
+        main.postDelayed(start, 1200);
+        NovaShizuku.exec(ctx, "screencap -p " + f.getAbsolutePath(), (ok, out) -> {
+            if (ok && f.exists()) {
+                new Thread(() -> {
+                    Bitmap b = null;
+                    try {
+                        android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+                        o.inSampleSize = 2;
+                        b = android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+                    } catch (Throwable ignored) { }
+                    try { f.delete(); } catch (Throwable ignored) { }
+                    final Bitmap fb = b;
+                    main.post(() -> { if (!started.get()) { w.snap = fb; start.run(); } });
+                }).start();
+            } else {
+                main.post(start);
+            }
+        });
     }
 }
