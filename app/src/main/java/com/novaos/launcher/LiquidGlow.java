@@ -3,9 +3,7 @@ package com.novaos.launcher;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Shader;
 import android.os.Build;
@@ -23,76 +21,57 @@ final class LiquidGlow extends View {
     private static LiquidGlow current;
     private static View watcher;
 
+    private static final int[] PALETTE = {0xFF2FBE6B, 0xFF3DE0A8, 0xFF7CF29A, 0xFF35C9E8, 0xFF9BE86A};
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path path = new Path();
-    private final int rgb;
-    private final float[] ph = new float[12], fr = new float[12], sp = new float[12], am = new float[12];
-    private final float sideLen, sideBase;
+    private static final int N = 9;
+    private final float[] ph = new float[N], sp = new float[N], ph2 = new float[N], sp2 = new float[N], rad = new float[N], pos = new float[N];
+    private final int[] edgeOf = new int[N];
+    private final android.graphics.RadialGradient[] shader = new android.graphics.RadialGradient[N];
     private float time, alpha;
     private ValueAnimator loop, fade;
     private boolean dying;
 
     private LiquidGlow(Context c, int color) {
         super(c);
-        rgb = color & 0xFFFFFF;
         Random r = new Random();
-        for (int i = 0; i < ph.length; i++) {
+        float dp = NovaTheme.dp(c, 1);
+        for (int i = 0; i < N; i++) {
             ph[i] = r.nextFloat() * 6.28f;
-            fr[i] = 0.004f + r.nextFloat() * 0.012f;
-            sp[i] = (0.5f + r.nextFloat() * 1.3f) * (r.nextBoolean() ? 1 : -1);
-            am[i] = 0.5f + r.nextFloat();
+            ph2[i] = r.nextFloat() * 6.28f;
+            sp[i] = (0.25f + r.nextFloat() * 0.5f) * (r.nextBoolean() ? 1 : -1);
+            sp2[i] = 0.6f + r.nextFloat() * 0.9f;
+            edgeOf[i] = i < 5 ? 0 : (i < 7 ? 1 : 2);   // bottom, left, right
+            rad[i] = dp * (edgeOf[i] == 0 ? 120 + r.nextInt(70) : 80 + r.nextInt(50));
+            pos[i] = r.nextFloat();
+            int col = PALETTE[r.nextInt(PALETTE.length)];
+            int rgb = col & 0xFFFFFF;
+            shader[i] = new android.graphics.RadialGradient(0, 0, rad[i],
+                    new int[]{(0xC0 << 24) | rgb, (0x70 << 24) | rgb, (0x22 << 24) | rgb, rgb},
+                    new float[]{0f, 0.35f, 0.7f, 1f}, Shader.TileMode.CLAMP);
         }
-        sideLen = 0.25f + r.nextFloat() * 0.25f;
-        sideBase = NovaTheme.dp(c, 22 + r.nextInt(16));
+        p.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SCREEN));
         setLayerType(LAYER_TYPE_HARDWARE, null);
-    }
-
-    private float wave(float x, int o) {
-        float v = 0;
-        for (int k = 0; k < 3; k++) v += am[o + k] * (float) Math.sin(x * fr[o + k] * 6f + ph[o + k] + time * sp[o + k]);
-        return v / 3f;
     }
 
     @Override protected void onDraw(Canvas c) {
         int w = getWidth(), h = getHeight();
         if (alpha <= 0.004f || w == 0) return;
         float dp = NovaTheme.dp(getContext(), 1);
-        float base = dp * 70f, swing = dp * 34f;
-        int a = (int) (255 * Math.min(1f, alpha));
         p.setStyle(Paint.Style.FILL);
-        p.setAlpha(a);
-        // bottom
-        path.reset();
-        path.moveTo(0, h + 8);
-        float step = dp * 10;
-        for (float x = 0; x <= w + step; x += step) {
-            float y = h - base - swing * wave(x, 0) - dp * 12 * wave(x * 2.3f, 3);
-            if (x == 0) path.lineTo(0, y); else path.lineTo(x, y);
-        }
-        path.lineTo(w + step, h + 8);
-        path.close();
-        p.setShader(new LinearGradient(0, h, 0, h - base - swing, new int[]{(0xB8 << 24) | rgb, (0x40 << 24) | rgb, (0x10 << 24) | rgb},
-                new float[]{0f, 0.65f, 1f}, Shader.TileMode.CLAMP));
-        p.setAlpha(a);
-        c.drawPath(path, p);
-        // sides (partial, rising from the bottom)
-        float top = h * (1f - sideLen);
-        for (int side = 0; side < 2; side++) {
-            path.reset();
-            float sx = side == 0 ? -8 : w + 8, dir = side == 0 ? 1 : -1;
-            path.moveTo(sx, h);
-            for (float y = h; y >= top; y -= step) {
-                float f = (y - top) / (h - top);                 // 1 at bottom, 0 at the tip
-                float e = side == 0 ? wave(y, 6) : wave(y, 9);
-                float x = (side == 0 ? 0 : w) + dir * Math.max(0f, (sideBase + dp * 16 * e)) * (float) Math.pow(f, 0.7);
-                path.lineTo(x, y);
-            }
-            path.lineTo(sx, top);
-            path.close();
-            float x0 = side == 0 ? 0 : w, x1 = x0 + dir * (sideBase + dp * 18);
-            p.setShader(new LinearGradient(x0, 0, x1, 0, (0x90 << 24) | rgb, (0x10 << 24) | rgb, Shader.TileMode.CLAMP));
-            p.setAlpha((int) (a * 0.85f));
-            c.drawPath(path, p);
+        for (int i = 0; i < N; i++) {
+            float drift = 0.5f + 0.5f * (float) Math.sin(time * sp[i] + ph[i]);
+            float pulse = 1f + 0.2f * (float) Math.sin(time * sp2[i] + ph2[i]);
+            float x, y;
+            if (edgeOf[i] == 0) { x = w * (0.05f + 0.9f * ((drift + pos[i]) % 1f)); y = h + dp * 14; }
+            else { x = edgeOf[i] == 1 ? -dp * 12 : w + dp * 12; y = h * (0.5f + 0.5f * drift) + dp * 10; }
+            float br = 0.75f + 0.25f * (float) Math.sin(time * sp2[i] * 0.7f + ph[i]);
+            p.setShader(shader[i]);
+            p.setAlpha((int) (255 * Math.min(1f, alpha) * br));
+            c.save();
+            c.translate(x, y);
+            c.scale(pulse, pulse * (edgeOf[i] == 0 ? 0.85f : 1f));
+            c.drawCircle(0, 0, rad[i], p);
+            c.restore();
         }
     }
 
