@@ -759,22 +759,23 @@ public class NavService extends AccessibilityService {
         if (edgeVolumeSlider != null) edgeVolumeSlider.setVisibility(View.INVISIBLE);
     }
 
-    // ---- predictive back: the bezel edge pulls toward your finger ----
-    // A live snapshot preview deforms on a mesh: near the gesture edge
-    // the screen bulges out following the finger (strongest at the
-    // finger's height, decaying across the width), like a rubber sheet
-    // anchored at the far edge. Releasing past the threshold slings it
-    // out and fires Back; releasing early springs it back with overshoot.
-    // Captures are generation-guarded and bitmaps are GC-owned (never
-    // recycled while a view can still draw them).
+    // ---- predictive back: a small black bezel tab peels toward the finger ----
+    // The screen itself never distorts: a live snapshot preview sits still
+    // while a solid black wedge (the bezel tab being pulled) grows out of
+    // the gesture edge toward the finger, centered on its height.
+    // Releasing past the threshold slings the tab out and fires Back;
+    // releasing early springs the tab back into the bezel. Captures are
+    // generation-guarded and bitmaps are GC-owned (never recycled while
+    // a view can still draw them).
 
-    /** Mesh-deformed snapshot: pullPx displaces verts toward the finger. */
+    /** Still snapshot + a black bezel tab that peels out toward the finger. */
     private static final class BackBlobView extends android.view.View {
         private static final int MW = 28, MH = 56;
         private android.graphics.Bitmap bmp;
-        private float[] verts, orig;
-        private float pullPx, fingerY, slideY;
-        private boolean fromLeft = true;
+        private float[] verts;
+        float wedgeW;
+        float fingerY;
+        boolean fromLeft = true;
         private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
         private final android.graphics.Paint edgePaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         private final android.graphics.Path edgePath = new android.graphics.Path();
@@ -792,65 +793,41 @@ public class NavService extends AccessibilityService {
         }
 
         @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
-            super.onSizeChanged(w, h, ow, oh);
+            super.onSizeChanged(w, h, oh == 0 ? 0 : ow, oh);
             if (w <= 0 || h <= 0) return;
             int n = (MW + 1) * (MH + 1) * 2;
-            orig = new float[n];
             verts = new float[n];
             int k = 0;
             for (int j = 0; j <= MH; j++) {
                 for (int i = 0; i <= MW; i++) {
-                    orig[k++] = w * i / (float) MW;
-                    orig[k++] = h * j / (float) MH;
+                    verts[k++] = w * i / (float) MW;
+                    verts[k++] = h * j / (float) MH;
                 }
             }
-            applyBlob();
         }
 
         void applyBlob() {
-            if (verts == null || orig == null || getWidth() <= 0) return;
-            float w = getWidth();
-            float sigma = Math.max(40f, getHeight() * 0.16f);
-            for (int idx = 0; idx < verts.length; idx += 2) {
-                float x = orig[idx], y = orig[idx + 1];
-                float edge = fromLeft ? (1f - x / w) : (x / w);
-                edge = edge * edge * (3f - 2f * edge);
-                float dy = y - fingerY;
-                float fall = (float) Math.exp(-(dy * dy) / (2f * sigma * sigma));
-                float k = fall * edge;
-                verts[idx] = x + pullPx * k;
-                verts[idx + 1] = y + slideY * k;
-            }
             invalidate();
         }
 
         @Override protected void onDraw(android.graphics.Canvas canvas) {
             if (bmp == null || verts == null) return;
-            // Solid black wedge between the bezel and the bulged edge:
-            // the "handle" being pulled, instead of a see-through gap.
-            int cols = MW + 1;
-            edgePath.reset();
-            if (fromLeft) {
-                edgePath.moveTo(verts[0], verts[1]);
-                for (int j = 1; j <= MH; j++) {
-                    int idx = (j * cols) * 2;
-                    edgePath.lineTo(verts[idx], verts[idx + 1]);
-                }
-                edgePath.lineTo(0, getHeight());
-                edgePath.lineTo(0, 0);
-            } else {
-                int topIdx = MW * 2;
-                edgePath.moveTo(verts[topIdx], verts[topIdx + 1]);
-                for (int j = 1; j <= MH; j++) {
-                    int idx = (j * cols + MW) * 2;
-                    edgePath.lineTo(verts[idx], verts[idx + 1]);
-                }
-                edgePath.lineTo(getWidth(), getHeight());
-                edgePath.lineTo(getWidth(), 0);
-            }
-            edgePath.close();
-            canvas.drawPath(edgePath, edgePaint);
             canvas.drawBitmapMesh(bmp, MW, MH, verts, 0, null, 0, paint);
+            if (wedgeW > 1f) {
+                float h = getHeight(), w = getWidth();
+                float half = NovaTheme.dp(getContext(), 110);
+                float fy = Math.max(half, Math.min(h - half, fingerY));
+                edgePath.reset();
+                if (fromLeft) {
+                    edgePath.moveTo(0, fy - half);
+                    edgePath.quadTo(wedgeW, fy, 0, fy + half);
+                } else {
+                    edgePath.moveTo(w, fy - half);
+                    edgePath.quadTo(w - wedgeW, fy, w, fy + half);
+                }
+                edgePath.close();
+                canvas.drawPath(edgePath, edgePaint);
+            }
         }
     }
 
@@ -900,7 +877,7 @@ public class NavService extends AccessibilityService {
         BackBlobView iv = new BackBlobView(this);
         iv.setBitmap(backSnap);
         iv.fromLeft = region == GESTURE_LEFT_EDGE;
-        iv.fingerY = screenHeight / 2f;
+        iv.fingerY = Math.max(1, screenHeight) / 2f;
         backPreviewRegion = region;
         final int radius = dp(26);
         iv.setOutlineProvider(new android.view.ViewOutlineProvider() {
@@ -928,9 +905,8 @@ public class NavService extends AccessibilityService {
     private void updateBackPreview(int region, float inwardPx, float rawY) {
         if (!(backPreview instanceof BackBlobView)) return;
         BackBlobView iv = (BackBlobView) backPreview;
-        float dir = region == GESTURE_LEFT_EDGE ? 1f : -1f;
-        iv.pullPx = dir * Math.min(inwardPx * 0.85f, dp(210));
-        iv.slideY = Math.max(-dp(80), Math.min(dp(80), (rawY - gestureStartY) * 0.3f));
+        // Just a little bezel pull: small black tab, screen untouched.
+        iv.wedgeW = Math.min(inwardPx * 0.7f, dp(90));
         iv.fingerY = rawY - barHeight(this, "status_bar_height");
         iv.applyBlob();
     }
@@ -945,18 +921,15 @@ public class NavService extends AccessibilityService {
         iv.animate().cancel();
         if (iv instanceof BackBlobView) {
             final BackBlobView blob = (BackBlobView) iv;
-            final float startPull = blob.pullPx;
-            final float startSlide = blob.slideY;
-            final float dir = backPreviewRegion == GESTURE_LEFT_EDGE ? 1f : -1f;
+            final float startW = blob.wedgeW;
             android.animation.ValueAnimator anim;
             if (complete) {
-                final float targetPull = dir * (Math.abs(startPull) * 1.6f + dp(120));
+                final float targetW = dp(170);
                 anim = android.animation.ValueAnimator.ofFloat(0f, 1f);
                 anim.setDuration(170);
                 anim.addUpdateListener(a -> {
                     float f = (float) a.getAnimatedValue();
-                    blob.pullPx = startPull + (targetPull - startPull) * f;
-                    blob.slideY = startSlide * (1f - f);
+                    blob.wedgeW = startW + (targetW - startW) * f;
                     blob.setAlpha(1f - f);
                     blob.applyBlob();
                 });
@@ -966,8 +939,7 @@ public class NavService extends AccessibilityService {
                 anim.setInterpolator(new SpringInterpolator(0.55f, 380L));
                 anim.addUpdateListener(a -> {
                     float f = (float) a.getAnimatedValue();
-                    blob.pullPx = startPull * (1f - f);
-                    blob.slideY = startSlide * (1f - f);
+                    blob.wedgeW = startW * (1f - f);
                     blob.applyBlob();
                 });
             }
