@@ -24,7 +24,7 @@ final class TouchWatch {
         void onUp();
     }
 
-    private static final Pattern RANGE = Pattern.compile("^\\s*(0035|0036)\\s*:\\s*value\\s+-?\\d+,\\s*min\\s+(-?\\d+),\\s*max\\s+(\\d+)");
+    private static final Pattern RANGE = Pattern.compile("\\b(0035|0036)\\s*:\\s*value\\s+-?\\d+,\\s*min\\s+(-?\\d+),\\s*max\\s+(\\d+)");
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private final Context app;
@@ -40,16 +40,23 @@ final class TouchWatch {
         this.l = l;
     }
 
+    private static volatile String status = "Starting";
+    static String status() { return status; }
+
     boolean running() { return running; }
 
     void start() {
-        if (running || starting || !NovaShizuku.canUse()) return;
+        if (running || starting) return;
+        NovaShizuku.init(app);
+        if (!NovaShizuku.binderAlive()) { status = "Shizuku not running"; return; }
+        if (!NovaShizuku.granted()) { status = "Shizuku access not granted"; return; }
         File dir = app.getExternalFilesDir(null);
-        if (dir == null) return;
+        if (dir == null) { status = "No storage"; return; }
+        status = "Finding touchscreen";
         file = new File(dir, "touch.log");
         starting = true;
         NovaShizuku.exec(app, "getevent -p", (ok, out) -> {
-            if (!ok || out == null) { starting = false; return; }
+            if (!ok || out == null) { starting = false; status = "Shizuku shell not ready"; return; }
             String dev = null, cur = null;
             int mx = 0, my = 0, tx = 0, ty = 0;
             boolean hx = false, hy = false;
@@ -69,7 +76,7 @@ final class TouchWatch {
                 }
             }
             if (cur != null && hx && hy && dev == null) { dev = cur; mx = tx; my = ty; }
-            if (dev == null || mx <= 0 || my <= 0) { starting = false; return; }
+            if (dev == null || mx <= 0 || my <= 0) { starting = false; status = "No touchscreen found"; return; }
             maxX = mx; maxY = my;
             launch(dev);
         });
@@ -81,8 +88,9 @@ final class TouchWatch {
                 + "setsid sh -c \"exec getevent -t " + dev + " > '" + f + "' 2>/dev/null\" >/dev/null 2>&1 &";
         NovaShizuku.exec(app, cmd, (ok, out) -> {
             starting = false;
-            if (!ok) return;
+            if (!ok) { status = "Couldn't start reader"; return; }
             running = true;
+            status = "Waiting for touch";
             reader = new Thread(this::loop, "NOVA-TouchWatch");
             reader.setDaemon(true);
             reader.start();
@@ -127,6 +135,7 @@ final class TouchWatch {
                     int rb = line.indexOf(']');
                     if (rb < 0) continue;
                     String[] p = line.substring(rb + 1).trim().split("\\s+");
+                    if (p.length > 3 && p[0].endsWith(":")) p = java.util.Arrays.copyOfRange(p, 1, p.length);
                     if (p.length < 3) continue;
                     int type, code;
                     long val;
@@ -144,6 +153,7 @@ final class TouchWatch {
                         down = val != 0;
                     } else if (type == 0 && code == 0) {
                         if (down && !wasDown) {
+                            status = "Tracking";
                             float[] xy = map(rx, ry);
                             final float x = xy[0], y = xy[1];
                             MAIN.post(() -> l.onDown(x, y));
