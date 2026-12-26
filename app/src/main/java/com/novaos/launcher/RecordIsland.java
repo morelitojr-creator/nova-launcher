@@ -228,7 +228,7 @@ final class RecordIsland {
         if (now - lastLabelAt > 400L) {
             lastLabelAt = now;
             fillColor = context.getSharedPreferences(IslandOverlayService.PREFS,
-                    Context.MODE_PRIVATE).getBoolean("island_solid", false)
+                    Context.MODE_PRIVATE).getBoolean("island_solid", true)
                     ? 0xFF000000 : NovaTheme.SURFACE;
             timer.setText(ScreenRecordService.elapsedLabel());
             boolean paused = ScreenRecordService.isPaused();

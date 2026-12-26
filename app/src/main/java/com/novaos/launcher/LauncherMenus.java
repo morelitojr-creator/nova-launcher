@@ -17,34 +17,7 @@ final class LauncherMenus {
 
     static void showItemMenu(Activity activity, LauncherItem item, View anchor,
                              boolean locked, ItemActions actions) {
-        PopupMenu menu = new PopupMenu(activity, anchor);
-        menu.getMenu().add("Open").setOnMenuItemClickListener(mi -> {
-            actions.open();
-            return true;
-        });
-        boolean tool = LauncherItem.APP.equals(item.type)
-                && AppCatalog.TOOL_PKG.equals(item.packageName);
-        if (tool && !"setup".equals(item.className)) {
-            menu.getMenu().add("Float").setOnMenuItemClickListener(mi -> {
-                actions.floatTool();
-                return true;
-            });
-        }
-        if (LauncherItem.APP.equals(item.type) && !tool) {
-            menu.getMenu().add("App info").setOnMenuItemClickListener(mi -> {
-                openAppInfo(activity, item.packageName);
-                return true;
-            });
-            menu.getMenu().add("Uninstall").setOnMenuItemClickListener(mi -> {
-                uninstallPackage(activity, item.packageName);
-                return true;
-            });
-        }
-        menu.getMenu().add("Remove from home").setOnMenuItemClickListener(mi -> {
-            if (!locked) actions.remove();
-            return true;
-        });
-        menu.show();
+        AppActionMenu.show(activity, item, anchor, locked, actions);
     }
 
     static void showHomeMenu(Activity activity, View anchor, boolean locked,
@@ -65,7 +38,7 @@ final class LauncherMenus {
         menu.show();
     }
 
-    private static void openAppInfo(Activity activity, String packageName) {
+    static void openAppInfo(Activity activity, String packageName) {
         try {
             activity.startActivity(new android.content.Intent(
                     android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -73,7 +46,22 @@ final class LauncherMenus {
         } catch (RuntimeException ignored) { }
     }
 
-    private static void uninstallPackage(Activity activity, String packageName) {
+    static void setAppEnabled(Activity activity, String packageName, boolean enable) {
+        if (NovaShizuku.canUse()) {
+            NovaShizuku.exec(activity,
+                    "pm " + (enable ? "enable" : "disable-user") + " --user 0 " + packageName,
+                    (ok, out) -> {
+                        if (!ok) {
+                            android.widget.Toast.makeText(activity, "Can't change app state",
+                                    android.widget.Toast.LENGTH_SHORT).show();
+                        }
+                    });
+        } else {
+            openAppInfo(activity, packageName);
+        }
+    }
+
+    static void uninstallPackage(Activity activity, String packageName) {
         try {
             android.content.Intent i = new android.content.Intent(
                     android.content.Intent.ACTION_UNINSTALL_PACKAGE, Uri.parse("package:" + packageName));

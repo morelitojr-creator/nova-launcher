@@ -811,7 +811,7 @@ public final class IslandOverlayService extends Service {
     /** Solid mode swaps the glass pane for an opaque black pill (no tint, no blur). */
     private void applyIslandSurface() {
         if (islandLayers == null) return;
-        boolean solid = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("island_solid", false);
+        boolean solid = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("island_solid", true);
         if (solid == solidApplied) return;
         solidApplied = solid;
         if (solid) {

@@ -2713,8 +2713,12 @@ public class NavService extends AccessibilityService {
         lp.y = dp(110);
         tv.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
         final float textW = tv.getMeasuredWidth();
-        final float startX = Math.max(1, screenWidth);
-        tv.setTranslationX(startX);
+        final float startX = Math.max(1, Math.max(screenWidth,
+                getResources().getDisplayMetrics().widthPixels));
+        // Position the window itself off-screen right so even the first
+        // frame cannot appear mid-screen; animate translation leftwards.
+        lp.x = (int) startX;
+        tv.setTranslationX(0f);
         try {
             wm.addView(tv, lp);
         } catch (RuntimeException e) {
@@ -2722,7 +2726,7 @@ public class NavService extends AccessibilityService {
         }
         reminderView = tv;
         android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofFloat(
-                startX, -(textW + dp(30)));
+                0f, -(startX + textW + dp(30)));
         anim.setDuration(5200);
         anim.setInterpolator(new android.view.animation.DecelerateInterpolator(1.2f));
         anim.addUpdateListener(a -> tv.setTranslationX((float) a.getAnimatedValue()));
