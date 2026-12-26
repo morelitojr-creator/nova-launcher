@@ -811,8 +811,9 @@ public class NavService extends AccessibilityService {
         }
 
         @Override protected void onDraw(android.graphics.Canvas canvas) {
-            if (bmp == null || verts == null) return;
-            canvas.drawBitmapMesh(bmp, MW, MH, verts, 0, null, 0, paint);
+            // UI only: no snapshot — the live app keeps running behind
+            // the transparent window; only the bezel tab is drawn.
+            if (false && bmp == null) return;
             if (wedgeW > 1f) {
                 float h = getHeight(), w = getWidth();
                 float half = NovaTheme.dp(getContext(), 110);
@@ -832,50 +833,13 @@ public class NavService extends AccessibilityService {
     }
 
     private void ensureBackPreview(final int region) {
-        if (backPreview != null || backCaptureInFlight || backSnap != null) return;
-        if (Build.VERSION.SDK_INT < 30 || recentsOverlay != null) return;
-        backCaptureInFlight = true;
-        final int gen = ++backCaptureGen;
-        try {
-            takeScreenshot(android.view.Display.DEFAULT_DISPLAY, getMainExecutor(),
-                    new AccessibilityService.TakeScreenshotCallback() {
-                        @Override public void onSuccess(AccessibilityService.ScreenshotResult result) {
-                            backCaptureInFlight = false;
-                            if (gen != backCaptureGen) return;
-                            android.graphics.Bitmap cropped = null;
-                            try {
-                                android.graphics.Bitmap hw = android.graphics.Bitmap.wrapHardwareBuffer(
-                                        result.getHardwareBuffer(), result.getColorSpace());
-                                if (hw != null) {
-                                    android.graphics.Bitmap full = hw.copy(
-                                            android.graphics.Bitmap.Config.ARGB_8888, false);
-                                    hw.recycle();
-                                    int top = barHeight(NavService.this, "status_bar_height");
-                                    cropped = (top > 0 && full.getHeight() > top + 100)
-                                            ? android.graphics.Bitmap.createBitmap(full, 0, top,
-                                                    full.getWidth(), full.getHeight() - top)
-                                            : full;
-                                }
-                            } catch (Throwable ignored) { }
-                            try { result.getHardwareBuffer().close(); } catch (Throwable ignored) { }
-                            if (cropped == null || gen != backCaptureGen) return;
-                            backSnap = cropped;
-                            showBackPreview(region);
-                            updateBackPreview(region, backInward, gestureStartY);
-                        }
-                        @Override public void onFailure(int code) {
-                            backCaptureInFlight = false;
-                        }
-                    });
-        } catch (RuntimeException e) {
-            backCaptureInFlight = false;
-        }
+        if (backPreview != null || recentsOverlay != null) return;
+        showBackPreview(region);
     }
 
     private void showBackPreview(int region) {
-        if (backPreview != null || backSnap == null || wm == null) return;
+        if (backPreview != null || wm == null) return;
         BackBlobView iv = new BackBlobView(this);
-        iv.setBitmap(backSnap);
         iv.fromLeft = region == GESTURE_LEFT_EDGE;
         iv.fingerY = Math.max(1, screenHeight) / 2f;
         backPreviewRegion = region;
