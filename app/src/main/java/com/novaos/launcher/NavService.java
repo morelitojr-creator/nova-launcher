@@ -137,6 +137,7 @@ public class NavService extends AccessibilityService {
     private android.graphics.Bitmap backSnap;
     private boolean backCaptureInFlight;
     private int backPreviewRegion = -1;
+    private final Runnable backPreviewTimeout = () -> hideBackPreview(false);
     private float backInward;
     private int backCaptureGen;
     private int edgeRegion = -1;
@@ -816,15 +817,19 @@ public class NavService extends AccessibilityService {
             if (false && bmp == null) return;
             if (wedgeW > 1f) {
                 float h = getHeight(), w = getWidth();
-                float half = NovaTheme.dp(getContext(), 110);
+                float half = NovaTheme.dp(getContext(), 34);
                 float fy = Math.max(half, Math.min(h - half, fingerY));
+                float wob = (float) Math.sin(android.os.SystemClock.uptimeMillis() / 90.0)
+                        * NovaTheme.dp(getContext(), 3);
                 edgePath.reset();
                 if (fromLeft) {
                     edgePath.moveTo(0, fy - half);
-                    edgePath.quadTo(wedgeW, fy, 0, fy + half);
+                    edgePath.cubicTo(wedgeW * 0.78f, fy - half * 0.55f + wob,
+                            wedgeW * 0.78f, fy + half * 0.55f - wob, 0, fy + half);
                 } else {
                     edgePath.moveTo(w, fy - half);
-                    edgePath.quadTo(w - wedgeW, fy, w, fy + half);
+                    edgePath.cubicTo(w - wedgeW * 0.78f, fy - half * 0.55f + wob,
+                            w - wedgeW * 0.78f, fy + half * 0.55f - wob, w, fy + half);
                 }
                 edgePath.close();
                 canvas.drawPath(edgePath, edgePaint);
@@ -843,14 +848,9 @@ public class NavService extends AccessibilityService {
         iv.fromLeft = region == GESTURE_LEFT_EDGE;
         iv.fingerY = Math.max(1, screenHeight) / 2f;
         backPreviewRegion = region;
-        final int radius = dp(26);
-        iv.setOutlineProvider(new android.view.ViewOutlineProvider() {
-            @Override public void getOutline(View v, android.graphics.Outline outline) {
-                outline.setRoundRect(0, 0, v.getWidth(), v.getHeight(), radius);
-            }
-        });
-        iv.setClipToOutline(true);
-        iv.setElevation(dp(12));
+        // No outline/elevation: a fullscreen view's shadow reads as a
+        // rectangular border on every edge. The droplet tab is the only
+        // visual.
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(-1, -1,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -863,19 +863,22 @@ public class NavService extends AccessibilityService {
         try {
             wm.addView(iv, lp);
             backPreview = iv;
+            handler.removeCallbacks(backPreviewTimeout);
+            handler.postDelayed(backPreviewTimeout, 1500L);
         } catch (RuntimeException e) { }
     }
 
     private void updateBackPreview(int region, float inwardPx, float rawY) {
         if (!(backPreview instanceof BackBlobView)) return;
         BackBlobView iv = (BackBlobView) backPreview;
-        // Just a little bezel pull: small black tab, screen untouched.
-        iv.wedgeW = Math.min(inwardPx * 0.7f, dp(90));
+        // Just a tiny indicator: small black tab, screen untouched.
+        iv.wedgeW = Math.min(inwardPx * 0.7f, dp(28));
         iv.fingerY = rawY - barHeight(this, "status_bar_height");
         iv.applyBlob();
     }
 
     private void hideBackPreview(boolean complete) {
+        handler.removeCallbacks(backPreviewTimeout);
         backCaptureGen++;
         final android.view.View iv = backPreview;
         backPreview = null;
@@ -888,7 +891,7 @@ public class NavService extends AccessibilityService {
             final float startW = blob.wedgeW;
             android.animation.ValueAnimator anim;
             if (complete) {
-                final float targetW = dp(170);
+                final float targetW = dp(64);
                 anim = android.animation.ValueAnimator.ofFloat(0f, 1f);
                 anim.setDuration(170);
                 anim.addUpdateListener(a -> {
