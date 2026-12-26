@@ -41,7 +41,7 @@ final class FocusLock {
                     .remove("end").commit();
         }
         if (p.getLong("used", 0L) >= p.getLong("dur", 0L)) {
-            clear(c);
+            complete(c);
             return false;
         }
         return true;
@@ -76,6 +76,19 @@ final class FocusLock {
         enter(c);
     }
 
+    /** Focus finished: clear the lock and blast the alarm at max volume. */
+    private static void complete(Context c) {
+        String doneLabel = label(c);
+        clear(c);
+        try {
+            Intent i = new Intent(c, AlarmRingService.class);
+            i.putExtra("title", "Focus complete");
+            i.putExtra("subtitle", doneLabel);
+            i.putExtra("maxVolume", true);
+            c.startService(i);
+        } catch (RuntimeException ignored) { }
+    }
+
     static void clear(Context c) {
         prefs(c).edit().remove("pkg").remove("label").remove("end").remove("dur").remove("used").commit();
         counting = false;
@@ -103,7 +116,7 @@ final class FocusLock {
         long delta = Math.max(0L, Math.min(now - last, 2000L));
         SharedPreferences p = prefs(c);
         p.edit().putLong("used", p.getLong("used", 0L) + delta).apply();
-        if (p.getLong("used", 0L) >= p.getLong("dur", 0L)) clear(c);
+        if (p.getLong("used", 0L) >= p.getLong("dur", 0L)) complete(c);
     }
 
     /** NOVA navigation (accessibility) must be on, otherwise nothing can enforce the lock. */

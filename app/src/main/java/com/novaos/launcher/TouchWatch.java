@@ -57,16 +57,25 @@ final class TouchWatch {
         starting = true;
         NovaShizuku.exec(app, "getevent -p", (ok, out) -> {
             if (!ok || out == null) { starting = false; status = "Shizuku shell not ready"; return; }
-            String dev = null, cur = null;
+            String dev = null, cur = null, curName = "";
             int mx = 0, my = 0, tx = 0, ty = 0;
             boolean hx = false, hy = false;
+            long bestScore = -1;
             for (String line : out.split("\n")) {
                 String t = line.trim();
                 if (t.startsWith("add device")) {
-                    if (cur != null && hx && hy && dev == null) { dev = cur; mx = tx; my = ty; }
+                    if (cur != null && hx && hy) {
+                        long sc = deviceScore(cur, curName, tx, ty);
+                        if (sc > bestScore) { bestScore = sc; dev = cur; mx = tx; my = ty; }
+                    }
                     int i = t.indexOf("/dev/input/");
                     cur = i >= 0 ? t.substring(i).trim() : null;
+                    curName = "";
                     hx = hy = false; tx = ty = 0;
+                    continue;
+                }
+                if (t.startsWith("name:")) {
+                    curName = t.substring(5).trim().toLowerCase(java.util.Locale.US);
                     continue;
                 }
                 Matcher m = RANGE.matcher(line);
@@ -75,11 +84,29 @@ final class TouchWatch {
                     else { hy = true; ty = Integer.parseInt(m.group(3)); }
                 }
             }
-            if (cur != null && hx && hy && dev == null) { dev = cur; mx = tx; my = ty; }
+            if (cur != null && hx && hy) {
+                long sc = deviceScore(cur, curName, tx, ty);
+                if (sc > bestScore) { dev = cur; mx = tx; my = ty; }
+            }
             if (dev == null || mx <= 0 || my <= 0) { starting = false; status = "No touchscreen found"; return; }
             maxX = mx; maxY = my;
             launch(dev);
         });
+    }
+
+    /** Real touch panels win: name hints first, then largest ABS range.
+     *  (Picking the first ABS device can silently pick a non-touch
+     *  input device, after which the hold menu simply never fires.) */
+    private static long deviceScore(String path, String name, int x, int y) {
+        long sc = (long) x * (long) y;
+        String n = (name == null ? "" : name) + " " + (path == null ? "" : path);
+        if (n.contains("touch") || n.contains("fts") || n.contains("goodix")
+                || n.contains("syna") || n.contains("ilitek") || n.contains("capacitive")
+                || n.contains("nvt") || n.contains("tcm") || n.contains("gt9")
+                || n.contains("focal")) {
+            sc += 1L << 40;
+        }
+        return sc;
     }
 
     private void launch(String dev) {
@@ -109,6 +136,7 @@ final class TouchWatch {
         StringBuilder pending = new StringBuilder();
         int rx = 0, ry = 0, slot = 0;
         boolean down = false, wasDown = false, moved = false;
+        long lastByteMs = System.currentTimeMillis();
         try {
             while (running) {
                 if (raf == null) {
@@ -116,13 +144,17 @@ final class TouchWatch {
                 }
                 long len = raf.length();
                 if (len < pos) pos = 0;
-                if (len == pos) { Thread.sleep(25); continue; }
+                if (len == pos) {
+                    if (System.currentTimeMillis() - lastByteMs > 60000L) break;
+                    Thread.sleep(25); continue;
+                }
                 int n = (int) Math.min(len - pos, 65536);
                 byte[] buf = new byte[n];
                 raf.seek(pos);
                 int got = raf.read(buf);
                 if (got <= 0) { Thread.sleep(25); continue; }
                 pos += got;
+                lastByteMs = System.currentTimeMillis();
                 if (pos > 6L * 1024 * 1024) {
                     // keep the log small: truncate in place (shell keeps appending at its own offset)
                     NovaShizuku.exec(app, ": > '" + file.getAbsolutePath() + "'", null);

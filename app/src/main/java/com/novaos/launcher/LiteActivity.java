@@ -172,6 +172,12 @@ public final class LiteActivity extends Activity {
         });
         row("Focus task", focusTaskArmed() ? "Armed" : "Off", focusTaskArmed(),
                 this::armFocusTask);
+        row("Focus schedules", focusSchedulesText(), false, () -> {
+            Intent i = new Intent(this, NovaAppActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            i.putExtra(NovaAppActivity.EXTRA_TOOL, "timer");
+            try { startActivity(i); } catch (RuntimeException e) { toast("Can't open schedules"); }
+        });
         row("Drawer open swipe", LauncherPrefs.swipeOpen(this) + "%", false,
                 () -> cycleSwipe("swipe_open"));
         row("Drawer close swipe", LauncherPrefs.swipeClose(this) + "%", false,
@@ -339,6 +345,12 @@ public final class LiteActivity extends Activity {
     }
 
     private static final String FOCUS_TASK_PREFS = "nova_focus_task";
+
+    private String focusSchedulesText() {
+        int on = 0;
+        for (FocusSchedule.Item it : FocusSchedule.load(this)) if (it.enabled) on++;
+        return on == 0 ? "None" : on + " active";
+    }
 
     private boolean focusTaskArmed() {
         return getSharedPreferences(FOCUS_TASK_PREFS, MODE_PRIVATE).getBoolean("armed", false);

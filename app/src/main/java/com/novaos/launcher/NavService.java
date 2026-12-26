@@ -2206,7 +2206,7 @@ public class NavService extends AccessibilityService {
     // ---- hold anywhere: opens the NOVA menu over any app ----
     private final Runnable holdRunnable = new Runnable() {
         @Override public void run() {
-            if (touching && holdAllowed()) fireHold();
+            if ((touching || touchDownWatch) && holdAllowed()) fireHold();
         }
     };
     private HoldMenu overlayMenu;
@@ -2219,7 +2219,7 @@ public class NavService extends AccessibilityService {
             if (touchWatch == null) {
                 touchWatch = new TouchWatch(NavService.this, new TouchWatch.Listener() {
                     @Override public void onDown(float x, float y) {
-                        touching = true; lastInteractMs = android.os.SystemClock.elapsedRealtime();
+                        touching = true; touchDownWatch = true; lastInteractMs = android.os.SystemClock.elapsedRealtime();
                         downX = holdX = x; downY = holdY = y;
                         handler.removeCallbacks(holdRunnable);
                         handler.postDelayed(holdRunnable, 650L);
@@ -2230,6 +2230,7 @@ public class NavService extends AccessibilityService {
                         if (dx * dx + dy * dy > dp(14) * dp(14)) handler.removeCallbacks(holdRunnable);
                     }
                     @Override public void onUp() {
+                        touchDownWatch = false;
                         touching = false; lastInteractMs = android.os.SystemClock.elapsedRealtime();
                         handler.removeCallbacks(holdRunnable);
                     }
@@ -2334,6 +2335,7 @@ public class NavService extends AccessibilityService {
     private volatile String focusFg;
     private volatile long lastInteractMs = android.os.SystemClock.elapsedRealtime();
     private volatile boolean touching;
+    private volatile boolean touchDownWatch;
     private boolean focusLoop;
     private final Runnable focusTicker = new Runnable() {
         @Override public void run() {
