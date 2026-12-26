@@ -2263,9 +2263,10 @@ public class NavService extends AccessibilityService {
             android.os.Vibrator v = (android.os.Vibrator) getSystemService(VIBRATOR_SERVICE);
             if (v != null && v.hasVibrator()) v.vibrate(android.os.VibrationEffect.createOneShot(18, 120));
         } catch (RuntimeException ignored) { }
-        if (Motion.isPowerSaver() || !captureScreen(this, bmp -> showOverlayMenu(x, y, bmp))) {
-            showOverlayMenu(x, y, null);
-        }
+        // No snapshot refraction for the hold menu: a frozen, wave-warped
+        // backdrop reads as the app picture bending/shrinking. The live
+        // app stays still behind the dim + spring pop + edge glow.
+        showOverlayMenu(x, y, null);
     }
 
     private void showOverlayMenu(float x, float y, Bitmap snap) {
