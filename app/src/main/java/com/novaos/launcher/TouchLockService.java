@@ -92,14 +92,8 @@ public final class TouchLockService extends Service {
                 .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Unlock", stopPi)
                 .build();
         try {
-            if (Build.VERSION.SDK_INT >= 29) {
-                startForeground(NOTIFICATION_ID, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-            } else {
-                startForeground(NOTIFICATION_ID, note);
-            }
-        } catch (RuntimeException ignored) {
-            try { startForeground(NOTIFICATION_ID, note); } catch (RuntimeException ignored2) { }
-        }
+            startForeground(NOTIFICATION_ID, note);
+        } catch (RuntimeException ignored) { }
     }
 
     private void attachOverlay() {
