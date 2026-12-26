@@ -15,6 +15,11 @@
 > prefs backup/restore if he insists after that. Stand-up text locks + blaring alarms
 > are welcome tools. Locks themselves must survive sessions: state in prefs, boot
 > reschedule, missed end-alarms ring on boot.
+>
+> **Failsafe memory — DO NOT DELETE:** `MEMORY_FOR_FUTURE_ME.md` (repo root) is the
+> owner's continuity/buddy memory, with copies in `nova-versions/` and pointers here
+> and in `README.md`. Read it after any lost chat. If it must move, copy first and
+> update every pointer before removing the old location.
 
 ---
 
