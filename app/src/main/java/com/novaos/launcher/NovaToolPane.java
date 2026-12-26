@@ -183,6 +183,27 @@ abstract class NovaToolPane extends FrameLayout {
         return scroll;
     }
 
+    /** Liquid entrance: scale/translate/alpha with a soft spring settle. */
+    protected void springIn(View v, long delayMs) {
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return;
+        v.setScaleX(0.94f);
+        v.setScaleY(0.94f);
+        v.setTranslationY(dp(14));
+        v.setAlpha(0f);
+        v.animate().scaleX(1f).scaleY(1f).translationY(0f).alpha(1f)
+                .setStartDelay(delayMs).setDuration(420L)
+                .setInterpolator(new SpringInterpolator(0.62f, 420L)).start();
+    }
+
+    /** Small overshoot pop for cards/chips on rebuild or tab switch. */
+    protected void springPop(View v) {
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return;
+        v.setScaleX(0.92f);
+        v.setScaleY(0.92f);
+        v.animate().scaleX(1f).scaleY(1f).setDuration(380L)
+                .setInterpolator(new SpringInterpolator(0.5f, 380L)).start();
+    }
+
     protected void stagger(ViewGroup parent) {
         for (int i = 0; i < parent.getChildCount(); i++) {
             Motion.revealRow(parent.getChildAt(i), Math.min(180L, i * 32L));

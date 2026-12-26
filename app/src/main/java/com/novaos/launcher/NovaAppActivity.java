@@ -27,6 +27,13 @@ public final class NovaAppActivity extends Activity {
         }
         setContentView(pane, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            pane.setScaleX(0.97f);
+            pane.setScaleY(0.97f);
+            pane.setAlpha(0f);
+            pane.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(420L)
+                    .setInterpolator(new SpringInterpolator(0.62f, 420L)).start();
+        }
     }
 
     private NovaToolPane createPane(String tool) {

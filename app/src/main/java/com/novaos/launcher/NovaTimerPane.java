@@ -492,6 +492,7 @@ final class NovaTimerPane extends NovaToolPane {
         showTab(0);
         refresh();
         main.post(tick);
+        springIn(tabPages[0], 60L);
     }
 
     private void showTab(int idx) {
@@ -501,7 +502,10 @@ final class NovaTimerPane extends NovaToolPane {
             tabBtns[i].setBackground(on ? accent(18) : cell(18));
             tabBtns[i].setTextColor(on ? NovaTheme.BG : NovaTheme.TEXT);
             tabPages[i].setVisibility(on ? VISIBLE : GONE);
-            if (on) Motion.pop(tabBtns[i], 0.94f, 0L, 160L);
+            if (on) {
+                Motion.pop(tabBtns[i], 0.94f, 0L, 160L);
+                springIn(tabPages[i], 40L);
+            }
         }
     }
 

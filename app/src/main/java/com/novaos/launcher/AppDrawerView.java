@@ -98,9 +98,15 @@ final class AppDrawerView extends FrameLayout {
                 LayoutParams.MATCH_PARENT, NovaTheme.dp(context, 42));
         searchLp.bottomMargin = NovaTheme.dp(context, 4);
         content.addView(search, searchLp);
+        pendingFilter = () -> filter(search.getText());
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { filter(s); }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                // Debounce: rebuilding rows/pages per keystroke caused
+                // multi-second lag spikes on this device.
+                removeCallbacks(pendingFilter);
+                postDelayed(pendingFilter, 120L);
+            }
             @Override public void afterTextChanged(Editable s) { }
         });
 
@@ -218,8 +224,15 @@ final class AppDrawerView extends FrameLayout {
         if (imm != null) imm.hideSoftInputFromWindow(search.getWindowToken(), 0);
     }
 
+    private Runnable pendingFilter;
+    private String lastFilterSig = "";
+
     private void filter(CharSequence value) {
         String query = value == null ? "" : value.toString().trim().toLowerCase(Locale.ROOT);
+        String sig = query + "|" + all.size() + "|"
+                + (all.isEmpty() ? "" : all.get(0).packageName + ">" + all.get(all.size() - 1).packageName);
+        if (sig.equals(lastFilterSig)) return;
+        lastFilterSig = sig;
         visible.clear();
         for (AppCatalog.AppEntry entry : all) {
             if (query.isEmpty() || entry.normalizedLabel.contains(query)) visible.add(entry);
