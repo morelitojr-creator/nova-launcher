@@ -2337,10 +2337,22 @@ public class NavService extends AccessibilityService {
     private volatile boolean touching;
     private volatile boolean touchDownWatch;
     private boolean focusLoop;
+    private volatile long lastFocusSec = -1L;
     private final Runnable focusTicker = new Runnable() {
         @Override public void run() {
             long idle = android.os.SystemClock.elapsedRealtime() - lastInteractMs;
+            boolean wasActive = FocusLock.active(NavService.this);
             FocusLock.tick(NavService.this, focusFg, touching || idle < 60000L);
+            if (FocusLock.active(NavService.this)) {
+                long remSec = (FocusLock.remainingMs(NavService.this) + 999L) / 1000L;
+                if (remSec != lastFocusSec) {
+                    lastFocusSec = remSec;
+                    DynamicIslandService.refreshNow();
+                }
+            } else if (wasActive) {
+                lastFocusSec = -1L;
+                DynamicIslandService.refreshNow();
+            }
             handler.postDelayed(this, 1000L);
         }
     };

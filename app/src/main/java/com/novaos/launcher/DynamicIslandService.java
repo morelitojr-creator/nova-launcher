@@ -368,6 +368,17 @@ public final class DynamicIslandService extends NotificationListenerService {
                 : String.format("%d:%02d", minutes, seconds);
     }
 
+    private static String formatCountdown(long ms) {
+        if (ms <= 0) return "";
+        long totalSeconds = (ms + 999) / 1000;
+        long hours = totalSeconds / 3600;
+        long minutes = (totalSeconds % 3600) / 60;
+        long seconds = totalSeconds % 60;
+        return hours > 0
+                ? String.format("%d:%02d:%02d", hours, minutes, seconds)
+                : String.format("%d:%02d", minutes, seconds);
+    }
+
     /** Handles a running timer crossing zero: advances Pomodoro phases or clears a plain timer. */
     private String finishTimerIfDue() {
         SharedPreferences prefs = timerPrefs(this);
@@ -564,6 +575,13 @@ public final class DynamicIslandService extends NotificationListenerService {
         finishTimerIfDue();
         String timerText = timerLabel(this);
         String pomoText = pomodoroLabel(this);
+        boolean timerIsRunning = timerRunning(this);
+        if (timerText.isEmpty() && pomoText.isEmpty() && FocusLock.active(this)) {
+            // Focus lock-in in progress: the island timer kind carries its
+            // remaining time (only when no real timer/pomodoro is running).
+            timerText = formatCountdown(FocusLock.remainingMs(this));
+            timerIsRunning = FocusLock.counting();
+        }
         java.util.List<String> customLabels = new ArrayList<>();
         if (media.customActions != null) {
             for (PlaybackState.CustomAction action : media.customActions) {
@@ -580,7 +598,7 @@ public final class DynamicIslandService extends NotificationListenerService {
                 notice == null ? 0 : notices.size(),
                 notice != null && notice.replyAction != null,
                 timerText,
-                timerRunning(this),
+                timerIsRunning,
                 pomoText,
                 media.seekFraction,
                 customLabels,
