@@ -2,6 +2,7 @@ package com.novaos.launcher;
 
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
@@ -32,6 +33,56 @@ final class RippleWave extends View {
         ring.setStrokeCap(Paint.Cap.ROUND);
         edge.setStyle(Paint.Style.FILL);
         setLayerType(LAYER_TYPE_HARDWARE, null);
+    }
+
+    private Bitmap snap;
+    private float[] mesh, meshOrig;
+    private int meshW, meshH, meshForW = -1, meshForH = -1;
+
+    private void buildMesh(int w, int h) {
+        float cell = NovaTheme.dp(getContext(), 14);
+        meshW = Math.max(8, Math.round(w / cell)); meshH = Math.max(8, Math.round(h / cell));
+        int n = (meshW + 1) * (meshH + 1) * 2;
+        mesh = new float[n]; meshOrig = new float[n];
+        int k = 0;
+        for (int j = 0; j <= meshH; j++) for (int i = 0; i <= meshW; i++) {
+            meshOrig[k++] = w * i / (float) meshW;
+            meshOrig[k++] = h * j / (float) meshH;
+        }
+        meshForW = w; meshForH = h;
+    }
+
+    /** Draws the captured screen with the wave bending it like a water lens. */
+    private void drawRefraction(Canvas c) {
+        int w = getWidth(), h = getHeight();
+        if (w == 0 || h == 0) return;
+        if (meshForW != w || meshForH != h) buildMesh(w, h);
+        System.arraycopy(meshOrig, 0, mesh, 0, mesh.length);
+        float dp = NovaTheme.dp(getContext(), 1);
+        for (int r = 0; r < 2; r++) {
+            float lag = r * 0.12f;
+            float p = (t - lag) / (1f - lag * 1.2f);
+            if (p <= 0f) continue;
+            float q = Math.min(1f, p);
+            float R = maxR * Math.min(p, 1.04f);
+            float sigma = dp * 34f * (1f - q * 0.45f);
+            float amp = dp * 20f * (float) Math.pow(1f - q, 0.8) * (1f - r * 0.45f);
+            if (amp < 0.3f) continue;
+            for (int k = 0; k < mesh.length; k += 2) {
+                int i = (k / 2) % (meshW + 1), j = (k / 2) / (meshW + 1);
+                if (i == 0 || j == 0 || i == meshW || j == meshH) continue;
+                float dx = mesh[k] - cx, dy = mesh[k + 1] - cy;
+                float d = (float) Math.sqrt(dx * dx + dy * dy);
+                if (d < 1f) continue;
+                float u = (d - R) / sigma;
+                if (u < -2.2f || u > 2.2f) continue;
+                float g = (float) (Math.exp(-u * u) * Math.sin(u * 2.4f)) ;
+                float off = amp * (g + 0.35f * (float) Math.exp(-u * u * 0.3f) * 0.3f);
+                mesh[k] += dx / d * off;
+                mesh[k + 1] += dy / d * off;
+            }
+        }
+        c.drawBitmapMesh(snap, meshW, meshH, mesh, 0, null, 0, null);
     }
 
     private float t;
@@ -88,7 +139,7 @@ final class RippleWave extends View {
     /** Lets a held glow dissipate (hold menu closed). */
     void release() {
         released = true;
-        if (anim == null || !anim.isRunning()) fadeOut(900);
+        if (anim != null && !anim.isRunning()) fadeOut(900);
     }
 
     private final android.graphics.Path path = new android.graphics.Path();
@@ -110,6 +161,8 @@ final class RippleWave extends View {
     @Override protected void onDraw(Canvas c) {
         float lin = anim == null ? t : anim.getAnimatedFraction();
         int rgb = color & 0xFFFFFF;
+        if (snap != null && anim != null && anim.isRunning()) drawRefraction(c);
+        else if (snap != null) { snap = null; }
         float fade = lin > 0.78f ? (1f - lin) / 0.22f : 1f;
         float dp1 = NovaTheme.dp(getContext(), 1);
         // 1) liquid blob at the touch point: squashes in, then drains into the wave
@@ -204,6 +257,20 @@ final class RippleWave extends View {
         final RippleWave w = new RippleWave(host.getContext(), x, y, color);
         w.glowTop = glowTop; w.holdGlow = holdGlow;
         w.setClickable(false);
+        final android.app.Activity act = host.getContext() instanceof android.app.Activity
+                ? (android.app.Activity) host.getContext() : null;
+        if (act != null && Build.VERSION.SDK_INT >= 26 && !Motion.isPowerSaver() && host.getWidth() > 0) {
+            try {
+                final Bitmap b = Bitmap.createBitmap(Math.max(1, host.getWidth() / 2), Math.max(1, host.getHeight() / 2),
+                        Bitmap.Config.ARGB_8888);
+                android.view.PixelCopy.request(act.getWindow(), b, res -> {
+                    if (res == android.view.PixelCopy.SUCCESS) w.snap = b;
+                    host.addView(w, new ViewGroup.LayoutParams(-1, -1));
+                    w.run(() -> host.removeView(w));
+                }, new android.os.Handler(android.os.Looper.getMainLooper()));
+                return w;
+            } catch (Exception ignored) { w.snap = null; }
+        }
         host.addView(w, new ViewGroup.LayoutParams(-1, -1));
         w.run(() -> host.removeView(w));
         return w;

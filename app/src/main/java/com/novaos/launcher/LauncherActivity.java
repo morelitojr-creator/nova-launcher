@@ -1052,9 +1052,10 @@ public final class LauncherActivity extends Activity implements
     }
 
     private HoldMenu holdMenu;
+    private boolean holdPending;
 
     private void showHoldMenu(float x, float y) {
-        if (holdMenu != null && holdMenu.getParent() != null && !holdMenu.isClosing()) return;
+        if (holdPending || (holdMenu != null && holdMenu.getParent() != null && !holdMenu.isClosing())) return;
         final RippleWave glow = RippleWave.play(root, x, y, 0xFF9FD0FF, false, true);
         try { root.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); } catch (Exception ignored) { }
         holdMenu = new HoldMenu(this, new HoldMenu.Host() {
@@ -1074,8 +1075,14 @@ public final class LauncherActivity extends Activity implements
             }
         }, x, y);
         holdMenu.onClose = () -> { if (glow != null) glow.release(); };
-        root.addView(holdMenu, new FrameLayout.LayoutParams(-1, -1));
-        holdMenu.bringToFront();
+        // let the screen be captured for the refraction first, then pop the menu out of the wave
+        holdPending = true;
+        final HoldMenu hm = holdMenu;
+        root.postDelayed(() -> {
+            holdPending = false;
+            root.addView(hm, new FrameLayout.LayoutParams(-1, -1));
+            hm.bringToFront();
+        }, 150);
     }
 
     private void fallbackToNativeHome() {
