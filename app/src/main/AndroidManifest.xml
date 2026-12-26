@@ -159,6 +159,9 @@
         <receiver
             android:name=".TimerDoneReceiver"
             android:exported="false" />
+        <receiver
+            android:name=".FocusScheduleReceiver"
+            android:exported="false" />
         <activity
             android:name=".AlarmActivity"
             android:exported="false"

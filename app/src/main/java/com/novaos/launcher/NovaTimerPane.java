@@ -518,10 +518,28 @@ final class NovaTimerPane extends NovaToolPane {
     private final TextView[] focusChips = new TextView[FOCUS_MIN.length];
     private int focusSel = 1;
     private String focusPkg;
+    private FocusScheduleView schedView;
+    private int focusMode;
+    private TextView focusModeNow, focusModeSched;
     private String focusPkgLabel;
 
     private LinearLayout buildFocusPage() {
         LinearLayout col = pageColumn();
+
+        LinearLayout modes = row();
+        focusModeNow = deskButton("Now", false);
+        focusModeSched = deskButton("Schedule", false);
+        focusModeNow.setTextSize(12f); focusModeSched.setTextSize(12f);
+        LinearLayout.LayoutParams m1 = new LinearLayout.LayoutParams(0, dp(34), 1f);
+        LinearLayout.LayoutParams m2 = new LinearLayout.LayoutParams(0, dp(34), 1f);
+        m2.leftMargin = dp(6);
+        modes.addView(focusModeNow, m1);
+        modes.addView(focusModeSched, m2);
+        focusModeNow.setOnClickListener(v -> { focusMode = 0; refreshFocus(); });
+        focusModeSched.setOnClickListener(v -> { focusMode = 1; refreshFocus(); });
+        LinearLayout.LayoutParams modesLp = matchWrap();
+        modesLp.bottomMargin = dp(10);
+        col.addView(modes, modesLp);
 
         // Idle: pick an app + a duration, then lock in.
         LinearLayout idle = pageColumn();
@@ -585,6 +603,10 @@ final class NovaTimerPane extends NovaToolPane {
         focusActive.setVisibility(GONE);
         col.addView(focusActive, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        schedView = new FocusScheduleView(context);
+        schedView.setVisibility(GONE);
+        col.addView(schedView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         return col;
     }
 
@@ -599,6 +621,21 @@ final class NovaTimerPane extends NovaToolPane {
     private void refreshFocus() {
         if (focusScroll == null) return;
         boolean locked = FocusLock.active(context);
+        boolean sched = focusMode == 1;
+        focusModeNow.setBackground(sched ? cell(17) : accent(17));
+        focusModeNow.setTextColor(sched ? NovaTheme.TEXT : NovaTheme.BG);
+        focusModeSched.setBackground(sched ? accent(17) : cell(17));
+        focusModeSched.setTextColor(sched ? NovaTheme.BG : NovaTheme.TEXT);
+        if (schedView != null) {
+            if (sched && schedView.getVisibility() != VISIBLE) schedView.rebuild(true);
+            schedView.setVisibility(sched ? VISIBLE : GONE);
+            if (sched) schedView.tick();
+        }
+        if (sched) {
+            focusScroll.setVisibility(GONE);
+            focusActive.setVisibility(GONE);
+            return;
+        }
         focusScroll.setVisibility(locked ? GONE : VISIBLE);
         focusActive.setVisibility(locked ? VISIBLE : GONE);
         if (locked) {
