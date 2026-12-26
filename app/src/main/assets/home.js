@@ -221,8 +221,21 @@
       r.children[1].innerHTML = esc(lab.slice(0, at2)) + '<mark>' + esc(lab.slice(at2, at2 + v.length)) + '</mark>' + esc(lab.slice(at2 + v.length));
       resultsEl.appendChild(r);
     }
+    pinResults();
   }
-  q.addEventListener('focus', runSearch);
+  /* With the keyboard up, the IME pans the page up (visualViewport
+     offsetTop grows) and top-anchored results scroll off-screen.
+     Shift them back into the visual viewport by that offset. */
+  function pinResults() {
+    var vv = window.visualViewport;
+    var off = vv ? Math.max(0, vv.offsetTop || 0) : 0;
+    if (resultsEl) resultsEl.style.transform = off ? ('translateY(' + off + 'px)') : '';
+  }
+  if (window.visualViewport) {
+    visualViewport.addEventListener('resize', pinResults);
+    visualViewport.addEventListener('scroll', pinResults);
+  }
+  q.addEventListener('focus', function () { pinResults(); runSearch(); });
   q.addEventListener('input', runSearch);
   q.addEventListener('blur', function () { setTimeout(runSearch, 0); });
   q.addEventListener('keydown', function (e) {
