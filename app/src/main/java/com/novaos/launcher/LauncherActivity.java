@@ -1035,12 +1035,12 @@ public final class LauncherActivity extends Activity implements
                 showItemMenu(LauncherItem.app(pkg, cls, label), homeWebView);
             });
         }
-        @android.webkit.JavascriptInterface public void holdMenu(float x, float y) {
+        @android.webkit.JavascriptInterface public void holdMenu(double x, double y) {
             runOnUiThread(() -> {
                 float d = getResources().getDisplayMetrics().density;
                 int[] a = new int[2], b = new int[2];
                 homeWebView.getLocationInWindow(a); root.getLocationInWindow(b);
-                showHoldMenu(a[0] - b[0] + x * d, a[1] - b[1] + y * d);
+                showHoldMenu((float) (a[0] - b[0] + x * d), (float) (a[1] - b[1] + y * d));
             });
         }
         @android.webkit.JavascriptInterface public void swipeLock(boolean lock) {
@@ -1055,7 +1055,7 @@ public final class LauncherActivity extends Activity implements
 
     private void showHoldMenu(float x, float y) {
         if (holdMenu != null && holdMenu.getParent() != null && !holdMenu.isClosing()) return;
-        RippleWave.play(root, x, y, 0xFFFFFFFF);
+        RippleWave.play(root, x, y, 0xFF9FD0FF);
         try { root.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); } catch (Exception ignored) { }
         holdMenu = new HoldMenu(this, new HoldMenu.Host() {
             @Override public void launchTool(String id) {

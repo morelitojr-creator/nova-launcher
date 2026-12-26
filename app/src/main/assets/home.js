@@ -120,13 +120,6 @@
         if (a) bridge('itemMenu', a.pkg, a.cls, Math.round(st.x), Math.round(st.y));
       }, LP);
     }
-    else {
-      st.lp = setTimeout(function () {
-        if (!st || st.drag || st.moved) return;
-        st.fired = true;
-        bridge('holdMenu', st.x, st.y);
-      }, LP);
-    }
     try { pager.setPointerCapture(e.pointerId); } catch (x) {}
   });
   pager.addEventListener('pointermove', function (e) {
@@ -164,6 +157,26 @@
     var a = apps[+s.tgt.getAttribute('data-i')];
     if (a) bridge('openApp', a.pkg, a.cls);
   }
+  /* hold on any empty spot (page, clock, header) opens the NOVA menu */
+  var hd = null;
+  function holdStop() { if (hd) { clearTimeout(hd.t); hd = null; } }
+  document.addEventListener('pointerdown', function (e) {
+    holdStop();
+    var t = e.target;
+    if (t && t.closest && t.closest('.app, .row, input, button')) return;
+    var x = e.clientX, y = e.clientY;
+    hd = { x: x, y: y, t: setTimeout(function () {
+      if (!hd) return;
+      hd = null;
+      if (st) { st.fired = true; clearTimeout(st.lp); }
+      bridge('holdMenu', x, y);
+    }, LP) };
+  }, true);
+  document.addEventListener('pointermove', function (e) {
+    if (hd && (Math.abs(e.clientX - hd.x) > SLOP || Math.abs(e.clientY - hd.y) > SLOP)) holdStop();
+  }, true);
+  document.addEventListener('pointerup', holdStop, true);
+  document.addEventListener('pointercancel', holdStop, true);
   pager.addEventListener('pointerup', end);
   pager.addEventListener('pointercancel', end);
 
