@@ -37,6 +37,7 @@ final class HoldMenu extends FrameLayout {
         {"Game mode", "game", R.drawable.ic_bolt},
         {"Lite settings", "settings", R.drawable.ic_settings},
         {"Touch lock", "touchlock", R.drawable.ic_touch_lock},
+        {"Free memory", "freeram", R.drawable.ic_bolt},
     };
 
     HoldMenu(Context c, final Host host, float px, float py) {

@@ -2533,6 +2533,7 @@ public class NavService extends AccessibilityService {
                     case "shot": handler.postDelayed(() -> sendCommand(NavService.this, NAV_SCREENSHOT), 400); break;
                     case "game": GameMode.setEnabled(NavService.this, !GameMode.enabled(NavService.this)); break;
                     case "touchlock": TouchLockService.start(NavService.this); break;
+                    case "freeram": NovaShizuku.boost(NavService.this, (ok2, out2) -> { }); break;
                     default:
                         try { startActivity(new Intent(NavService.this, LiteActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (RuntimeException ignored) { }
                 }
