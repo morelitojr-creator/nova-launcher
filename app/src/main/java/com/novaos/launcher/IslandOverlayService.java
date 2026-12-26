@@ -302,11 +302,10 @@ public final class IslandOverlayService extends Service {
         if (island == null || Motion.isPowerSaver()) return;
         handler.post(() -> {
             // come out of the bezel, then ripple the screen from the island
-            if (!isIslandHidden() && islandMerged) setIslandMerged(false);
             TouchFx.tick(island, true);
             if (chargingWater != null) chargingWater.splash();
             android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-            final float iy = restingTop(false) + dp(22);
+            final float iy = restingTop(true) + mergedIslandSize() / 2f;
             RippleWave.playOverlay(IslandOverlayService.this, dm.widthPixels / 2f, dm.heightPixels / 2f, 0xFF2FBE6B,
                     () -> ChargeOrb.show(IslandOverlayService.this, iy));
         });
