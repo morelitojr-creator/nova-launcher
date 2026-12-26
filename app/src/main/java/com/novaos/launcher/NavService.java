@@ -2645,13 +2645,15 @@ public class NavService extends AccessibilityService {
         if (reminderView != null || wm == null) return;
         final android.widget.TextView tv = new android.widget.TextView(this);
         tv.setText(text);
-        tv.setTextSize(17f);
+        tv.setTextSize(15f);
         tv.setTypeface(NovaType.strong());
         tv.setTextColor(0xFFFFFFFF);
         tv.setSingleLine(true);
         tv.setPadding(dp(16), dp(8), dp(16), dp(8));
         tv.setBackground(NovaTheme.pill(this, 18, 0xCC000000, 0));
-        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(-1, -1,
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
@@ -2660,7 +2662,6 @@ public class NavService extends AccessibilityService {
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.LEFT;
         lp.y = dp(110);
-        lp.height = dp(52);
         try {
             wm.addView(tv, lp);
         } catch (RuntimeException e) {
