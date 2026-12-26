@@ -133,7 +133,7 @@ public class NavService extends AccessibilityService {
     private View edgeBrightnessSlider, edgeBrightnessFill, edgeVolumeSlider, edgeVolumeFill;
     private boolean adjustingEdge;
     private boolean gestureConsumed;
-    private android.widget.ImageView backPreview;
+    private android.view.View backPreview;
     private android.graphics.Bitmap backSnap;
     private boolean backCaptureInFlight;
     private int backPreviewRegion = -1;
@@ -759,13 +759,70 @@ public class NavService extends AccessibilityService {
         if (edgeVolumeSlider != null) edgeVolumeSlider.setVisibility(View.INVISIBLE);
     }
 
-    // ---- predictive back: an elastic blob peels out of the edge ----
-    // A live snapshot preview stretches/translates toward the finger as
-    // the inward edge swipe progresses (iPhone-style). Releasing past the
-    // threshold slings it out and fires Back; releasing early (or holding
-    // for the edge slider) springs it back into place. Captures are
-    // generation-guarded and bitmaps are GC-owned (never recycled while
-    // a view can still draw them).
+    // ---- predictive back: the bezel edge pulls toward your finger ----
+    // A live snapshot preview deforms on a mesh: near the gesture edge
+    // the screen bulges out following the finger (strongest at the
+    // finger's height, decaying across the width), like a rubber sheet
+    // anchored at the far edge. Releasing past the threshold slings it
+    // out and fires Back; releasing early springs it back with overshoot.
+    // Captures are generation-guarded and bitmaps are GC-owned (never
+    // recycled while a view can still draw them).
+
+    /** Mesh-deformed snapshot: pullPx displaces verts toward the finger. */
+    private static final class BackBlobView extends android.view.View {
+        private static final int MW = 28, MH = 56;
+        private android.graphics.Bitmap bmp;
+        private float[] verts, orig;
+        private float pullPx, fingerY, slideY;
+        private boolean fromLeft = true;
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+
+        BackBlobView(android.content.Context c) { super(c); }
+
+        void setBitmap(android.graphics.Bitmap b) {
+            bmp = b;
+            verts = null;
+        }
+
+        @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+            super.onSizeChanged(w, h, ow, oh);
+            if (w <= 0 || h <= 0) return;
+            int n = (MW + 1) * (MH + 1) * 2;
+            orig = new float[n];
+            verts = new float[n];
+            int k = 0;
+            for (int j = 0; j <= MH; j++) {
+                for (int i = 0; i <= MW; i++) {
+                    orig[k++] = w * i / (float) MW;
+                    orig[k++] = h * j / (float) MH;
+                }
+            }
+            applyBlob();
+        }
+
+        void applyBlob() {
+            if (verts == null || orig == null || getWidth() <= 0) return;
+            float w = getWidth();
+            float sigma = Math.max(40f, getHeight() * 0.16f);
+            for (int idx = 0; idx < verts.length; idx += 2) {
+                float x = orig[idx], y = orig[idx + 1];
+                float edge = fromLeft ? (1f - x / w) : (x / w);
+                edge = edge * edge * (3f - 2f * edge);
+                float dy = y - fingerY;
+                float fall = (float) Math.exp(-(dy * dy) / (2f * sigma * sigma));
+                float k = fall * edge;
+                verts[idx] = x + pullPx * k;
+                verts[idx + 1] = y + slideY * k;
+            }
+            invalidate();
+        }
+
+        @Override protected void onDraw(android.graphics.Canvas canvas) {
+            if (bmp != null && verts != null) {
+                canvas.drawBitmapMesh(bmp, MW, MH, verts, 0, null, 0, paint);
+            }
+        }
+    }
 
     private void ensureBackPreview(final int region) {
         if (backPreview != null || backCaptureInFlight || backSnap != null) return;
@@ -810,12 +867,11 @@ public class NavService extends AccessibilityService {
 
     private void showBackPreview(int region) {
         if (backPreview != null || backSnap == null || wm == null) return;
-        android.widget.ImageView iv = new android.widget.ImageView(this);
-        iv.setImageBitmap(backSnap);
-        iv.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
+        BackBlobView iv = new BackBlobView(this);
+        iv.setBitmap(backSnap);
+        iv.fromLeft = region == GESTURE_LEFT_EDGE;
+        iv.fingerY = screenHeight / 2f;
         backPreviewRegion = region;
-        iv.setPivotX(region == GESTURE_LEFT_EDGE ? 0f : Math.max(1, screenWidth));
-        iv.setPivotY(Math.max(1, screenHeight) / 2f);
         final int radius = dp(26);
         iv.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override public void getOutline(View v, android.graphics.Outline outline) {
@@ -831,6 +887,8 @@ public class NavService extends AccessibilityService {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.LEFT;
+        lp.y = barHeight(this, "status_bar_height");
         try {
             wm.addView(iv, lp);
             backPreview = iv;
@@ -838,42 +896,63 @@ public class NavService extends AccessibilityService {
     }
 
     private void updateBackPreview(int region, float inwardPx, float rawY) {
-        android.widget.ImageView iv = backPreview;
-        if (iv == null) return;
-        float prog = Math.max(0f, Math.min(1f, inwardPx / dp(140)));
+        if (!(backPreview instanceof BackBlobView)) return;
+        BackBlobView iv = (BackBlobView) backPreview;
         float dir = region == GESTURE_LEFT_EDGE ? 1f : -1f;
-        // Blob: stretch outward from the edge pivot while following the
-        // finger inward and along its slide, slightly squashed (volume).
-        iv.setTranslationX(dir * Math.min(inwardPx * 0.5f, dp(170)));
-        float slide = Math.max(-dp(60), Math.min(dp(60), (rawY - gestureStartY) * 0.22f));
-        iv.setTranslationY(slide);
-        iv.setScaleX(1f + 0.06f * prog);
-        iv.setScaleY(1f - 0.05f * prog);
-        iv.setAlpha(1f - 0.12f * prog);
+        iv.pullPx = dir * Math.min(inwardPx * 0.85f, dp(210));
+        iv.slideY = Math.max(-dp(80), Math.min(dp(80), (rawY - gestureStartY) * 0.3f));
+        iv.fingerY = rawY - barHeight(this, "status_bar_height");
+        iv.applyBlob();
     }
 
     private void hideBackPreview(boolean complete) {
         backCaptureGen++;
-        final android.widget.ImageView iv = backPreview;
+        final android.view.View iv = backPreview;
         backPreview = null;
         backSnap = null;
         backCaptureInFlight = false;
         if (iv == null) return;
         iv.animate().cancel();
-        if (complete) {
-            float dir = backPreviewRegion == GESTURE_LEFT_EDGE ? 1f : -1f;
-            iv.animate().translationX(dir * Math.max(1, screenWidth) * 0.45f).alpha(0f)
-                    .setDuration(170)
-                    .withEndAction(() -> removeBackPreview(iv)).start();
+        if (iv instanceof BackBlobView) {
+            final BackBlobView blob = (BackBlobView) iv;
+            final float startPull = blob.pullPx;
+            final float startSlide = blob.slideY;
+            final float dir = backPreviewRegion == GESTURE_LEFT_EDGE ? 1f : -1f;
+            android.animation.ValueAnimator anim;
+            if (complete) {
+                final float targetPull = dir * (Math.abs(startPull) * 1.6f + dp(120));
+                anim = android.animation.ValueAnimator.ofFloat(0f, 1f);
+                anim.setDuration(170);
+                anim.addUpdateListener(a -> {
+                    float f = (float) a.getAnimatedValue();
+                    blob.pullPx = startPull + (targetPull - startPull) * f;
+                    blob.slideY = startSlide * (1f - f);
+                    blob.setAlpha(1f - f);
+                    blob.applyBlob();
+                });
+            } else {
+                anim = android.animation.ValueAnimator.ofFloat(0f, 1f);
+                anim.setDuration(380);
+                anim.setInterpolator(new SpringInterpolator(0.55f, 380L));
+                anim.addUpdateListener(a -> {
+                    float f = (float) a.getAnimatedValue();
+                    blob.pullPx = startPull * (1f - f);
+                    blob.slideY = startSlide * (1f - f);
+                    blob.applyBlob();
+                });
+            }
+            anim.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(android.animation.Animator a) {
+                    removeBackPreview(iv);
+                }
+            });
+            anim.start();
         } else {
-            iv.animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).alpha(1f)
-                    .setInterpolator(new SpringInterpolator(0.55f, 380L))
-                    .setDuration(380)
-                    .withEndAction(() -> removeBackPreview(iv)).start();
+            removeBackPreview(iv);
         }
     }
 
-    private void removeBackPreview(android.widget.ImageView iv) {
+    private void removeBackPreview(android.view.View iv) {
         if (wm != null && iv != null) {
             try { wm.removeView(iv); } catch (RuntimeException ignored) { }
         }
