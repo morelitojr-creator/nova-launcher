@@ -72,7 +72,7 @@ final class TouchWatch {
         if (dir == null) { status = "No storage"; return; }
         status = "Finding touchscreen";
         starting = true;
-        NovaShizuku.exec(app, "getevent -p", (ok, out) -> {
+        NovaShizuku.exec(app, "/system/bin/getevent -p", (ok, out) -> {
             if (!ok || out == null) { starting = false; status = "Shizuku shell not ready"; return; }
             List<Stream> found = parseDevices(out);
             if (found.isEmpty()) { starting = false; status = "No touchscreen found"; return; }
@@ -148,16 +148,32 @@ final class TouchWatch {
         // NOTE: 'getevent -[t]' — the bracket keeps pkill from matching (and
         // killing) this very shell, whose own command line contains the
         // pattern string. Plain 'getevent -t' self-terminates the launcher.
-        StringBuilder cmd = new StringBuilder("pkill -f 'getevent -[t]' >/dev/null 2>&1; ");
+        // The app creates + world-writes the log files itself: the shell
+        // user service runs in this app's mount namespace, where shell-side
+        // truncation/creation in our files dir can fail (non-zero exit).
+        // getevent then only appends (O_APPEND), which also makes the
+        // reader's own truncation safe.
+        for (Stream st : streams) {
+            try {
+                new FileOutputStream(st.file).close();
+                android.system.Os.chmod(st.file.getAbsolutePath(), 0666);
+            } catch (Exception ignored) { }
+        }
+        StringBuilder cmd = new StringBuilder("/system/bin/pkill -f 'getevent -[t]' >/dev/null 2>&1; ");
         for (Stream st : streams) {
             String f = st.file.getAbsolutePath();
-            cmd.append(": > '").append(f).append("'; ");
-            cmd.append("setsid sh -c \"exec getevent -t ").append(st.dev)
-                    .append(" > '").append(f).append("' 2>/dev/null\" >/dev/null 2>&1 & ");
+            cmd.append("setsid sh -c \"exec /system/bin/getevent -t ").append(st.dev)
+                    .append(" >> '").append(f).append("' 2>/dev/null\" >/dev/null 2>&1 & ");
         }
         NovaShizuku.exec(app, cmd.toString(), (ok, out) -> {
             starting = false;
-            if (!ok) { status = "Couldn't start reader"; return; }
+            if (!ok) {
+                String tail = out == null ? "" : out.trim();
+                int nl = tail.lastIndexOf('\n');
+                if (nl >= 0) tail = tail.substring(nl + 1);
+                status = "Couldn't start reader" + (tail.isEmpty() ? "" : " \u00B7 " + tail);
+                return;
+            }
             running = true;
             status = "Waiting for touch";
             reader = new Thread(this::loop, "NOVA-TouchWatch");
@@ -169,7 +185,7 @@ final class TouchWatch {
     void stop() {
         running = false;
         starting = false;
-        if (NovaShizuku.canUse()) NovaShizuku.exec(app, "pkill -f 'getevent -[t]' >/dev/null 2>&1", null);
+        if (NovaShizuku.canUse()) NovaShizuku.exec(app, "/system/bin/pkill -f 'getevent -[t]' >/dev/null 2>&1", null);
     }
 
     private void loop() {
@@ -212,7 +228,12 @@ final class TouchWatch {
         if (got <= 0) return false;
         st.pos += got;
         if (st.pos > 6L * 1024 * 1024) {
-            NovaShizuku.exec(app, ": > '" + st.file.getAbsolutePath() + "'", null);
+            try {
+                st.raf.setLength(0);
+                st.raf.seek(0);
+                st.pos = 0;
+                st.pending.setLength(0);
+            } catch (Exception ignored) { }
         }
         st.pending.append(new String(buf, 0, got, "US-ASCII"));
         int nl;
