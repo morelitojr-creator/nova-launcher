@@ -927,7 +927,6 @@ public final class LauncherActivity extends Activity implements
     }
 
     @Override protected void onResume() {
-        NovaAdb.autoReconnect(this);
         super.onResume();
         CrashLog.showIfAny(this);
         if (prefHtmlHome() != htmlHome) {

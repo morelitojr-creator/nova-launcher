@@ -8,8 +8,8 @@ import android.content.pm.PackageManager;
 import android.provider.Settings;
 
 /**
- * Focus lock: pins the phone to one app until a timer ends. State lives in prefs as a wall-clock
- * end time, so it survives app kills and reboots. Enforcement is best effort for an ordinary
+ * Focus lock: pins the phone to one app until enough time has been spent actually using it. The
+ * timer only moves while the app is on screen; state lives in prefs, so it survives app kills and reboots. Enforcement is best effort for an ordinary
  * app: NavService bounces any other window back, the NOVA home screen relaunches the app, and
  * the boot receiver re-enters it after a restart. Phone/emergency calls, the keyboard, system
  * permission prompts and alarms are never blocked.
@@ -25,13 +25,22 @@ final class FocusLock {
         return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    /** True while a lock is running. An expired lock clears itself here. */
+    private static volatile boolean counting;
+    private static long lastTickMs;
+
+    /** True while a lock is running. It ends once enough time has actually been spent in the app. */
     static boolean active(Context c) {
         SharedPreferences p = prefs(c);
         String pkg = p.getString("pkg", null);
-        long end = p.getLong("end", 0L);
-        if (pkg == null || end <= 0L) return false;
-        if (System.currentTimeMillis() >= end) {
+        if (pkg == null) return false;
+        if (!p.contains("dur")) {
+            // Older lock saved as a wall-clock end time: convert what is left into used-time.
+            long end = p.getLong("end", 0L);
+            if (end <= 0L) return false;
+            p.edit().putLong("dur", Math.max(0L, end - System.currentTimeMillis())).putLong("used", 0L)
+                    .remove("end").commit();
+        }
+        if (p.getLong("used", 0L) >= p.getLong("dur", 0L)) {
             clear(c);
             return false;
         }
@@ -46,21 +55,55 @@ final class FocusLock {
     }
 
     static long remainingMs(Context c) {
-        return Math.max(0L, prefs(c).getLong("end", 0L) - System.currentTimeMillis());
+        SharedPreferences p = prefs(c);
+        return Math.max(0L, p.getLong("dur", 0L) - p.getLong("used", 0L));
     }
+
+    /** True while the clock is moving, i.e. the locked app is on screen and in use. */
+    static boolean counting() { return counting; }
 
     static void start(Context c, String pkg, String label, long durationMs) {
         prefs(c).edit()
                 .putString("pkg", pkg)
                 .putString("label", label)
-                .putLong("end", System.currentTimeMillis() + durationMs)
+                .putLong("dur", durationMs)
+                .putLong("used", 0L)
+                .remove("end")
                 .commit();
+        lastTickMs = 0L;
+        counting = false;
         NavGuardService.start(c);
         enter(c);
     }
 
     static void clear(Context c) {
-        prefs(c).edit().remove("pkg").remove("label").remove("end").commit();
+        prefs(c).edit().remove("pkg").remove("label").remove("end").remove("dur").remove("used").commit();
+        counting = false;
+    }
+
+    /**
+     * Called about once a second by NavService. Time only moves while the locked app is in the
+     * foreground with the screen on and unlocked; anything else (home, another app, screen off,
+     * lock screen) leaves the remaining time untouched.
+     */
+    static void tick(Context c, String foregroundPkg) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        long last = lastTickMs;
+        lastTickMs = now;
+        if (!active(c)) { counting = false; return; }
+        boolean use = false;
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) c.getSystemService(Context.POWER_SERVICE);
+            android.app.KeyguardManager km = (android.app.KeyguardManager) c.getSystemService(Context.KEYGUARD_SERVICE);
+            use = pm != null && pm.isInteractive() && km != null && !km.isKeyguardLocked()
+                    && foregroundPkg != null && foregroundPkg.equals(pkg(c));
+        } catch (RuntimeException ignored) { }
+        counting = use;
+        if (!use || last == 0L) return;
+        long delta = Math.max(0L, Math.min(now - last, 2000L));
+        SharedPreferences p = prefs(c);
+        p.edit().putLong("used", p.getLong("used", 0L) + delta).apply();
+        if (p.getLong("used", 0L) >= p.getLong("dur", 0L)) clear(c);
     }
 
     /** NOVA navigation (accessibility) must be on, otherwise nothing can enforce the lock. */

@@ -639,7 +639,7 @@ final class NovaTimerPane extends NovaToolPane {
         focusScroll.setVisibility(locked ? GONE : VISIBLE);
         focusActive.setVisibility(locked ? VISIBLE : GONE);
         if (locked) {
-            focusAppLabel.setText(FocusLock.label(context));
+            focusAppLabel.setText(FocusLock.label(context) + (FocusLock.counting() ? "" : " \u00b7 paused"));
             focusRemain.setText(fmtHMS(FocusLock.remainingMs(context)));
             return;
         }

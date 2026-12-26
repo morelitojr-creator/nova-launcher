@@ -390,6 +390,7 @@ public class NavService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
+        if (!focusLoop) { focusLoop = true; handler.postDelayed(focusTicker, 1000L); }
         try { SmartFreeze.sweep(this); } catch (RuntimeException ignored) { }
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         if (wm == null) return;
@@ -2155,11 +2156,33 @@ public class NavService extends AccessibilityService {
         handler.removeCallbacks(reapplyImmersive);
         super.onDestroy();
     }
+    private volatile String focusFg;
+    private boolean focusLoop;
+    private final Runnable focusTicker = new Runnable() {
+        @Override public void run() {
+            FocusLock.tick(NavService.this, focusFg);
+            handler.postDelayed(this, 1000L);
+        }
+    };
+
+    private String focusImePackage() {
+        try {
+            String id = android.provider.Settings.Secure.getString(getContentResolver(),
+                    android.provider.Settings.Secure.DEFAULT_INPUT_METHOD);
+            android.content.ComponentName cn = id == null ? null : android.content.ComponentName.unflattenFromString(id);
+            return cn == null ? "" : cn.getPackageName();
+        } catch (RuntimeException e) {
+            return "";
+        }
+    }
+
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null) return;
         if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 && event.getPackageName() != null) {
             String top = event.getPackageName().toString();
+            if (!top.equals("android") && !top.equals("com.android.systemui")
+                    && !top.equals(focusImePackage())) focusFg = top;
             if (FocusLock.active(this)) {
                 CharSequence cls = event.getClassName();
                 if (!FocusLock.allowed(this, top, cls == null ? null : cls.toString())) {

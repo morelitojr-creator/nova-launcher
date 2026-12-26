@@ -43,7 +43,6 @@
     <!-- NOVA Keys voice typing (in-keyboard speech recognition); asked at runtime. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
-    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
@@ -94,19 +93,6 @@
             android:name=".WallpaperActivity"
             android:exported="false"
             android:theme="@style/Theme.Nova" />
-
-        <service
-            android:name=".AdbCodeService"
-            android:exported="true"
-            android:label="@string/adb_code_label"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/adb_code_service" />
-        </service>
 
         <!-- Optional: the NOVA navigation bar. Does nothing until you enable it in Settings > Accessibility. -->
         <service
@@ -188,10 +174,6 @@
             android:theme="@style/Theme.Nova" />
 
         <!-- Microphone-permission trampoline for in-keyboard voice typing. -->
-        <activity android:name=".AdbPairActivity" android:exported="false" />
-        <receiver android:name=".AdbPairReceiver" android:exported="false">
-            <intent-filter><action android:name="com.novaos.lite.ADB_PAIR_CODE" /></intent-filter>
-        </receiver>
         <activity
             android:name=".VoiceActivity"
             android:exported="false"
