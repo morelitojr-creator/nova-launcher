@@ -2201,8 +2201,10 @@ public class NavService extends AccessibilityService {
     }
 
     // ---- hold anywhere: opens the NOVA menu over any app ----
-    private final Runnable holdRunnable = () -> {
-        if (touching && holdAllowed()) fireHold();
+    private final Runnable holdRunnable = new Runnable() {
+        @Override public void run() {
+            if (touching && holdAllowed()) fireHold();
+        }
     };
     private HoldMenu overlayMenu;
     private RippleWave overlayGlow;
