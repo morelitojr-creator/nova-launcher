@@ -1395,6 +1395,17 @@ public final class IslandOverlayService extends Service {
                     cycleIslandBySwipe(dx < 0 ? 1 : -1);
                     return true;
                 }
+                if (dy < -dp(36) && -dy > Math.abs(dx) * 1.2f && !islandMerged) {
+                    MotionEvent cancel = MotionEvent.obtain(event);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    int[] cloc = new int[2];
+                    island.getLocationOnScreen(cloc);
+                    cancel.setLocation(event.getRawX() - cloc[0], event.getRawY() - cloc[1]);
+                    island.dispatchTouchEvent(cancel);
+                    cancel.recycle();
+                    collapseToBezel();
+                    return true;
+                }
                 }
             }
             MotionEvent copy = MotionEvent.obtain(event);
@@ -2936,6 +2947,17 @@ public final class IslandOverlayService extends Service {
     }
 
     /** Lands the island on wrap-content at its destination and re-aims the touch window. */
+    /** In the 38dp bezel circle the 12dp side padding pushes the icon right; shift it back to the middle. */
+    private void centerBezelContent(boolean merged) {
+        float shiftIcon = 0f, shiftArt = 0f;
+        if (merged && islandCircle()) {
+            shiftIcon = -(dp(12) - (dp(38) - dp(22)) / 2f);
+            shiftArt = -(dp(12) - (dp(38) - dp(30)) / 2f);
+        }
+        if (islandIcon != null) islandIcon.animate().translationX(shiftIcon).setDuration(220).start();
+        if (islandArt != null) islandArt.animate().translationX(shiftArt).setDuration(220).start();
+    }
+
     private void finishIslandLayout(boolean merged, boolean expanded, int endTop, float endAlpha, int endWidth, int endHeight) {
         if (island == null || islandChildLp == null) return;
         island.setLayerType(View.LAYER_TYPE_NONE, null);
@@ -2955,6 +2977,7 @@ public final class IslandOverlayService extends Service {
             islandLabels.setAlpha(endAlpha);
             islandLabels.setVisibility(merged ? View.GONE : View.VISIBLE);
         }
+        centerBezelContent(merged);
         islandChildLp.width = merged && islandCircle() ? dp(38)
                 : expanded && !merged ? endWidth : ViewGroup.LayoutParams.WRAP_CONTENT;
         islandChildLp.height = merged ? mergedIslandSize()
@@ -3282,6 +3305,22 @@ public final class IslandOverlayService extends Service {
     }
 
     /** After ~5 idle seconds the floating island shrinks up into the camera bezel. */
+    /** Swipe up: close whatever is open (seek, QC, notices) and tuck the island into the bezel. */
+    private void collapseToBezel() {
+        handler.removeCallbacks(collapseIsland);
+        handler.removeCallbacks(mergeIsland);
+        mergePending = false;
+        NoticeStack.close();
+        if (islandExpanded) {
+            islandExpanded = false;
+            qcInlineShown = false;
+            qcInlineMore = false;
+            hideIslandReply();
+        }
+        islandMerged = false; // force the merge path to run from the current size
+        setIslandMerged(true);
+    }
+
     private void scheduleIslandMerge() {
         if (islandExpanded || islandMerged || island == null) {
             handler.removeCallbacks(mergeIsland);

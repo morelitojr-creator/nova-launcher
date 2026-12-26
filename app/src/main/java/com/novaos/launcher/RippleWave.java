@@ -222,7 +222,40 @@ final class RippleWave extends View {
     /** Plays in a non-touchable overlay window above everything (plug-in). */
     static void playOverlay(final Context ctx, float x, float y, int color) { playOverlay(ctx, x, y, color, null); }
 
-    static void playOverlay(final Context ctx, float x, float y, int color, final Runnable onStart) {
+    static void playOverlay(final Context ctx, final float x, final float y, final int color, final Runnable onStart) {
+        if (ctx == null || !Settings.canDrawOverlays(ctx)) return;
+        if (!Motion.isPowerSaver() && NavService.captureScreen(ctx, bmp -> {
+            if (bmp != null) playOverlaySnap(ctx, x, y, color, bmp, false, onStart);
+            else playOverlayShell(ctx, x, y, color, onStart);
+        })) return;
+        playOverlayShell(ctx, x, y, color, onStart);
+    }
+
+    /** Adds the wave window right away with an already captured screen. Hold waves keep a bottom glow until release(). */
+    static RippleWave playOverlaySnap(final Context ctx, float x, float y, int color, Bitmap snap, boolean hold, Runnable onStart) {
+        if (ctx == null || !Settings.canDrawOverlays(ctx)) return null;
+        final WindowManager wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
+        final RippleWave w = new RippleWave(ctx, x, y, color);
+        w.snap = snap;
+        if (hold) { w.glowTop = false; w.holdGlow = true; } else { w.noEdgeGlow = true; }
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(-1, -1,
+                Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                        : WindowManager.LayoutParams.TYPE_PHONE,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                PixelFormat.TRANSLUCENT);
+        try {
+            wm.addView(w, lp);
+            if (onStart != null) onStart.run();
+            w.run(() -> { try { wm.removeView(w); } catch (Exception ignored) { } });
+            return w;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void playOverlayShell(final Context ctx, float x, float y, int color, final Runnable onStart) {
         if (ctx == null || !Settings.canDrawOverlays(ctx)) return;
         final WindowManager wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
         final RippleWave w = new RippleWave(ctx, x, y, color);

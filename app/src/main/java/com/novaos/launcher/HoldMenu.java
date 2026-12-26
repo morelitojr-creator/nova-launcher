@@ -26,6 +26,7 @@ final class HoldMenu extends FrameLayout {
     private final LinearLayout panel;
     private boolean closing;
     Runnable onClose;
+    Runnable onRemoved;
     private static final Object[][] FEATURES = {
         {"Controls", "qc", R.drawable.ic_nav_controls},
         {"Recents", "recents", R.drawable.ic_nav_recents},
@@ -229,8 +230,8 @@ final class HoldMenu extends FrameLayout {
         View card = getChildAt(0);
         card.animate().scaleX(0.7f).scaleY(0.7f).translationY(dp(20)).setDuration(d).start();
         animate().alpha(0f).setDuration(d).withEndAction(() -> {
-            ViewGroup p = (ViewGroup) getParent();
-            if (p != null) p.removeView(this);
+            if (getParent() instanceof ViewGroup) ((ViewGroup) getParent()).removeView(this);
+            else if (onRemoved != null) onRemoved.run();
         }).start();
     }
 

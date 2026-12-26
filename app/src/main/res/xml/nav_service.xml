@@ -4,5 +4,6 @@
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityEventTypes="typeWindowStateChanged|typeWindowsChanged|typeViewClicked|typeViewLongClicked|typeViewScrolled|typeViewFocused|typeViewSelected|typeViewTextChanged|typeTouchInteractionStart|typeTouchInteractionEnd"
     android:canRetrieveWindowContent="false"
+    android:canTakeScreenshot="true"
     android:description="@string/nav_service_desc"
     android:notificationTimeout="100" />

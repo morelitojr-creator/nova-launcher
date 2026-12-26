@@ -11,6 +11,7 @@ import android.content.IntentFilter;
 import android.graphics.Rect;
 import android.util.Log;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
 import android.content.res.Configuration;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -18,6 +19,7 @@ import android.graphics.PixelFormat;
 import android.media.AudioManager;
 import android.provider.Settings;
 import android.graphics.Point;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.graphics.drawable.GradientDrawable;
@@ -390,6 +392,8 @@ public class NavService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
+        live = this;
+        installOutsideWatcher();
         NovaUpdater.check(this, false);
         if (!focusLoop) { focusLoop = true; handler.postDelayed(focusTicker, 1000L); }
         try { SmartFreeze.sweep(this); } catch (RuntimeException ignored) { }
@@ -2131,6 +2135,7 @@ public class NavService extends AccessibilityService {
     }
 
     @Override public boolean onUnbind(Intent intent) {
+        if (live == this) live = null;
         publishNavState(KEY_SERVICE_READY, false);
         if (commandReceiverRegistered) {
             try { unregisterReceiver(navCommandReceiver); } catch (RuntimeException ignored) { }
@@ -2157,6 +2162,144 @@ public class NavService extends AccessibilityService {
         handler.removeCallbacks(reapplyImmersive);
         super.onDestroy();
     }
+    static volatile NavService live;
+
+    /** Grabs the current screen (Android 11+) as a half-size bitmap; false if unavailable. */
+    static boolean captureScreen(final Context c, final java.util.function.Consumer<Bitmap> cb) {
+        final NavService svc = live;
+        if (svc == null || Build.VERSION.SDK_INT < 30) return false;
+        final boolean[] done = {false};
+        final Handler h = new Handler(Looper.getMainLooper());
+        final Runnable timeout = () -> { if (!done[0]) { done[0] = true; cb.accept(null); } };
+        h.postDelayed(timeout, 900L);
+        try {
+            svc.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, svc.getMainExecutor(),
+                    new AccessibilityService.TakeScreenshotCallback() {
+                        @Override public void onSuccess(AccessibilityService.ScreenshotResult r) {
+                            Bitmap out = null;
+                            try {
+                                Bitmap hw = Bitmap.wrapHardwareBuffer(r.getHardwareBuffer(), r.getColorSpace());
+                                if (hw != null) {
+                                    Bitmap sw = hw.copy(Bitmap.Config.ARGB_8888, false);
+                                    out = Bitmap.createScaledBitmap(sw, Math.max(1, sw.getWidth() / 2), Math.max(1, sw.getHeight() / 2), true);
+                                    hw.recycle();
+                                }
+                                r.getHardwareBuffer().close();
+                            } catch (Throwable ignored) { }
+                            final Bitmap fo = out;
+                            if (!done[0]) { done[0] = true; h.removeCallbacks(timeout); cb.accept(fo); }
+                        }
+                        @Override public void onFailure(int code) {
+                            if (!done[0]) { done[0] = true; h.removeCallbacks(timeout); cb.accept(null); }
+                        }
+                    });
+        } catch (Throwable t) {
+            h.removeCallbacks(timeout);
+            if (!done[0]) { done[0] = true; return false; }
+        }
+        return true;
+    }
+
+    // ---- hold anywhere: opens the NOVA menu over any app ----
+    private final Runnable holdRunnable = () -> {
+        if (touching && holdAllowed()) fireHold();
+    };
+    private HoldMenu overlayMenu;
+    private RippleWave overlayGlow;
+    private View outsideWatcher;
+    private volatile float outX, outY;
+
+    private boolean holdAllowed() {
+        try {
+            SharedPreferences pr = getSharedPreferences("nova_launcher", MODE_PRIVATE);
+            if (!pr.getBoolean("hold_anywhere", true)) return false;
+            String fg = focusFg;
+            if (fg == null || fg.equals(getPackageName())) return false;
+            if (pr.getBoolean("hold_skip_games", true) && GameMode.games(this).contains(fg)) return false;
+            if (overlayMenu != null || recentsOverlay != null || FocusLock.active(this)) return false;
+            return android.provider.Settings.canDrawOverlays(this);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    private void fireHold() {
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        final float x = outX > 0 ? outX : dm.widthPixels / 2f;
+        final float y = outY > 0 ? outY : dm.heightPixels / 2f;
+        try {
+            android.os.Vibrator v = (android.os.Vibrator) getSystemService(VIBRATOR_SERVICE);
+            if (v != null && v.hasVibrator()) v.vibrate(android.os.VibrationEffect.createOneShot(18, 120));
+        } catch (RuntimeException ignored) { }
+        if (Motion.isPowerSaver() || !captureScreen(this, bmp -> showOverlayMenu(x, y, bmp))) {
+            showOverlayMenu(x, y, null);
+        }
+    }
+
+    private void showOverlayMenu(float x, float y, Bitmap snap) {
+        if (overlayMenu != null) return;
+        final WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+        overlayGlow = RippleWave.playOverlaySnap(this, x, y, 0xFF9FD0FF, snap, true, null);
+        final HoldMenu m = new HoldMenu(this, new HoldMenu.Host() {
+            @Override public void launchTool(String id) {
+                Intent i = new Intent(NavService.this, "setup".equals(id) ? LiteActivity.class : NovaAppActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (!"setup".equals(id)) {
+                    i.putExtra(NovaAppActivity.EXTRA_TOOL, id);
+                    RecentApps.record(NavService.this, AppCatalog.TOOL_RECENT + id);
+                }
+                try { startActivity(i); } catch (RuntimeException ignored) { }
+            }
+            @Override public void feature(String id) {
+                switch (id) {
+                    case "qc": sendCommand(NavService.this, NAV_QUICK_CONTROLS); break;
+                    case "recents": sendCommand(NavService.this, NAV_RECENTS); break;
+                    case "shot": handler.postDelayed(() -> sendCommand(NavService.this, NAV_SCREENSHOT), 400); break;
+                    case "game": GameMode.setEnabled(NavService.this, !GameMode.enabled(NavService.this)); break;
+                    default:
+                        try { startActivity(new Intent(NavService.this, LiteActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (RuntimeException ignored) { }
+                }
+            }
+        }, x, y);
+        m.onClose = () -> { if (overlayGlow != null) overlayGlow.release(); overlayGlow = null; };
+        m.onRemoved = () -> {
+            try { wm.removeView(m); } catch (RuntimeException ignored) { }
+            if (overlayMenu == m) overlayMenu = null;
+        };
+        final WindowManager.LayoutParams lp = new WindowManager.LayoutParams(-1, -1,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                android.graphics.PixelFormat.TRANSLUCENT);
+        overlayMenu = m;
+        handler.postDelayed(() -> {
+            if (overlayMenu != m) return;
+            try { wm.addView(m, lp); } catch (RuntimeException e) { overlayMenu = null; }
+        }, 160L);
+    }
+
+    private void installOutsideWatcher() {
+        if (outsideWatcher != null) return;
+        try {
+            WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+            outsideWatcher = new View(this) {
+                @Override public boolean onTouchEvent(MotionEvent e) {
+                    if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) { outX = e.getRawX(); outY = e.getRawY(); }
+                    return false;
+                }
+            };
+            WindowManager.LayoutParams wp = new WindowManager.LayoutParams(1, 1,
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                            | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+                    android.graphics.PixelFormat.TRANSLUCENT);
+            wp.gravity = Gravity.TOP | Gravity.START;
+            wm.addView(outsideWatcher, wp);
+        } catch (RuntimeException e) {
+            outsideWatcher = null;
+        }
+    }
+
     private volatile String focusFg;
     private volatile long lastInteractMs = android.os.SystemClock.elapsedRealtime();
     private volatile boolean touching;
@@ -2183,11 +2326,16 @@ public class NavService extends AccessibilityService {
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null) return;
         switch (event.getEventType()) {
-            case AccessibilityEvent.TYPE_TOUCH_INTERACTION_START: touching = true; lastInteractMs = android.os.SystemClock.elapsedRealtime(); break;
-            case AccessibilityEvent.TYPE_TOUCH_INTERACTION_END: touching = false; lastInteractMs = android.os.SystemClock.elapsedRealtime(); break;
-            case AccessibilityEvent.TYPE_VIEW_CLICKED:
+            case AccessibilityEvent.TYPE_TOUCH_INTERACTION_START:
+                touching = true; lastInteractMs = android.os.SystemClock.elapsedRealtime();
+                handler.removeCallbacks(holdRunnable); handler.postDelayed(holdRunnable, 650L); break;
+            case AccessibilityEvent.TYPE_TOUCH_INTERACTION_END:
+                touching = false; lastInteractMs = android.os.SystemClock.elapsedRealtime();
+                handler.removeCallbacks(holdRunnable); break;
             case AccessibilityEvent.TYPE_VIEW_LONG_CLICKED:
             case AccessibilityEvent.TYPE_VIEW_SCROLLED:
+                handler.removeCallbacks(holdRunnable);
+            case AccessibilityEvent.TYPE_VIEW_CLICKED:
             case AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED:
             case AccessibilityEvent.TYPE_VIEW_SELECTED:
             case AccessibilityEvent.TYPE_VIEW_FOCUSED: lastInteractMs = android.os.SystemClock.elapsedRealtime(); break;

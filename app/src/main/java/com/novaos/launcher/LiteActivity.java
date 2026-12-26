@@ -133,6 +133,16 @@ public final class LiteActivity extends Activity {
                     .putBoolean("html_home", !htmlHomePref).apply();
             build();
         });
+        final boolean holdAny = getSharedPreferences("nova_launcher", MODE_PRIVATE).getBoolean("hold_anywhere", true);
+        row("Hold anywhere", holdAny ? "On" : "Off", holdAny, () -> {
+            getSharedPreferences("nova_launcher", MODE_PRIVATE).edit().putBoolean("hold_anywhere", !holdAny).apply();
+            build();
+        });
+        final boolean holdSkip = getSharedPreferences("nova_launcher", MODE_PRIVATE).getBoolean("hold_skip_games", true);
+        row("Off in game apps", holdSkip ? "On" : "Off", holdSkip, () -> {
+            getSharedPreferences("nova_launcher", MODE_PRIVATE).edit().putBoolean("hold_skip_games", !holdSkip).apply();
+            build();
+        });
         final boolean circle = getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE)
                 .getBoolean("island_circle", false);
         row("Circle island", circle ? "On" : "Off", circle, () -> {
