@@ -400,6 +400,7 @@ public class NavService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         live = this;
+        NovaAdb.autoReconnect(this);
         handler.removeCallbacks(touchWatchRetry);
         handler.postDelayed(touchWatchRetry, 2000L);
         NovaUpdater.check(this, false);

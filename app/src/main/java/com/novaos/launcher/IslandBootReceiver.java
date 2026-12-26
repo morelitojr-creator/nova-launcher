@@ -11,6 +11,7 @@ public final class IslandBootReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         if (intent == null || !Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) return;
         FocusSchedule.rescheduleAll(context);
+        NovaAdb.autoReconnect(context);
         GameMode.onHome(context); // a restart ends any game session; undo its changes
         if (FocusLock.active(context)) {
             NavGuardService.start(context);

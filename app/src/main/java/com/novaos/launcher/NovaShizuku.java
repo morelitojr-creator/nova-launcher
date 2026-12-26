@@ -153,10 +153,11 @@ final class NovaShizuku {
     }
 
     static boolean canUse() {
-        return (binderAlive() && granted() && shell != null);
+        return (binderAlive() && granted() && shell != null) || NovaAdb.connected();
     }
 
     static String status(Context context) {
+        if (NovaAdb.connected() && !binderAlive()) return "Built-in · connected";
         if (!installed(context)) return "Not installed";
         if (!binderAlive()) return "Installed · not running";
         if (!granted()) return "Running · access not granted";
@@ -231,6 +232,18 @@ final class NovaShizuku {
         }
         if (shell != null) {
             run(command, callback);
+            return;
+        }
+        if (NovaAdb.connected()) {
+            NovaAdb.exec(command, callback);
+            return;
+        }
+        if (!binderAlive() && NovaAdb.paired(context)) {
+            // No Shizuku: bring the built-in connection up by itself, then run the command.
+            NovaAdb.ensure(context, (ok, msg) -> {
+                if (ok) NovaAdb.exec(command, callback);
+                else if (callback != null) callback.done(false, "Built-in debugging isn't connected");
+            });
             return;
         }
         PENDING.addLast(new Command(command, callback));

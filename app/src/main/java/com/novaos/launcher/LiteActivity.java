@@ -83,6 +83,9 @@ public final class LiteActivity extends Activity {
             FloatToolsService.openTool(this, "optimizer");
         });
         row("Updates", NovaUpdater.state(this), false, () -> NovaUpdater.check(this, true));
+        row("Built-in debugging", NovaAdb.connected() ? "Connected"
+                : NovaAdb.paired(this) ? "Paired" : "Set up", NovaAdb.connected(), () ->
+                startActivity(new Intent(this, AdbPairActivity.class)));
         row("Shizuku access", NovaShizuku.status(this), NovaShizuku.granted(), () ->
                 NovaShizuku.request(this, this::build));
 

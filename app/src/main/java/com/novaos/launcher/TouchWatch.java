@@ -66,8 +66,8 @@ final class TouchWatch {
     void start() {
         if (running || starting) return;
         NovaShizuku.init(app);
-        if (!NovaShizuku.binderAlive()) { status = "Shizuku not running"; return; }
-        if (!NovaShizuku.granted()) { status = "Shizuku access not granted"; return; }
+        boolean shizuku = NovaShizuku.binderAlive() && NovaShizuku.granted();
+        if (!shizuku && !NovaAdb.paired(app)) { status = "Needs Shizuku or built-in debugging"; return; }
         File dir = app.getExternalFilesDir(null);
         if (dir == null) { status = "No storage"; return; }
         status = "Finding touchscreen";
