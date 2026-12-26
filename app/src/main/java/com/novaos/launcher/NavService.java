@@ -393,7 +393,8 @@ public class NavService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         live = this;
-        installOutsideWatcher();
+        handler.removeCallbacks(touchWatchRetry);
+        handler.postDelayed(touchWatchRetry, 2000L);
         NovaUpdater.check(this, false);
         if (!focusLoop) { focusLoop = true; handler.postDelayed(focusTicker, 1000L); }
         try { SmartFreeze.sweep(this); } catch (RuntimeException ignored) { }
@@ -2136,6 +2137,8 @@ public class NavService extends AccessibilityService {
 
     @Override public boolean onUnbind(Intent intent) {
         if (live == this) live = null;
+        handler.removeCallbacks(touchWatchRetry);
+        if (touchWatch != null) { touchWatch.stop(); touchWatch = null; }
         publishNavState(KEY_SERVICE_READY, false);
         if (commandReceiverRegistered) {
             try { unregisterReceiver(navCommandReceiver); } catch (RuntimeException ignored) { }
@@ -2209,7 +2212,33 @@ public class NavService extends AccessibilityService {
     private HoldMenu overlayMenu;
     private RippleWave overlayGlow;
     private View outsideWatcher;
-    private volatile float outX, outY;
+    private volatile float outX, outY, holdX, holdY, downX, downY;
+    private TouchWatch touchWatch;
+    private final Runnable touchWatchRetry = new Runnable() {
+        @Override public void run() {
+            if (touchWatch == null) {
+                touchWatch = new TouchWatch(NavService.this, new TouchWatch.Listener() {
+                    @Override public void onDown(float x, float y) {
+                        touching = true; lastInteractMs = android.os.SystemClock.elapsedRealtime();
+                        downX = holdX = x; downY = holdY = y;
+                        handler.removeCallbacks(holdRunnable);
+                        handler.postDelayed(holdRunnable, 650L);
+                    }
+                    @Override public void onMove(float x, float y) {
+                        lastInteractMs = android.os.SystemClock.elapsedRealtime();
+                        float dx = x - downX, dy = y - downY;
+                        if (dx * dx + dy * dy > dp(14) * dp(14)) handler.removeCallbacks(holdRunnable);
+                    }
+                    @Override public void onUp() {
+                        touching = false; lastInteractMs = android.os.SystemClock.elapsedRealtime();
+                        handler.removeCallbacks(holdRunnable);
+                    }
+                });
+            }
+            if (!touchWatch.running()) touchWatch.start();
+            handler.postDelayed(this, 15000L);
+        }
+    };
 
     private boolean holdAllowed() {
         try {
@@ -2227,8 +2256,8 @@ public class NavService extends AccessibilityService {
 
     private void fireHold() {
         android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-        final float x = outX > 0 ? outX : dm.widthPixels / 2f;
-        final float y = outY > 0 ? outY : dm.heightPixels / 2f;
+        final float x = holdX > 0 ? holdX : dm.widthPixels / 2f;
+        final float y = holdY > 0 ? holdY : dm.heightPixels / 2f;
         try {
             android.os.Vibrator v = (android.os.Vibrator) getSystemService(VIBRATOR_SERVICE);
             if (v != null && v.hasVibrator()) v.vibrate(android.os.VibrationEffect.createOneShot(18, 120));
@@ -2329,15 +2358,12 @@ public class NavService extends AccessibilityService {
         if (event == null) return;
         switch (event.getEventType()) {
             case AccessibilityEvent.TYPE_TOUCH_INTERACTION_START:
-                touching = true; lastInteractMs = android.os.SystemClock.elapsedRealtime();
-                handler.removeCallbacks(holdRunnable); handler.postDelayed(holdRunnable, 650L); break;
+                touching = true; lastInteractMs = android.os.SystemClock.elapsedRealtime(); break;
             case AccessibilityEvent.TYPE_TOUCH_INTERACTION_END:
-                touching = false; lastInteractMs = android.os.SystemClock.elapsedRealtime();
-                handler.removeCallbacks(holdRunnable); break;
+                touching = false; lastInteractMs = android.os.SystemClock.elapsedRealtime(); break;
+            case AccessibilityEvent.TYPE_VIEW_CLICKED:
             case AccessibilityEvent.TYPE_VIEW_LONG_CLICKED:
             case AccessibilityEvent.TYPE_VIEW_SCROLLED:
-                handler.removeCallbacks(holdRunnable);
-            case AccessibilityEvent.TYPE_VIEW_CLICKED:
             case AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED:
             case AccessibilityEvent.TYPE_VIEW_SELECTED:
             case AccessibilityEvent.TYPE_VIEW_FOCUSED: lastInteractMs = android.os.SystemClock.elapsedRealtime(); break;

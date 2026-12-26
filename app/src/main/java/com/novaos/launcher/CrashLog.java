@@ -25,6 +25,10 @@ final class CrashLog {
         final Context app = c.getApplicationContext();
         final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+            // The system process itself died; that is not a NOVA fault and is not worth a crash screen.
+            for (Throwable x = e; x != null; x = x.getCause()) {
+                if (x instanceof android.os.DeadSystemException) { if (prev != null) prev.uncaughtException(t, e); return; }
+            }
             try {
                 StringWriter sw = new StringWriter();
                 e.printStackTrace(new PrintWriter(sw));
