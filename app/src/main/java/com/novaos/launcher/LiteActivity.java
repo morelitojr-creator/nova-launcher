@@ -58,6 +58,8 @@ public final class LiteActivity extends Activity {
             DynamicIslandService.ensureConnected(this);
         }
         NavGuardService.start(this);
+        NovaUpdater.setListener(this::build);
+        NovaUpdater.check(this, false);
         build();
     }
 
@@ -80,6 +82,7 @@ public final class LiteActivity extends Activity {
             if (!Settings.canDrawOverlays(this)) { openOverlayPermission(); return; }
             FloatToolsService.openTool(this, "optimizer");
         });
+        row("Updates", NovaUpdater.state(this), false, () -> NovaUpdater.check(this, true));
         row("Shizuku access", NovaShizuku.status(this), NovaShizuku.granted(), () ->
                 NovaShizuku.request(this, this::build));
 

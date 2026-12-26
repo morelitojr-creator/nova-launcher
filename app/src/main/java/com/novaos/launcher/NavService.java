@@ -390,6 +390,7 @@ public class NavService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
+        NovaUpdater.check(this, false);
         if (!focusLoop) { focusLoop = true; handler.postDelayed(focusTicker, 1000L); }
         try { SmartFreeze.sweep(this); } catch (RuntimeException ignored) { }
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);

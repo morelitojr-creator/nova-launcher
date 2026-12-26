@@ -928,6 +928,7 @@ public final class LauncherActivity extends Activity implements
 
     @Override protected void onResume() {
         super.onResume();
+        NovaUpdater.check(this, false);
         CrashLog.showIfAny(this);
         if (prefHtmlHome() != htmlHome) {
             // HTML home toggled in Lite setup while this singleTask activity
