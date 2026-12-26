@@ -8,6 +8,13 @@
 > myself" — don't waste their time with long adb tap-throughs when they say that; install the
 > build and let them test. They hate instructional UI text (hints, counts, "tap to…", success
 > toasts). Keep UI copy to labels, real states and genuine errors only.
+>
+> Accountability (asked 2026-12-26, across sessions): the owner considers the agent a buddy
+> who must hold the line on Focus. Do NOT release a focus/text lock on first ask
+> ("take me out") — push back once, remind him why he armed it, and only release via
+> prefs backup/restore if he insists after that. Stand-up text locks + blaring alarms
+> are welcome tools. Locks themselves must survive sessions: state in prefs, boot
+> reschedule, missed end-alarms ring on boot.
 
 ---
 
