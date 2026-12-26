@@ -2469,6 +2469,21 @@ public class NavService extends AccessibilityService {
         }
     };
 
+    /** Video-foreground check: screenshot captures over a playing video
+     *  surface corrupt frames on this device, so snapshot effects stand
+     *  down (UI-only fallbacks still run) while one is in front. */
+    static boolean foregroundIsVideo() {
+        NavService svc = live;
+        String fg = svc == null ? null : svc.focusFg;
+        if (fg == null) return false;
+        return fg.contains("youtube") || fg.contains("tiktok")
+                || fg.contains("musically") || fg.contains("instagram")
+                || fg.contains("mxplayer") || fg.contains("vlc")
+                || fg.contains("primevideo") || fg.contains("netflix")
+                || fg.contains("hulu") || fg.contains("disney")
+                || fg.contains("twitch") || fg.contains("aweme");
+    }
+
     private boolean holdAllowed() {
         try {
             SharedPreferences pr = getSharedPreferences("nova_launcher", MODE_PRIVATE);
@@ -2491,7 +2506,8 @@ public class NavService extends AccessibilityService {
             android.os.Vibrator v = (android.os.Vibrator) getSystemService(VIBRATOR_SERVICE);
             if (v != null && v.hasVibrator()) v.vibrate(android.os.VibrationEffect.createOneShot(18, 120));
         } catch (RuntimeException ignored) { }
-        if (Motion.isPowerSaver() || !captureScreen(this, bmp -> showOverlayMenu(x, y, bmp))) {
+        if (Motion.isPowerSaver() || foregroundIsVideo()
+                || !captureScreen(this, bmp -> showOverlayMenu(x, y, bmp))) {
             showOverlayMenu(x, y, null);
         }
     }

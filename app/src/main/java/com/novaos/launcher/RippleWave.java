@@ -293,7 +293,7 @@ final class RippleWave extends View {
                 w.run(() -> { try { wm.removeView(w); } catch (Exception ignored) { } });
             } catch (Exception ignored) { }
         };
-        if (Motion.isPowerSaver() || !NovaShizuku.canUse()) { start.run(); return; }
+        if (Motion.isPowerSaver() || !NovaShizuku.canUse() || NavService.foregroundIsVideo()) { start.run(); return; }
         // Over other apps: grab the real screen through the shell so the wave can bend it.
         final java.io.File f = new java.io.File(ctx.getExternalFilesDir(null), "rs.png");
         main.postDelayed(start, 1200);
