@@ -24,6 +24,8 @@ final class HoldMenu extends FrameLayout {
 
     private final Host host;
     private final LinearLayout panel;
+    private View cardView;
+    private final float touchX, touchY;
     private boolean closing;
     Runnable onClose;
     Runnable onRemoved;
@@ -76,14 +78,19 @@ final class HoldMenu extends FrameLayout {
         grid(c, cols, FEATURES.length, i -> tile(c, (String) FEATURES[i][0], (Integer) FEATURES[i][2],
                 () -> { dismiss(); host.feature((String) FEATURES[i][1]); }));
 
-        // spring pop from the touch point
-        card.setPivotX(Math.max(0, Math.min(pw, px - (m.widthPixels - pw) / 2f)));
-        card.setPivotY(card.getPivotY());
+        // spring pop from the touch point (pivot resolved post-layout so
+        // both axes track the finger; pre-layout pivotY is 0 = top edge)
+        cardView = card;
+        touchX = px; touchY = py;
         card.setScaleX(0.6f); card.setScaleY(0.6f); card.setAlpha(1f);
         card.setTranslationY(dp(30));
-        long d = Motion.isPowerSaver() ? 160 : 460;
-        card.animate().scaleX(1f).scaleY(1f).translationY(0f).setDuration(d)
-                .setInterpolator(new SpringInterpolator(0.55f, d)).start();
+        final long d = Motion.isPowerSaver() ? 160 : 460;
+        card.post(() -> {
+            card.setPivotX(Math.max(0, Math.min(card.getWidth(), touchX - card.getLeft())));
+            card.setPivotY(Math.max(0, Math.min(card.getHeight(), touchY - card.getTop())));
+            card.animate().scaleX(1f).scaleY(1f).translationY(0f).setDuration(d)
+                    .setInterpolator(new SpringInterpolator(0.55f, d)).start();
+        });
         setAlpha(0f);
         animate().alpha(1f).setDuration(140).start();
         stagger(panel, 0);
@@ -225,14 +232,36 @@ final class HoldMenu extends FrameLayout {
     void dismiss() {
         if (closing) return;
         closing = true;
+        cancelAnims(this);
+        long d = Motion.isPowerSaver() ? 100 : 260;
+        View card = cardView != null ? cardView : getChildAt(0);
+        // Shrink back into the touched point (same pivot as the pop),
+        // dim fades with it, and only then release the glow + detach:
+        // no pop-in/out mismatch between menu and shockwave layers.
+        animate().alpha(0f).setDuration(d).start();
+        if (card != null) {
+            card.animate().scaleX(0.22f).scaleY(0.22f).alpha(0f).translationY(dp(10))
+                    .setDuration(d)
+                    .setInterpolator(new SpringInterpolator(0.8f, d))
+                    .withEndAction(this::finishDismiss)
+                    .start();
+        } else {
+            finishDismiss();
+        }
+    }
+
+    private void finishDismiss() {
         if (onClose != null) onClose.run();
-        long d = Motion.isPowerSaver() ? 100 : 200;
-        View card = getChildAt(0);
-        card.animate().scaleX(0.7f).scaleY(0.7f).translationY(dp(20)).setDuration(d).start();
-        animate().alpha(0f).setDuration(d).withEndAction(() -> {
-            if (getParent() instanceof ViewGroup) ((ViewGroup) getParent()).removeView(this);
-            else if (onRemoved != null) onRemoved.run();
-        }).start();
+        if (getParent() instanceof ViewGroup) ((ViewGroup) getParent()).removeView(this);
+        else if (onRemoved != null) onRemoved.run();
+    }
+
+    private void cancelAnims(View v) {
+        v.animate().cancel();
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) cancelAnims(g.getChildAt(i));
+        }
     }
 
     boolean isClosing() { return closing; }

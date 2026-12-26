@@ -124,7 +124,7 @@ final class RippleWave extends View {
             @Override public void onAnimationEnd(android.animation.Animator a) {
                 if (!glowStarted) { glowStarted = true; glowTo(1f, 300); }
                 if (!holdGlow) postDelayed(() -> fadeOut(1600), 3000);
-                else if (released) fadeOut(700);
+                else if (released) fadeOut(350);
             }
         });
         anim.start();
@@ -155,7 +155,7 @@ final class RippleWave extends View {
     /** Lets a held glow dissipate (hold menu closed). */
     void release() {
         released = true;
-        if (anim != null && !anim.isRunning()) fadeOut(900);
+        if (anim != null && !anim.isRunning()) fadeOut(350);
     }
 
     private final android.graphics.Path path = new android.graphics.Path();
