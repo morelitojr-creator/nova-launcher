@@ -129,6 +129,29 @@ public final class LiteActivity extends Activity {
                     .putBoolean("qc_solid", !qcSolid).apply();
             build();
         });
+        final boolean liquidFx = getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE)
+                .getBoolean("liquid_fx", true);
+        row("Liquid animation", liquidFx ? "On" : "Off", liquidFx, () -> {
+            getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE).edit()
+                    .putBoolean("liquid_fx", !liquidFx).apply();
+            build();
+        });
+        tileVisibilityRow("Wi-Fi tile", "wifi");
+        tileVisibilityRow("Bluetooth tile", "bluetooth");
+        tileVisibilityRow("Mobile data tile", "data");
+        final int autoFocusH = getSharedPreferences("nova_launcher", MODE_PRIVATE)
+                .getInt("auto_focus_hours", 0);
+        row("Auto-focus limit", autoFocusH == 0 ? "Off" : autoFocusH + "h screen",
+                autoFocusH > 0, () -> {
+            int[] steps = {0, 3, 4, 6};
+            int next = steps[0];
+            for (int i = 0; i < steps.length - 1; i++) {
+                if (autoFocusH == steps[i]) { next = steps[i + 1]; break; }
+            }
+            getSharedPreferences("nova_launcher", MODE_PRIVATE).edit()
+                    .putInt("auto_focus_hours", next).apply();
+            build();
+        });
         final boolean htmlHomePref = getSharedPreferences("nova_home", MODE_PRIVATE)
                 .getBoolean("html_home", true);
         row("HTML home", htmlHomePref ? "On" : "Off", htmlHomePref, () -> {
@@ -354,6 +377,29 @@ public final class LiteActivity extends Activity {
     }
 
     private static final String FOCUS_TASK_PREFS = "nova_focus_task";
+
+    private void tileVisibilityRow(String name, final String tileId) {
+        android.content.SharedPreferences prefs =
+                getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE);
+        final java.util.Set<String> hidden = new java.util.LinkedHashSet<>();
+        String csv = prefs.getString(QuickControls.KEY_HIDDEN, "");
+        if (csv != null && !csv.isEmpty()) {
+            for (String part : csv.split(",")) {
+                if (!part.trim().isEmpty()) hidden.add(part.trim());
+            }
+        }
+        final boolean on = !hidden.contains(tileId);
+        row(name, on ? "On" : "Off", on, () -> {
+            java.util.Set<String> next = new java.util.LinkedHashSet<>(hidden);
+            if (on) next.add(tileId); else next.remove(tileId);
+            prefs.edit().putString(QuickControls.KEY_HIDDEN,
+                    android.text.TextUtils.join(",", next)).apply();
+            Intent qc = new Intent(QuickControls.ACTION_STATE);
+            qc.setPackage(getPackageName());
+            sendBroadcast(qc);
+            build();
+        });
+    }
 
     private String focusSchedulesText() {
         int on = 0;

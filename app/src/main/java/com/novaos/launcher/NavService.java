@@ -850,6 +850,7 @@ public class NavService extends AccessibilityService {
     }
 
     private void ensureBackPreview(final int region) {
+        if (!liquidFx()) return;
         if (backPreview != null || recentsOverlay != null) return;
         showBackPreview(region);
     }
@@ -2494,6 +2495,15 @@ public class NavService extends AccessibilityService {
     /** Video-foreground check: screenshot captures over a playing video
      *  surface corrupt frames on this device, so snapshot effects stand
      *  down (UI-only fallbacks still run) while one is in front. */
+    static String foregroundPkg() {
+        NavService svc = live;
+        return svc == null ? null : svc.focusFg;
+    }
+
+    private boolean liquidFx() {
+        return getSharedPreferences("nova_launcher", MODE_PRIVATE).getBoolean("liquid_fx", true);
+    }
+
     static boolean foregroundIsVideo() {
         NavService svc = live;
         String fg = svc == null ? null : svc.focusFg;
@@ -2537,7 +2547,9 @@ public class NavService extends AccessibilityService {
     private void showOverlayMenu(float x, float y, Bitmap snap) {
         if (overlayMenu != null) return;
         final WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
-        overlayGlow = RippleWave.playOverlaySnap(this, x, y, 0xFF9FD0FF, snap, true, null);
+        overlayGlow = liquidFx()
+                ? RippleWave.playOverlaySnap(this, x, y, 0xFF9FD0FF, snap, true, null)
+                : null;
         final HoldMenu m = new HoldMenu(this, new HoldMenu.Host() {
             @Override public void launchTool(String id) {
                 Intent i = new Intent(NavService.this, "setup".equals(id) ? LiteActivity.class : NovaAppActivity.class)
@@ -2627,12 +2639,49 @@ public class NavService extends AccessibilityService {
         long now = System.currentTimeMillis();
         if (now - lastRemCheckMs < 15000L) return;
         lastRemCheckMs = now;
-        if (reminderView != null || recentsOverlay != null) return;
         try {
+            // Pre-focus heads-up, 5 minutes before a scheduled block.
+            if (reminderView == null && recentsOverlay == null) {
+                SharedPreferences rp = getSharedPreferences("nova_reminders", MODE_PRIVATE);
+                for (FocusSchedule.Item it : FocusSchedule.load(this)) {
+                    if (!it.enabled) continue;
+                    long nxt = FocusSchedule.nextStart(it, now);
+                    long until = nxt - now;
+                    if (until > 0 && until <= 5 * 60000L) {
+                        String key = "fw_" + it.id + "_" + nxt;
+                        if (rp.getLong(key, 0L) <= 0L) {
+                            rp.edit().putLong(key, now).apply();
+                            flyReminder("Focus in 5 min \u00B7 " + it.label);
+                            break;
+                        }
+                    }
+                }
+            }
+            // Overuse auto-focus (optional, Nova Controls): once today's
+            // screen time passes the chosen limit, a 30-min text lock.
+            SharedPreferences lp = getSharedPreferences("nova_launcher", MODE_PRIVATE);
+            int autoH = lp.getInt("auto_focus_hours", 0);
+            if (autoH > 0 && !FocusLock.active(this) && FocusSchedule.textEnd(this) <= now) {
+                String todayKey = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                        .format(new java.util.Date(now));
+                if (!todayKey.equals(lp.getString("auto_focus_date", ""))) {
+                    if (StatsStore.todayScreenSec(this, now) >= autoH * 3600L) {
+                        lp.edit().putString("auto_focus_date", todayKey).apply();
+                        FocusSchedule.startTextLockNow(this, "Screen time limit", 30);
+                    }
+                }
+            }
+            if (reminderView != null || recentsOverlay != null) return;
             for (NovaRemindersPane.Item r : NovaRemindersPane.load(this)) {
                 if (!r.enabled) continue;
                 long last = NovaRemindersPane.lastShown(this, r.text);
-                if (last <= 0 || now - last >= r.intervalMin * 60000L) {
+                boolean due;
+                if (r.onHour) {
+                    due = last <= 0 || (now / 3600000L) > (last / 3600000L);
+                } else {
+                    due = last <= 0 || now - last >= r.intervalMin * 60000L;
+                }
+                if (due) {
                     NovaRemindersPane.setLastShown(this, r.text, now);
                     flyReminder(r.text);
                     break;
@@ -2662,16 +2711,16 @@ public class NavService extends AccessibilityService {
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.LEFT;
         lp.y = dp(110);
+        tv.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        final float textW = tv.getMeasuredWidth();
+        final float startX = Math.max(1, screenWidth);
+        tv.setTranslationX(startX);
         try {
             wm.addView(tv, lp);
         } catch (RuntimeException e) {
             return;
         }
         reminderView = tv;
-        tv.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
-        final float textW = tv.getMeasuredWidth();
-        final float startX = Math.max(1, screenWidth);
-        tv.setTranslationX(startX);
         android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofFloat(
                 startX, -(textW + dp(30)));
         anim.setDuration(5200);
@@ -2746,6 +2795,7 @@ public class NavService extends AccessibilityService {
                 long nowMs = System.currentTimeMillis();
                 if (statsFgPkg != null) {
                     StatsStore.recordForeground(this, statsFgPkg, statsFgSince, nowMs);
+                    StatsStore.recordTransition(this, statsFgPkg, top, nowMs);
                 }
                 StatsStore.recordLaunch(this, top, nowMs);
                 statsFgPkg = top;

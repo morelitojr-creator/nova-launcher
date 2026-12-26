@@ -24,6 +24,7 @@ final class NovaRemindersPane extends NovaToolPane {
         String text = "";
         int intervalMin = 60;
         boolean enabled = true;
+        boolean onHour;
     }
 
     private static final String PREFS = "nova_reminders";
@@ -104,16 +105,22 @@ final class NovaRemindersPane extends NovaToolPane {
             textLp.rightMargin = dp(8);
             row.addView(textView, textLp);
 
-            final TextView interval = deskButton(fmtInterval(it.intervalMin), false);
-            interval.setContentDescription("Interval " + fmtInterval(it.intervalMin));
+            final TextView interval = deskButton(fmtInterval(it.intervalMin, it.onHour), false);
+            interval.setContentDescription("Interval " + fmtInterval(it.intervalMin, it.onHour));
             interval.setOnClickListener(v -> {
-                int next = PRESETS[0];
-                for (int p : PRESETS) {
-                    if (p > it.intervalMin) { next = p; break; }
-                    if (p == PRESETS[PRESETS.length - 1]) next = PRESETS[0];
+                if (!it.onHour && it.intervalMin == 60) {
+                    it.onHour = true;
+                } else {
+                    it.onHour = false;
+                    int next = PRESETS[0];
+                    for (int p : PRESETS) {
+                        if (p > it.intervalMin) { next = p; break; }
+                        if (p == PRESETS[PRESETS.length - 1]) next = PRESETS[0];
+                    }
+                    it.intervalMin = next;
                 }
-                it.intervalMin = next;
-                interval.setText(fmtInterval(next));
+                interval.setText(fmtInterval(it.intervalMin, it.onHour));
+                interval.setContentDescription("Interval " + fmtInterval(it.intervalMin, it.onHour));
                 save(context, items);
             });
             row.addView(interval);
@@ -152,6 +159,10 @@ final class NovaRemindersPane extends NovaToolPane {
         }
     }
 
+    private static String fmtInterval(int minutes, boolean onHour) {
+        return onHour ? "On the hour" : fmtInterval(minutes);
+    }
+
     private static String fmtInterval(int minutes) {
         if (minutes < 60) return minutes + "m";
         int h = minutes / 60;
@@ -187,6 +198,7 @@ final class NovaRemindersPane extends NovaToolPane {
                 it.text = dec(p[0]);
                 it.intervalMin = Math.max(1, Integer.parseInt(p[1]));
                 it.enabled = "1".equals(p[2]);
+                it.onHour = p.length > 3 && "1".equals(p[3]);
                 if (!it.text.isEmpty()) out.add(it);
             } catch (RuntimeException ignored) { }
         }
@@ -196,7 +208,8 @@ final class NovaRemindersPane extends NovaToolPane {
     static void save(Context c, List<Item> items) {
         List<String> lines = new ArrayList<>();
         for (Item it : items) {
-            lines.add(enc(it.text) + "\t" + it.intervalMin + "\t" + (it.enabled ? "1" : "0"));
+            lines.add(enc(it.text) + "\t" + it.intervalMin + "\t" + (it.enabled ? "1" : "0")
+                    + "\t" + (it.onHour ? "1" : "0"));
         }
         prefs(c).edit().putString("items", String.join("\n", lines)).apply();
     }

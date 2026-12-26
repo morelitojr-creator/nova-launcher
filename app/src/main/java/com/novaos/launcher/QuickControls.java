@@ -732,6 +732,16 @@ final class QuickControls {
      * card. {@code fromIndex} skips tiles that were already on screen.
      */
     private void revealTiles(int fromIndex, long startDelay) {
+        if (!prefs(activity).getBoolean("liquid_fx", true)) {
+            for (View cell : tileCells) {
+                cell.animate().cancel();
+                cell.setAlpha(1f);
+                cell.setScaleX(1f);
+                cell.setScaleY(1f);
+                cell.setTranslationY(0f);
+            }
+            return;
+        }
         for (int i = Math.max(0, fromIndex); i < tileCells.size(); i++) {
             View cell = tileCells.get(i);
             cell.animate().cancel();

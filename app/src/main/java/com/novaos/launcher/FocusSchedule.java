@@ -163,6 +163,16 @@ final class FocusSchedule {
         } catch (RuntimeException ignored) { }
     }
 
+    static void startTextLockNow(Context c, String label, int minutes) {
+        Item it = new Item();
+        it.id = 9998;
+        it.mode = 1;
+        it.durMin = minutes;
+        it.label = label;
+        it.enabled = true;
+        beginTextLock(c, it);
+    }
+
     static void completeText(Context c) {
         String label = textLabel(c);
         int mins = prefs(c).getInt("text_dur", 0);

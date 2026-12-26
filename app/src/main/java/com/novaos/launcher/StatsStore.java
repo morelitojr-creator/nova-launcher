@@ -201,6 +201,58 @@ final class StatsStore {
         saveAsync(c);
     }
 
+    static synchronized void recordTransition(Context c, String fromPkg, String toPkg, long atMs) {
+        if (fromPkg == null || toPkg == null || fromPkg.equals(toPkg)) return;
+        JSONObject day = dayLocked(c, atMs);
+        JSONObject trans = day.optJSONObject("transitions");
+        if (trans == null) {
+            trans = new JSONObject();
+            try { day.put("transitions", trans); } catch (Exception ignored) { }
+        }
+        String key = fromPkg + ">" + toPkg;
+        try {
+            trans.put(key, trans.optLong(key, 0L) + 1L);
+        } catch (Exception ignored) { }
+        saveAsync(c);
+    }
+
+    static synchronized long todayScreenSec(Context c, long now) {
+        return dayLocked(c, now).optLong("screenSec", 0L);
+    }
+
+    /** Most likely next package after {@code fromPkg}: {pkg, percent} or null. */
+    static synchronized String[] predictNext(Context c, String fromPkg) {
+        if (fromPkg == null || fromPkg.isEmpty()) return null;
+        JSONObject days = data(c).optJSONObject("days");
+        if (days == null) return null;
+        Map<String, Long> counts = new HashMap<>();
+        long total = 0;
+        Iterator<String> dk = days.keys();
+        while (dk.hasNext()) {
+            JSONObject day = days.optJSONObject(dk.next());
+            JSONObject trans = day == null ? null : day.optJSONObject("transitions");
+            if (trans == null) continue;
+            Iterator<String> tk = trans.keys();
+            while (tk.hasNext()) {
+                String key = tk.next();
+                int sep = key.indexOf('>');
+                if (sep <= 0 || !key.substring(0, sep).equals(fromPkg)) continue;
+                long n = trans.optLong(key, 0L);
+                String to = key.substring(sep + 1);
+                counts.put(to, counts.getOrDefault(to, 0L) + n);
+                total += n;
+            }
+        }
+        if (total <= 0) return null;
+        String best = null;
+        long bestN = -1;
+        for (Map.Entry<String, Long> e : counts.entrySet()) {
+            if (e.getValue() > bestN) { bestN = e.getValue(); best = e.getKey(); }
+        }
+        if (best == null) return null;
+        return new String[]{best, String.valueOf(Math.round(100.0 * bestN / total))};
+    }
+
     static synchronized void recordLaunch(Context c, String pkg, long atMs) {
         if (pkg == null || pkg.isEmpty()) return;
         JSONObject apps = dayLocked(c, atMs).optJSONObject("apps");

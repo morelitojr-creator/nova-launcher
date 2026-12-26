@@ -224,6 +224,14 @@ final class NovaStatsPane extends NovaToolPane {
                 t.plugs + " charges plugged"), weightLp2());
         body.addView(row4, matchWrap());
 
+        String cur = NavService.foregroundPkg();
+        String[] pred = cur == null ? null : StatsStore.predictNext(context, cur);
+        body.addView(section("Next"));
+        body.addView(statCard("Next likely",
+                pred == null ? "\u2014" : labelOf(pred[0]),
+                pred == null ? "open apps to learn" : "after " + labelOf(cur) + " \u00B7 " + pred[1] + "%"),
+                matchWrap());
+
         body.addView(section("Apps"));
         List<Map.Entry<String, long[]>> ranked = new ArrayList<>(t.apps.entrySet());
         ranked.sort((a, b) -> Long.compare(b.getValue()[0], a.getValue()[0]));
