@@ -2201,8 +2201,8 @@ public class NavService extends AccessibilityService {
                                     // snapshot including them shifts the whole
                                     // picture down by the status bar height.
                                     int top = barHeight(c, "status_bar_height");
-                                    int bottom = sw.getHeight() - barHeight(c, "navigation_bar_height");
-                                    if ((top > 0 || bottom < sw.getHeight()) && bottom > top + 100) {
+                                    int bottom = sw.getHeight();
+                                    if (top > 0 && bottom > top + 100) {
                                         out = Bitmap.createBitmap(sw, 0, top, sw.getWidth(), bottom - top);
                                     } else {
                                         out = sw;
