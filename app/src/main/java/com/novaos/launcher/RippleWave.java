@@ -39,11 +39,13 @@ final class RippleWave extends View {
     private float[] mesh, meshOrig;
     private int meshW, meshH, meshForW = -1, meshForH = -1;
 
+    private int[] meshCol;
+
     private void buildMesh(int w, int h) {
-        float cell = NovaTheme.dp(getContext(), 14);
+        float cell = NovaTheme.dp(getContext(), 9);
         meshW = Math.max(8, Math.round(w / cell)); meshH = Math.max(8, Math.round(h / cell));
         int n = (meshW + 1) * (meshH + 1) * 2;
-        mesh = new float[n]; meshOrig = new float[n];
+        mesh = new float[n]; meshOrig = new float[n]; meshCol = new int[(meshW + 1) * (meshH + 1)];
         int k = 0;
         for (int j = 0; j <= meshH; j++) for (int i = 0; i <= meshW; i++) {
             meshOrig[k++] = w * i / (float) meshW;
@@ -52,37 +54,50 @@ final class RippleWave extends View {
         meshForW = w; meshForH = h;
     }
 
-    /** Draws the captured screen with the wave bending it like a water lens. */
+    private static float packet(float u) {
+        float env = u < 0 ? (float) Math.exp(0.42f * u) : (float) Math.exp(-u * u * 3f);
+        return env * (float) Math.sin(2.9f * u);
+    }
+
+    /** Draws the captured screen with a water wave bending and shading it. */
     private void drawRefraction(Canvas c) {
         int w = getWidth(), h = getHeight();
         if (w == 0 || h == 0) return;
         if (meshForW != w || meshForH != h) buildMesh(w, h);
         System.arraycopy(meshOrig, 0, mesh, 0, mesh.length);
+        java.util.Arrays.fill(meshCol, 0xFFFFFFFF);
         float dp = NovaTheme.dp(getContext(), 1);
         for (int r = 0; r < 2; r++) {
-            float lag = r * 0.12f;
+            float lag = r * 0.1f;
             float p = (t - lag) / (1f - lag * 1.2f);
             if (p <= 0f) continue;
             float q = Math.min(1f, p);
             float R = maxR * Math.min(p, 1.04f);
-            float sigma = dp * 34f * (1f - q * 0.45f);
-            float amp = dp * 20f * (float) Math.pow(1f - q, 0.8) * (1f - r * 0.45f);
+            float sigma = dp * (30f - 8f * q);
+            float amp = dp * 52f * (float) Math.pow(1f - q, 0.7) * (1f - r * 0.4f);
             if (amp < 0.3f) continue;
             for (int k = 0; k < mesh.length; k += 2) {
-                int i = (k / 2) % (meshW + 1), j = (k / 2) / (meshW + 1);
+                int vi = k / 2, i = vi % (meshW + 1), j = vi / (meshW + 1);
                 if (i == 0 || j == 0 || i == meshW || j == meshH) continue;
                 float dx = mesh[k] - cx, dy = mesh[k + 1] - cy;
                 float d = (float) Math.sqrt(dx * dx + dy * dy);
                 if (d < 1f) continue;
                 float u = (d - R) / sigma;
-                if (u < -2.2f || u > 2.2f) continue;
-                float g = (float) (Math.exp(-u * u) * Math.sin(u * 2.4f)) ;
-                float off = amp * (g + 0.35f * (float) Math.exp(-u * u * 0.3f) * 0.3f);
+                if (u < -5.5f || u > 1.4f) continue;
+                float g = packet(u);
+                float slope = (packet(u + 0.06f) - g) / 0.06f;
+                float off = amp * g;
                 mesh[k] += dx / d * off;
                 mesh[k + 1] += dy / d * off;
+                float dark = Math.max(0f, -slope) * 0.16f * (1f - q);
+                if (dark > 0.005f) {
+                    int cur = meshCol[vi] & 0xFF;
+                    int v = Math.max(120, Math.min(cur, (int) (255 * (1f - Math.min(0.45f, dark)))));
+                    meshCol[vi] = 0xFF000000 | (v << 16) | (v << 8) | v;
+                }
             }
         }
-        c.drawBitmapMesh(snap, meshW, meshH, mesh, 0, null, 0, null);
+        c.drawBitmapMesh(snap, meshW, meshH, mesh, 0, meshCol, 0, null);
     }
 
     private float t;
@@ -101,14 +116,12 @@ final class RippleWave extends View {
         anim.setInterpolator(new SpringInterpolator(0.74f, dur));
         anim.addUpdateListener(a -> {
             t = (float) a.getAnimatedValue();
-            if (!glowStarted && a.getAnimatedFraction() > 0.4f) { glowStarted = true; glowTo(1f, 600); }
+            
             invalidate();
         });
         anim.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(android.animation.Animator a) {
-                if (!glowStarted) { glowStarted = true; glowTo(1f, 300); }
-                if (!holdGlow) postDelayed(() -> fadeOut(1600), 3000);
-                else if (released) fadeOut(700);
+                fadeOut(1);
             }
         });
         anim.start();
@@ -196,24 +209,24 @@ final class RippleWave extends View {
                 c.drawPath(path, fill);
             }
             ring.setStrokeJoin(Paint.Join.ROUND);
-            // wide soft body of the wave
+            float lineK = snap != null ? 0.25f : 1f;
             ring.setStrokeWidth(w * 1.6f);
-            ring.setColor(((int) (0x1E * strength) << 24) | rgb);
+            ring.setColor(((int) (0x1E * strength * lineK) << 24) | rgb);
             c.drawPath(path, ring);
             // trough: dark thin line just inside (gives depth)
             wobble(r - w * 0.7f, amp, ph, 4 + i);
             ring.setStrokeWidth(Math.max(dp1, w * 0.3f));
-            ring.setColor(((int) (0x2E * strength) << 24));
+            ring.setColor(((int) (0x2E * strength * lineK) << 24));
             c.drawPath(path, ring);
             // crest: bright thin line on the leading edge
             wobble(r + w * 0.15f, amp, ph, 4 + i);
             ring.setStrokeWidth(Math.max(dp1, w * 0.16f));
-            ring.setColor(((int) (0xB0 * strength) << 24) | 0xFFFFFF);
+            ring.setColor(((int) (0xB0 * strength * (snap != null ? 0.3f : 1f)) << 24) | 0xFFFFFF);
             c.drawPath(path, ring);
             // soft specular glint offset outward
             wobble(r + w * 0.5f, amp, ph, 4 + i);
             ring.setStrokeWidth(Math.max(dp1 * 0.8f, w * 0.08f));
-            ring.setColor(((int) (0x60 * strength) << 24) | rgb);
+            ring.setColor(((int) (0x60 * strength * lineK) << 24) | rgb);
             c.drawPath(path, ring);
         }
         // 3) droplets thrown ahead of the wave, decelerating and shrinking
@@ -228,26 +241,6 @@ final class RippleWave extends View {
                 drop.setColor(((int) (0xC0 * (1f - dl)) << 24) | 0xFFFFFF);
                 c.drawCircle(cx + (float) Math.cos(th) * reach, cy + (float) Math.sin(th) * reach, rad, drop);
             }
-        }
-        // 4) edge glow the wave leaves behind
-        if (glowA > 0.003f) {
-            int h = getHeight(), w = getWidth();
-            float gh = h * 0.34f;
-            if (glowForH != h) {
-                glowForH = h;
-                float y0 = glowTop ? 0f : h, y1 = glowTop ? gh : h - gh;
-                edge.setShader(new LinearGradient(0, y0, 0, y1,
-                        new int[]{(0x88 << 24) | rgb, (0x28 << 24) | rgb, rgb}, new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
-            }
-            edge.setAlpha((int) (255 * Math.min(1f, glowA)));
-            if (glowTop) c.drawRect(0, 0, w, gh, edge); else c.drawRect(0, h - gh, w, h, edge);
-            // bright bead where the wave arrived
-            float by = glowTop ? 0 : h;
-            fill.setStyle(Paint.Style.FILL);
-            fill.setShader(new RadialGradient(w / 2f, by, w * 0.55f,
-                    0xFFFFFFFF, 0x00000000 | rgb, Shader.TileMode.CLAMP));
-            fill.setAlpha((int) (0x66 * Math.min(1f, glowA)));
-            c.drawCircle(w / 2f, by, w * 0.55f, fill);
         }
     }
 
