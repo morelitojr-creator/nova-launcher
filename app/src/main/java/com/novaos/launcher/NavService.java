@@ -938,6 +938,21 @@ public class NavService extends AccessibilityService {
                 }
                 return true;
             case MotionEvent.ACTION_UP:
+                if (TouchLockService.isRunning()) {
+                    float udx = event.getRawX() - gestureStartX;
+                    float udy = event.getRawY() - gestureStartY;
+                    boolean unlock = (region == GESTURE_LEFT_EDGE && udx > dp(36))
+                            || (region == GESTURE_RIGHT_EDGE && udx < -dp(36))
+                            || (region == GESTURE_BOTTOM && udy < -dp(36));
+                    if (unlock) {
+                        TouchLockService.stop(this);
+                        adjustingEdge = false;
+                        edgeRegion = -1;
+                        hideEdgeSliders();
+                        hideBackPreview(false);
+                        return true;
+                    }
+                }
                 if (gestureConsumed) {
                     gestureConsumed = false;
                     hideBackPreview(false);

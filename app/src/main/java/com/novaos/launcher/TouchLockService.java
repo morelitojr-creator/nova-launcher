@@ -103,7 +103,7 @@ public final class TouchLockService extends Service {
         root.setFocusable(true);
         final android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
         final float w = dm.widthPixels, h = dm.heightPixels;
-        final float edge = dp(28), unlockDist = dp(56);
+        final float edge = dp(36), unlockDist = dp(36);
         final float[] downX = {0f}, downY = {0f};
         final boolean[] fromEdge = {false};
         root.setOnTouchListener((v, e) -> {
@@ -115,6 +115,7 @@ public final class TouchLockService extends Service {
                             || downY[0] < edge || downY[0] > h - edge;
                     return true;
                 case MotionEvent.ACTION_MOVE:
+                case MotionEvent.ACTION_UP:
                     if (fromEdge[0]) {
                         float dx = e.getRawX() - downX[0];
                         float dy = e.getRawY() - downY[0];
