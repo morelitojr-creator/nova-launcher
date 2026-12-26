@@ -103,7 +103,7 @@ final class RippleWave extends View {
     private float t;
     private ValueAnimator anim, glowAnim;
     private Runnable done;
-    private boolean glowTop, holdGlow, glowStarted, released, finished;
+    private boolean noEdgeGlow, glowTop, holdGlow, glowStarted, released, finished;
     private float glowA;
     private final Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int glowForH = -1;
@@ -180,7 +180,7 @@ final class RippleWave extends View {
         if (snap != null && anim != null && anim.isRunning()) drawRefraction(c);
         else if (snap != null) snap = null;
         // edge glow the wave leaves behind
-        if (glowA > 0.003f) {
+        if (!noEdgeGlow && glowA > 0.003f) {
             int h = getHeight(), w = getWidth();
             float gh = h * 0.34f;
             if (glowForH != h) {
@@ -224,7 +224,7 @@ final class RippleWave extends View {
         if (ctx == null || !Settings.canDrawOverlays(ctx)) return;
         final WindowManager wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
         final RippleWave w = new RippleWave(ctx, x, y, color);
-        w.glowTop = true;
+        w.glowTop = false; w.holdGlow = false; w.noEdgeGlow = true;
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(-1, -1,
                 Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                         : WindowManager.LayoutParams.TYPE_PHONE,

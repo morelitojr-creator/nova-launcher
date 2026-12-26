@@ -301,11 +301,13 @@ public final class IslandOverlayService extends Service {
     private void onPlugIn() {
         if (island == null || Motion.isPowerSaver()) return;
         handler.post(() -> {
-            TouchFx.burst(island, 0xFF2FBE6B);
+            // come out of the bezel, then ripple the screen from the island
+            if (!isIslandHidden() && islandMerged) setIslandMerged(false);
             TouchFx.tick(island, true);
             if (chargingWater != null) chargingWater.splash();
             android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-            RippleWave.playOverlay(IslandOverlayService.this, dm.widthPixels / 2f, dm.heightPixels, 0xFF2FBE6B);
+            RippleWave.playOverlay(IslandOverlayService.this, dm.widthPixels / 2f, restingTop(false) + dp(22), 0xFF2FBE6B);
+            LiquidGlow.show(IslandOverlayService.this, 0xFF2FBE6B);
         });
     }
 
