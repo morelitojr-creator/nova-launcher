@@ -2184,7 +2184,10 @@ public class NavService extends AccessibilityService {
                                 Bitmap hw = Bitmap.wrapHardwareBuffer(r.getHardwareBuffer(), r.getColorSpace());
                                 if (hw != null) {
                                     Bitmap sw = hw.copy(Bitmap.Config.ARGB_8888, false);
-                                    out = Bitmap.createScaledBitmap(sw, Math.max(1, sw.getWidth() / 2), Math.max(1, sw.getHeight() / 2), true);
+                                    // Full size: RippleWave's mesh is built in view
+                                    // coordinates, so a half-size snapshot gets
+                                    // stretched through it (visible height squash).
+                                    out = sw;
                                     hw.recycle();
                                 }
                                 r.getHardwareBuffer().close();
@@ -2263,10 +2266,9 @@ public class NavService extends AccessibilityService {
             android.os.Vibrator v = (android.os.Vibrator) getSystemService(VIBRATOR_SERVICE);
             if (v != null && v.hasVibrator()) v.vibrate(android.os.VibrationEffect.createOneShot(18, 120));
         } catch (RuntimeException ignored) { }
-        // No snapshot refraction for the hold menu: a frozen, wave-warped
-        // backdrop reads as the app picture bending/shrinking. The live
-        // app stays still behind the dim + spring pop + edge glow.
-        showOverlayMenu(x, y, null);
+        if (Motion.isPowerSaver() || !captureScreen(this, bmp -> showOverlayMenu(x, y, bmp))) {
+            showOverlayMenu(x, y, null);
+        }
     }
 
     private void showOverlayMenu(float x, float y, Bitmap snap) {

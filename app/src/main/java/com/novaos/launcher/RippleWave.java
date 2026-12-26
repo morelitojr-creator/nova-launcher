@@ -74,7 +74,7 @@ final class RippleWave extends View {
             float q = Math.min(1f, p);
             float R = maxR * Math.min(p, 1.04f);
             float sigma = dp * (30f - 8f * q);
-            float amp = dp * 52f * (float) Math.pow(1f - q, 0.7) * (1f - r * 0.4f);
+            float amp = dp * 36f * (float) Math.pow(1f - q, 0.7) * (1f - r * 0.4f);
             if (amp < 0.3f) continue;
             for (int k = 0; k < mesh.length; k += 2) {
                 int vi = k / 2, i = vi % (meshW + 1), j = vi / (meshW + 1);
