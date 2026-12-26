@@ -2157,10 +2157,13 @@ public class NavService extends AccessibilityService {
         super.onDestroy();
     }
     private volatile String focusFg;
+    private volatile long lastInteractMs = android.os.SystemClock.elapsedRealtime();
+    private volatile boolean touching;
     private boolean focusLoop;
     private final Runnable focusTicker = new Runnable() {
         @Override public void run() {
-            FocusLock.tick(NavService.this, focusFg);
+            long idle = android.os.SystemClock.elapsedRealtime() - lastInteractMs;
+            FocusLock.tick(NavService.this, focusFg, touching || idle < 60000L);
             handler.postDelayed(this, 1000L);
         }
     };
@@ -2178,6 +2181,17 @@ public class NavService extends AccessibilityService {
 
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null) return;
+        switch (event.getEventType()) {
+            case AccessibilityEvent.TYPE_TOUCH_INTERACTION_START: touching = true; lastInteractMs = android.os.SystemClock.elapsedRealtime(); break;
+            case AccessibilityEvent.TYPE_TOUCH_INTERACTION_END: touching = false; lastInteractMs = android.os.SystemClock.elapsedRealtime(); break;
+            case AccessibilityEvent.TYPE_VIEW_CLICKED:
+            case AccessibilityEvent.TYPE_VIEW_LONG_CLICKED:
+            case AccessibilityEvent.TYPE_VIEW_SCROLLED:
+            case AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED:
+            case AccessibilityEvent.TYPE_VIEW_SELECTED:
+            case AccessibilityEvent.TYPE_VIEW_FOCUSED: lastInteractMs = android.os.SystemClock.elapsedRealtime(); break;
+            default: break;
+        }
         if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 && event.getPackageName() != null) {
             String top = event.getPackageName().toString();

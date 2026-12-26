@@ -83,10 +83,10 @@ final class FocusLock {
 
     /**
      * Called about once a second by NavService. Time only moves while the locked app is in the
-     * foreground with the screen on and unlocked; anything else (home, another app, screen off,
+     * foreground with the screen on and unlocked, and the user is touching it (idle for a minute = paused); anything else (home, another app, screen off,
      * lock screen) leaves the remaining time untouched.
      */
-    static void tick(Context c, String foregroundPkg) {
+    static void tick(Context c, String foregroundPkg, boolean userActive) {
         long now = android.os.SystemClock.elapsedRealtime();
         long last = lastTickMs;
         lastTickMs = now;
@@ -96,7 +96,7 @@ final class FocusLock {
             android.os.PowerManager pm = (android.os.PowerManager) c.getSystemService(Context.POWER_SERVICE);
             android.app.KeyguardManager km = (android.app.KeyguardManager) c.getSystemService(Context.KEYGUARD_SERVICE);
             use = pm != null && pm.isInteractive() && km != null && !km.isKeyguardLocked()
-                    && foregroundPkg != null && foregroundPkg.equals(pkg(c));
+                    && userActive && foregroundPkg != null && foregroundPkg.equals(pkg(c));
         } catch (RuntimeException ignored) { }
         counting = use;
         if (!use || last == 0L) return;
