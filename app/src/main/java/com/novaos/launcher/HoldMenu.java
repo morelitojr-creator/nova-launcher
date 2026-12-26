@@ -25,6 +25,7 @@ final class HoldMenu extends FrameLayout {
     private final Host host;
     private final LinearLayout panel;
     private boolean closing;
+    Runnable onClose;
     private static final Object[][] FEATURES = {
         {"Controls", "qc", R.drawable.ic_nav_controls},
         {"Recents", "recents", R.drawable.ic_nav_recents},
@@ -223,6 +224,7 @@ final class HoldMenu extends FrameLayout {
     void dismiss() {
         if (closing) return;
         closing = true;
+        if (onClose != null) onClose.run();
         long d = Motion.isPowerSaver() ? 100 : 200;
         View card = getChildAt(0);
         card.animate().scaleX(0.7f).scaleY(0.7f).translationY(dp(20)).setDuration(d).start();

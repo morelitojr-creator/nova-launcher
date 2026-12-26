@@ -1055,7 +1055,7 @@ public final class LauncherActivity extends Activity implements
 
     private void showHoldMenu(float x, float y) {
         if (holdMenu != null && holdMenu.getParent() != null && !holdMenu.isClosing()) return;
-        RippleWave.play(root, x, y, 0xFF9FD0FF);
+        final RippleWave glow = RippleWave.play(root, x, y, 0xFF9FD0FF, false, true);
         try { root.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); } catch (Exception ignored) { }
         holdMenu = new HoldMenu(this, new HoldMenu.Host() {
             @Override public void launchTool(String id) {
@@ -1073,6 +1073,7 @@ public final class LauncherActivity extends Activity implements
                 }
             }
         }, x, y);
+        holdMenu.onClose = () -> { if (glow != null) glow.release(); };
         root.addView(holdMenu, new FrameLayout.LayoutParams(-1, -1));
         holdMenu.bringToFront();
     }
