@@ -178,6 +178,12 @@ public final class LiteActivity extends Activity {
             i.putExtra(NovaAppActivity.EXTRA_TOOL, "timer");
             try { startActivity(i); } catch (RuntimeException e) { toast("Can't open schedules"); }
         });
+        row("Touch lock", TouchLockService.isRunning() ? "On" : "Off",
+                TouchLockService.isRunning(), () -> {
+            if (TouchLockService.isRunning()) TouchLockService.stop(this);
+            else TouchLockService.start(this);
+            build();
+        });
         row("Drawer open swipe", LauncherPrefs.swipeOpen(this) + "%", false,
                 () -> cycleSwipe("swipe_open"));
         row("Drawer close swipe", LauncherPrefs.swipeClose(this) + "%", false,

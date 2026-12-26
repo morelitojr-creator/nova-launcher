@@ -133,6 +133,11 @@ public class NavService extends AccessibilityService {
     private View edgeBrightnessSlider, edgeBrightnessFill, edgeVolumeSlider, edgeVolumeFill;
     private boolean adjustingEdge;
     private boolean gestureConsumed;
+    private android.widget.ImageView backPreview;
+    private android.graphics.Bitmap backSnap;
+    private boolean backCaptureInFlight;
+    private int backPreviewRegion = -1;
+    private float backInward;
     private int edgeRegion = -1;
     private SharedPreferences navigationPrefs;
     private float gestureStartX, gestureStartY;
@@ -753,10 +758,122 @@ public class NavService extends AccessibilityService {
         if (edgeVolumeSlider != null) edgeVolumeSlider.setVisibility(View.INVISIBLE);
     }
 
+    // ---- predictive back: the screen leans toward your finger ----
+    // A live snapshot preview follows the inward edge swipe (translate +
+    // slight scale toward that edge). Releasing past the threshold slides
+    // it out and fires Back; releasing early (or holding for the edge
+    // slider) springs it back into place.
+
+    private void ensureBackPreview(final int region) {
+        if (backPreview != null || backCaptureInFlight || backSnap != null) return;
+        if (Build.VERSION.SDK_INT < 30 || recentsOverlay != null) return;
+        backCaptureInFlight = true;
+        try {
+            takeScreenshot(android.view.Display.DEFAULT_DISPLAY, getMainExecutor(),
+                    new AccessibilityService.TakeScreenshotCallback() {
+                        @Override public void onSuccess(AccessibilityService.ScreenshotResult result) {
+                            backCaptureInFlight = false;
+                            android.graphics.Bitmap cropped = null;
+                            try {
+                                android.graphics.Bitmap hw = android.graphics.Bitmap.wrapHardwareBuffer(
+                                        result.getHardwareBuffer(), result.getColorSpace());
+                                if (hw != null) {
+                                    android.graphics.Bitmap full = hw.copy(
+                                            android.graphics.Bitmap.Config.ARGB_8888, false);
+                                    hw.recycle();
+                                    int top = barHeight(NavService.this, "status_bar_height");
+                                    cropped = (top > 0 && full.getHeight() > top + 100)
+                                            ? android.graphics.Bitmap.createBitmap(full, 0, top,
+                                                    full.getWidth(), full.getHeight() - top)
+                                            : full;
+                                }
+                            } catch (Throwable ignored) { }
+                            try { result.getHardwareBuffer().close(); } catch (Throwable ignored) { }
+                            if (cropped != null) {
+                                backSnap = cropped;
+                                showBackPreview(region);
+                                updateBackPreview(region, backInward);
+                            }
+                        }
+                        @Override public void onFailure(int code) {
+                            backCaptureInFlight = false;
+                        }
+                    });
+        } catch (RuntimeException e) {
+            backCaptureInFlight = false;
+        }
+    }
+
+    private void showBackPreview(int region) {
+        if (backPreview != null || backSnap == null || wm == null) return;
+        android.widget.ImageView iv = new android.widget.ImageView(this);
+        iv.setImageBitmap(backSnap);
+        iv.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
+        backPreviewRegion = region;
+        iv.setPivotX(region == GESTURE_LEFT_EDGE ? 0f : Math.max(1, screenWidth));
+        iv.setPivotY(Math.max(1, screenHeight) / 2f);
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(-1, -1,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                PixelFormat.TRANSLUCENT);
+        try {
+            wm.addView(iv, lp);
+            backPreview = iv;
+        } catch (RuntimeException e) { }
+    }
+
+    private void updateBackPreview(int region, float inwardPx) {
+        android.widget.ImageView iv = backPreview;
+        if (iv == null) return;
+        float prog = Math.max(0f, Math.min(1f, inwardPx / dp(140)));
+        float dir = region == GESTURE_LEFT_EDGE ? 1f : -1f;
+        iv.setTranslationX(dir * Math.min(inwardPx * 0.55f, dp(190)));
+        float s = 1f - 0.07f * prog;
+        iv.setScaleX(s);
+        iv.setScaleY(s);
+        iv.setAlpha(1f - 0.15f * prog);
+    }
+
+    private void hideBackPreview(boolean complete) {
+        final android.widget.ImageView iv = backPreview;
+        final android.graphics.Bitmap b = backSnap;
+        backPreview = null;
+        backSnap = null;
+        backCaptureInFlight = false;
+        if (iv == null) {
+            if (b != null) { try { b.recycle(); } catch (RuntimeException ignored) { } }
+            return;
+        }
+        iv.animate().cancel();
+        if (complete) {
+            float dir = backPreviewRegion == GESTURE_LEFT_EDGE ? 1f : -1f;
+            iv.animate().translationX(dir * Math.max(1, screenWidth) * 0.45f).alpha(0f)
+                    .setDuration(170)
+                    .withEndAction(() -> removeBackPreview(iv, b)).start();
+        } else {
+            iv.animate().translationX(0f).scaleX(1f).scaleY(1f).alpha(1f)
+                    .setInterpolator(new SpringInterpolator(0.8f, 320L))
+                    .setDuration(320)
+                    .withEndAction(() -> removeBackPreview(iv, b)).start();
+        }
+    }
+
+    private void removeBackPreview(android.widget.ImageView iv, android.graphics.Bitmap b) {
+        if (wm != null && iv != null) {
+            try { wm.removeView(iv); } catch (RuntimeException ignored) { }
+        }
+        if (b != null) { try { b.recycle(); } catch (RuntimeException ignored) { } }
+    }
+
     private boolean handleGesture(MotionEvent event, int region) {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 gestureConsumed = false;
+                backCaptureInFlight = false;
+                backInward = 0f;
                 gestureStartX = event.getRawX();
                 gestureStartY = event.getRawY();
                 gestureDownTime = System.currentTimeMillis();
@@ -779,11 +896,17 @@ public class NavService extends AccessibilityService {
                     float inward = region == GESTURE_LEFT_EDGE
                             ? event.getRawX() - gestureStartX
                             : gestureStartX - event.getRawX();
+                    backInward = inward;
+                    if (!adjustingEdge && !gestureConsumed && recentsOverlay == null && inward > dp(12)) {
+                        ensureBackPreview(region);
+                        updateBackPreview(region, inward);
+                    }
                     if (adjustingEdge && inward > dp(48)) {
                         // Pulled inward mid-hold: this is a Back swipe, not an adjustment.
                         adjustingEdge = false;
                         edgeRegion = -1;
                         hideEdgeSliders();
+                        hideBackPreview(true);
                         gestureConsumed = true;
                         if (recentsOverlay == null) performGlobalAction(GLOBAL_ACTION_BACK);
                     } else if (!adjustingEdge && !gestureConsumed
@@ -794,6 +917,7 @@ public class NavService extends AccessibilityService {
                         adjustingEdge = true;
                         edgeRegion = region;
                         showEdgeSlider(region);
+                        hideBackPreview(false);
                     }
                     if (adjustingEdge && region == edgeRegion) {
                         applyEdgeValue(event.getRawY());
@@ -803,6 +927,7 @@ public class NavService extends AccessibilityService {
             case MotionEvent.ACTION_UP:
                 if (gestureConsumed) {
                     gestureConsumed = false;
+                    hideBackPreview(false);
                     return true;
                 }
                 if (adjustingEdge) {
@@ -829,8 +954,10 @@ public class NavService extends AccessibilityService {
                 if (recentsOverlay != null && region != GESTURE_BOTTOM) {
                     // Recents is up: sideways edge swipes scroll it, they never go Back.
                 } else if (region == GESTURE_LEFT_EDGE && dx > threshold) {
+                    hideBackPreview(true);
                     performGlobalAction(GLOBAL_ACTION_BACK);
                 } else if (region == GESTURE_RIGHT_EDGE && dx < -threshold) {
+                    hideBackPreview(true);
                     performGlobalAction(GLOBAL_ACTION_BACK);
                 } else if (region == GESTURE_BOTTOM && dy < -threshold) {
                     // Quick swipe up: Home. Swipe up and pause: Recents.
@@ -840,12 +967,14 @@ public class NavService extends AccessibilityService {
                 } else if (region == GESTURE_BOTTOM && dy > threshold) {
                     if (recentsOverlay == null) performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
                 }
+                hideBackPreview(false);
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 adjustingEdge = false;
                 gestureConsumed = false;
                 edgeRegion = -1;
                 hideEdgeSliders();
+                hideBackPreview(false);
                 return true;
             default:
                 return true;
@@ -2112,6 +2241,7 @@ public class NavService extends AccessibilityService {
     private void removeGestureWindows() {
         adjustingEdge = false;
         gestureConsumed = false;
+        hideBackPreview(false);
         edgeRegion = -1;
         if (wm != null) {
             for (View slider : new View[]{edgeBrightnessSlider, edgeVolumeSlider}) {
@@ -2310,6 +2440,7 @@ public class NavService extends AccessibilityService {
                     case "recents": sendCommand(NavService.this, NAV_RECENTS); break;
                     case "shot": handler.postDelayed(() -> sendCommand(NavService.this, NAV_SCREENSHOT), 400); break;
                     case "game": GameMode.setEnabled(NavService.this, !GameMode.enabled(NavService.this)); break;
+                    case "touchlock": TouchLockService.start(NavService.this); break;
                     default:
                         try { startActivity(new Intent(NavService.this, LiteActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (RuntimeException ignored) { }
                 }
