@@ -9,13 +9,20 @@ import android.view.Surface;
 import android.view.WindowManager;
 
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.RandomAccessFile;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Real finger tracking over every app, via Shizuku: a shell-side `getevent` writes touch events to a
- * private file that is tailed here. Gives exact down/move/up and coordinates, which accessibility cannot.
+ * Real finger tracking over every app, via Shizuku: a shell-side `getevent` writes touch events to
+ * private files that are tailed here. Gives exact down/move/up and coordinates, which accessibility cannot.
+ * Records from every direct touchscreen candidate (some devices expose two, e.g. a raw panel
+ * device plus a vendor ts device): whichever stream actually reports finger events drives the
+ * listener, each mapped with its own coordinate range.
  */
 final class TouchWatch {
     interface Listener {
@@ -27,13 +34,24 @@ final class TouchWatch {
     private static final Pattern RANGE = Pattern.compile("\\b(0035|0036)\\s*:\\s*value\\s+-?\\d+,\\s*min\\s+(-?\\d+),\\s*max\\s+(\\d+)");
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
+    private static final class Stream {
+        String dev;
+        String name = "";
+        int maxX, maxY;
+        File file;
+        RandomAccessFile raf;
+        long pos;
+        final StringBuilder pending = new StringBuilder();
+        int rx, ry, slot;
+        boolean down, wasDown, moved;
+    }
+
     private final Context app;
     private final Listener l;
     private volatile boolean running;
     private volatile boolean starting;
     private Thread reader;
-    private int maxX, maxY;
-    private File file;
+    private final List<Stream> streams = new ArrayList<>();
 
     TouchWatch(Context c, Listener l) {
         this.app = c.getApplicationContext();
@@ -53,67 +71,91 @@ final class TouchWatch {
         File dir = app.getExternalFilesDir(null);
         if (dir == null) { status = "No storage"; return; }
         status = "Finding touchscreen";
-        file = new File(dir, "touch.log");
         starting = true;
         NovaShizuku.exec(app, "getevent -p", (ok, out) -> {
             if (!ok || out == null) { starting = false; status = "Shizuku shell not ready"; return; }
-            String dev = null, cur = null, curName = "";
-            int mx = 0, my = 0, tx = 0, ty = 0;
-            boolean hx = false, hy = false;
-            long bestScore = -1;
-            for (String line : out.split("\n")) {
-                String t = line.trim();
-                if (t.startsWith("add device")) {
-                    if (cur != null && hx && hy) {
-                        long sc = deviceScore(cur, curName, tx, ty);
-                        if (sc > bestScore) { bestScore = sc; dev = cur; mx = tx; my = ty; }
-                    }
-                    int i = t.indexOf("/dev/input/");
-                    cur = i >= 0 ? t.substring(i).trim() : null;
-                    curName = "";
-                    hx = hy = false; tx = ty = 0;
-                    continue;
-                }
-                if (t.startsWith("name:")) {
-                    curName = t.substring(5).trim().toLowerCase(java.util.Locale.US);
-                    continue;
-                }
-                Matcher m = RANGE.matcher(line);
-                if (m.find()) {
-                    if ("0035".equals(m.group(1))) { hx = true; tx = Integer.parseInt(m.group(3)); }
-                    else { hy = true; ty = Integer.parseInt(m.group(3)); }
-                }
+            List<Stream> found = parseDevices(out);
+            if (found.isEmpty()) { starting = false; status = "No touchscreen found"; return; }
+            streams.clear();
+            for (int i = 0; i < found.size(); i++) {
+                Stream st = found.get(i);
+                st.file = new File(dir, "touch" + i + ".log");
+                streams.add(st);
             }
-            if (cur != null && hx && hy) {
-                long sc = deviceScore(cur, curName, tx, ty);
-                if (sc > bestScore) { dev = cur; mx = tx; my = ty; }
-            }
-            if (dev == null || mx <= 0 || my <= 0) { starting = false; status = "No touchscreen found"; return; }
-            maxX = mx; maxY = my;
-            launch(dev);
+            launch();
         });
     }
 
-    /** Real touch panels win: name hints first, then largest ABS range.
-     *  (Picking the first ABS device can silently pick a non-touch
-     *  input device, after which the hold menu simply never fires.) */
-    private static long deviceScore(String path, String name, int x, int y) {
-        long sc = (long) x * (long) y;
-        String n = (name == null ? "" : name) + " " + (path == null ? "" : path);
+    private static List<Stream> parseDevices(String out) {
+        List<Stream> found = new ArrayList<>();
+        String cur = null, curName = "";
+        int tx = 0, ty = 0;
+        boolean hx = false, hy = false, direct = false, btnTouch = false;
+        for (String line : out.split("\n")) {
+            String t = line.trim();
+            if (t.startsWith("add device")) {
+                addCandidate(found, cur, curName, tx, ty, hx, hy, direct, btnTouch);
+                int i = t.indexOf("/dev/input/");
+                cur = i >= 0 ? t.substring(i).trim() : null;
+                curName = "";
+                hx = hy = direct = btnTouch = false; tx = ty = 0;
+                continue;
+            }
+            if (t.startsWith("name:")) {
+                curName = t.substring(5).trim().toLowerCase(Locale.US);
+                continue;
+            }
+            if (t.contains("INPUT_PROP_DIRECT")) direct = true;
+            if (t.contains("014a")) btnTouch = true;
+            Matcher m = RANGE.matcher(line);
+            if (m.find()) {
+                if ("0035".equals(m.group(1))) { hx = true; tx = Integer.parseInt(m.group(3)); }
+                else { hy = true; ty = Integer.parseInt(m.group(3)); }
+            }
+        }
+        addCandidate(found, cur, curName, tx, ty, hx, hy, direct, btnTouch);
+        found.sort((a, b) -> Long.compare(deviceScore(b), deviceScore(a)));
+        while (found.size() > 2) found.remove(found.size() - 1);
+        return found;
+    }
+
+    private static void addCandidate(List<Stream> out, String path, String name,
+                                     int tx, int ty, boolean hx, boolean hy,
+                                     boolean direct, boolean btnTouch) {
+        if (path == null || !hx || !hy || !direct || !btnTouch || tx <= 0 || ty <= 0) return;
+        Stream st = new Stream();
+        st.dev = path;
+        st.name = name == null ? "" : name;
+        st.maxX = tx;
+        st.maxY = ty;
+        out.add(st);
+    }
+
+    /** Real touch panels win: name hints first, then largest ABS range. */
+    private static long deviceScore(Stream st) {
+        long sc = (long) st.maxX * (long) st.maxY;
+        String n = st.name + " " + st.dev;
         if (n.contains("touch") || n.contains("fts") || n.contains("goodix")
                 || n.contains("syna") || n.contains("ilitek") || n.contains("capacitive")
                 || n.contains("nvt") || n.contains("tcm") || n.contains("gt9")
-                || n.contains("focal")) {
+                || n.contains("focal") || n.contains("vivo_ts")) {
             sc += 1L << 40;
         }
         return sc;
     }
 
-    private void launch(String dev) {
-        String f = file.getAbsolutePath();
-        String cmd = "pkill -f 'getevent -t' >/dev/null 2>&1; : > '" + f + "'; "
-                + "setsid sh -c \"exec getevent -t " + dev + " > '" + f + "' 2>/dev/null\" >/dev/null 2>&1 &";
-        NovaShizuku.exec(app, cmd, (ok, out) -> {
+    private void launch() {
+        // NOTE: 'getevent -[t]' — the bracket keeps pkill from matching (and
+        // killing) this very shell, whose own command line contains the
+        // pattern string. Plain 'getevent -t' self-terminates the launcher.
+        StringBuilder cmd = new StringBuilder("pkill -f 'getevent -[t]' >/dev/null 2>&1; ");
+        for (Stream st : streams) {
+            String f = st.file.getAbsolutePath();
+            cmd.append(": > '").append(f).append("'; ");
+            cmd.append("setsid sh -c \"exec getevent -t ").append(st.dev)
+                    .append(" > '").append(f).append("' 2>/dev/null\" >/dev/null 2>&1 & ");
+        }
+        NovaShizuku.exec(app, cmd.toString(), (ok, out) -> {
             starting = false;
             if (!ok) { status = "Couldn't start reader"; return; }
             running = true;
@@ -127,94 +169,109 @@ final class TouchWatch {
     void stop() {
         running = false;
         starting = false;
-        if (NovaShizuku.canUse()) NovaShizuku.exec(app, "pkill -f 'getevent -t' >/dev/null 2>&1", null);
+        if (NovaShizuku.canUse()) NovaShizuku.exec(app, "pkill -f 'getevent -[t]' >/dev/null 2>&1", null);
     }
 
     private void loop() {
-        RandomAccessFile raf = null;
-        long pos = 0;
-        StringBuilder pending = new StringBuilder();
-        int rx = 0, ry = 0, slot = 0;
-        boolean down = false, wasDown = false, moved = false;
         long lastByteMs = System.currentTimeMillis();
         try {
             while (running) {
-                if (raf == null) {
-                    try { raf = new RandomAccessFile(file, "r"); } catch (Exception e) { Thread.sleep(500); continue; }
-                }
-                long len = raf.length();
-                if (len < pos) pos = 0;
-                if (len == pos) {
-                    if (System.currentTimeMillis() - lastByteMs > 60000L) break;
-                    Thread.sleep(25); continue;
-                }
-                int n = (int) Math.min(len - pos, 65536);
-                byte[] buf = new byte[n];
-                raf.seek(pos);
-                int got = raf.read(buf);
-                if (got <= 0) { Thread.sleep(25); continue; }
-                pos += got;
-                lastByteMs = System.currentTimeMillis();
-                if (pos > 6L * 1024 * 1024) {
-                    // keep the log small: truncate in place (shell keeps appending at its own offset)
-                    NovaShizuku.exec(app, ": > '" + file.getAbsolutePath() + "'", null);
-                }
-                pending.append(new String(buf, 0, got, "US-ASCII"));
-                int nl;
-                while ((nl = pending.indexOf("\n")) >= 0) {
-                    String line = pending.substring(0, nl);
-                    pending.delete(0, nl + 1);
-                    int rb = line.indexOf(']');
-                    if (rb < 0) continue;
-                    String[] p = line.substring(rb + 1).trim().split("\\s+");
-                    if (p.length > 3 && p[0].endsWith(":")) p = java.util.Arrays.copyOfRange(p, 1, p.length);
-                    if (p.length < 3) continue;
-                    int type, code;
-                    long val;
-                    try {
-                        type = Integer.parseInt(p[0], 16);
-                        code = Integer.parseInt(p[1], 16);
-                        val = Long.parseLong(p[2], 16);
-                    } catch (NumberFormatException e) { continue; }
-                    if (type == 3) {
-                        if (code == 0x2f) slot = (int) val;
-                        else if (slot == 0 && code == 0x35) { rx = (int) val; moved = true; }
-                        else if (slot == 0 && code == 0x36) { ry = (int) val; moved = true; }
-                        else if (slot == 0 && code == 0x39) { down = val != 0xFFFFFFFFL; }
-                    } else if (type == 1 && code == 0x14a) {
-                        down = val != 0;
-                    } else if (type == 0 && code == 0) {
-                        if (down && !wasDown) {
-                            status = "Tracking";
-                            float[] xy = map(rx, ry);
-                            final float x = xy[0], y = xy[1];
-                            MAIN.post(() -> l.onDown(x, y));
-                        } else if (down && moved) {
-                            float[] xy = map(rx, ry);
-                            final float x = xy[0], y = xy[1];
-                            MAIN.post(() -> l.onMove(x, y));
-                        } else if (!down && wasDown) {
-                            MAIN.post(l::onUp);
-                        }
-                        wasDown = down;
-                        moved = false;
+                boolean anyBytes = false;
+                for (Stream st : streams) {
+                    if (tail(st)) {
+                        anyBytes = true;
+                        lastByteMs = System.currentTimeMillis();
                     }
                 }
+                if (anyBytes) continue;
+                if (System.currentTimeMillis() - lastByteMs > 60000L) break;
+                Thread.sleep(25);
             }
         } catch (Exception ignored) {
         } finally {
             running = false;
-            try { if (raf != null) raf.close(); } catch (Exception ignored) { }
+            for (Stream st : streams) {
+                try { if (st.raf != null) st.raf.close(); } catch (Exception ignored) { }
+                st.raf = null;
+            }
         }
     }
 
-    private float[] map(int rx, int ry) {
+    private boolean tail(Stream st) throws Exception {
+        if (st.raf == null) {
+            try { st.raf = new RandomAccessFile(st.file, "r"); }
+            catch (Exception e) { return false; }
+        }
+        long len = st.raf.length();
+        if (len < st.pos) st.pos = 0;
+        if (len == st.pos) return false;
+        int n = (int) Math.min(len - st.pos, 65536);
+        byte[] buf = new byte[n];
+        st.raf.seek(st.pos);
+        int got = st.raf.read(buf);
+        if (got <= 0) return false;
+        st.pos += got;
+        if (st.pos > 6L * 1024 * 1024) {
+            NovaShizuku.exec(app, ": > '" + st.file.getAbsolutePath() + "'", null);
+        }
+        st.pending.append(new String(buf, 0, got, "US-ASCII"));
+        int nl;
+        while ((nl = st.pending.indexOf("\n")) >= 0) {
+            String line = st.pending.substring(0, nl);
+            st.pending.delete(0, nl + 1);
+            parseLine(st, line);
+        }
+        return true;
+    }
+
+    private void parseLine(Stream st, String line) {
+        int rb = line.indexOf(']');
+        if (rb < 0) return;
+        String[] p = line.substring(rb + 1).trim().split("\\s+");
+        if (p.length > 3 && p[0].endsWith(":")) p = java.util.Arrays.copyOfRange(p, 1, p.length);
+        if (p.length < 3) return;
+        int type, code;
+        long val;
+        try {
+            type = Integer.parseInt(p[0], 16);
+            code = Integer.parseInt(p[1], 16);
+            val = Long.parseLong(p[2], 16);
+        } catch (NumberFormatException e) { return; }
+        if (type == 3) {
+            if (code == 0x2f) st.slot = (int) val;
+            else if (st.slot == 0 && code == 0x35) { st.rx = (int) val; st.moved = true; }
+            else if (st.slot == 0 && code == 0x36) { st.ry = (int) val; st.moved = true; }
+            else if (st.slot == 0 && code == 0x39) { st.down = val != 0xFFFFFFFFL; }
+        } else if (type == 1 && code == 0x14a) {
+            st.down = val != 0;
+        } else if (type == 0 && code == 0) {
+            if (st.down && !st.wasDown) {
+                status = "Tracking";
+                float[] xy = map(st, st.rx, st.ry);
+                final float x = xy[0], y = xy[1];
+                MAIN.post(() -> l.onDown(x, y));
+            } else if (st.down && st.moved) {
+                float[] xy = map(st, st.rx, st.ry);
+                final float x = xy[0], y = xy[1];
+                MAIN.post(() -> l.onMove(x, y));
+            } else if (!st.down && st.wasDown) {
+                boolean anyDown = false;
+                for (Stream o : streams) anyDown |= o.down;
+                if (!anyDown) MAIN.post(l::onUp);
+            }
+            st.wasDown = st.down;
+            st.moved = false;
+        }
+    }
+
+    private float[] map(Stream st, int rx, int ry) {
         WindowManager wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
         Display d = wm.getDefaultDisplay();
         Point real = new Point();
         d.getRealSize(real);
         int pw = Math.min(real.x, real.y), ph = Math.max(real.x, real.y);
-        float fx = rx / (float) maxX, fy = ry / (float) maxY;
+        float fx = st.maxX > 0 ? rx / (float) st.maxX : 0f;
+        float fy = st.maxY > 0 ? ry / (float) st.maxY : 0f;
         switch (d.getRotation()) {
             case Surface.ROTATION_90: return new float[]{fy * ph, (1f - fx) * pw};
             case Surface.ROTATION_180: return new float[]{(1f - fx) * pw, (1f - fy) * ph};
