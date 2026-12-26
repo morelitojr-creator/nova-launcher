@@ -145,9 +145,9 @@ final class TouchWatch {
     }
 
     private void launch() {
-        // NOTE: 'getevent -[t]' — the bracket keeps pkill from matching (and
-        // killing) this very shell, whose own command line contains the
-        // pattern string. Plain 'getevent -t' self-terminates the launcher.
+        // Kill previous readers by exact process name (-x): -f patterns
+        // match this very sh -c command line (it contains the launch text)
+        // and SIGTERM the launcher shell itself (exit=143).
         // The app creates + world-writes the log files itself: the shell
         // user service runs in this app's mount namespace, where shell-side
         // truncation/creation in our files dir can fail (non-zero exit).
@@ -162,7 +162,7 @@ final class TouchWatch {
                 android.system.Os.chmod(err.getAbsolutePath(), 0666);
             } catch (Exception ignored) { }
         }
-        StringBuilder cmd = new StringBuilder("/system/bin/pkill -f 'getevent -[t]' >/dev/null 2>&1; ");
+        StringBuilder cmd = new StringBuilder("/system/bin/pkill -x getevent >/dev/null 2>&1; ");
         for (Stream st : streams) {
             String f = st.file.getAbsolutePath();
             // Plain backgrounded getevent (orphaned to init when the
@@ -191,7 +191,7 @@ final class TouchWatch {
     void stop() {
         running = false;
         starting = false;
-        if (NovaShizuku.canUse()) NovaShizuku.exec(app, "/system/bin/pkill -f 'getevent -[t]' >/dev/null 2>&1", null);
+        if (NovaShizuku.canUse()) NovaShizuku.exec(app, "/system/bin/pkill -x getevent >/dev/null 2>&1", null);
     }
 
     private void loop() {
