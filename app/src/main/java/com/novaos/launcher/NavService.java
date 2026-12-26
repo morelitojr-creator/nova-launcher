@@ -776,6 +776,13 @@ public class NavService extends AccessibilityService {
         private float pullPx, fingerY, slideY;
         private boolean fromLeft = true;
         private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+        private final android.graphics.Paint edgePaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path edgePath = new android.graphics.Path();
+
+        {
+            edgePaint.setStyle(android.graphics.Paint.Style.FILL);
+            edgePaint.setColor(0xFF000000);
+        }
 
         BackBlobView(android.content.Context c) { super(c); }
 
@@ -818,9 +825,32 @@ public class NavService extends AccessibilityService {
         }
 
         @Override protected void onDraw(android.graphics.Canvas canvas) {
-            if (bmp != null && verts != null) {
-                canvas.drawBitmapMesh(bmp, MW, MH, verts, 0, null, 0, paint);
+            if (bmp == null || verts == null) return;
+            // Solid black wedge between the bezel and the bulged edge:
+            // the "handle" being pulled, instead of a see-through gap.
+            int cols = MW + 1;
+            edgePath.reset();
+            if (fromLeft) {
+                edgePath.moveTo(verts[0], verts[1]);
+                for (int j = 1; j <= MH; j++) {
+                    int idx = (j * cols) * 2;
+                    edgePath.lineTo(verts[idx], verts[idx + 1]);
+                }
+                edgePath.lineTo(0, getHeight());
+                edgePath.lineTo(0, 0);
+            } else {
+                int topIdx = MW * 2;
+                edgePath.moveTo(verts[topIdx], verts[topIdx + 1]);
+                for (int j = 1; j <= MH; j++) {
+                    int idx = (j * cols + MW) * 2;
+                    edgePath.lineTo(verts[idx], verts[idx + 1]);
+                }
+                edgePath.lineTo(getWidth(), getHeight());
+                edgePath.lineTo(getWidth(), 0);
             }
+            edgePath.close();
+            canvas.drawPath(edgePath, edgePaint);
+            canvas.drawBitmapMesh(bmp, MW, MH, verts, 0, null, 0, paint);
         }
     }
 
