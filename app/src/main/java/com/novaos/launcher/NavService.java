@@ -2167,7 +2167,16 @@ public class NavService extends AccessibilityService {
     }
     static volatile NavService live;
 
-    /** Grabs the current screen (Android 11+) as a half-size bitmap; false if unavailable. */
+    private static int barHeight(Context c, String name) {
+        try {
+            int id = c.getResources().getIdentifier(name, "dimen", "android");
+            return id > 0 ? c.getResources().getDimensionPixelSize(id) : 0;
+        } catch (RuntimeException e) {
+            return 0;
+        }
+    }
+
+    /** Grabs the current screen (Android 11+) as a full-size bitmap; false if unavailable. */
     static boolean captureScreen(final Context c, final java.util.function.Consumer<Bitmap> cb) {
         final NavService svc = live;
         if (svc == null || Build.VERSION.SDK_INT < 30) return false;
@@ -2187,7 +2196,17 @@ public class NavService extends AccessibilityService {
                                     // Full size: RippleWave's mesh is built in view
                                     // coordinates, so a half-size snapshot gets
                                     // stretched through it (visible height squash).
-                                    out = sw;
+                                    // Crop the status/nav bars: the wave window
+                                    // lives in the content area below them, and a
+                                    // snapshot including them shifts the whole
+                                    // picture down by the status bar height.
+                                    int top = barHeight(c, "status_bar_height");
+                                    int bottom = sw.getHeight() - barHeight(c, "navigation_bar_height");
+                                    if ((top > 0 || bottom < sw.getHeight()) && bottom > top + 100) {
+                                        out = Bitmap.createBitmap(sw, 0, top, sw.getWidth(), bottom - top);
+                                    } else {
+                                        out = sw;
+                                    }
                                     hw.recycle();
                                 }
                                 r.getHardwareBuffer().close();
