@@ -69,10 +69,12 @@ final class AppCatalog {
 
     private static final Object[][] TOOLS = {
         {"Notes", "notes", R.drawable.ic_app_notes},
+        {"Reminders", "reminders", R.drawable.ic_reminder},
         {"Calculator", "calculator", R.drawable.ic_app_calc},
         {"Archive", "archive", R.drawable.ic_app_archive},
         {"Albums", "albums", R.drawable.ic_app_albums},
         {"Optimizer", "optimizer", R.drawable.ic_app_optimizer},
+        {"Statistics", "stats", R.drawable.ic_stats},
         {"Clock", "timer", R.drawable.ic_timer},
         {"Search", "search", R.drawable.ic_search},
         {"Music", "music", R.drawable.ic_note},

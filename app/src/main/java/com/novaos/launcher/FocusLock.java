@@ -79,6 +79,9 @@ final class FocusLock {
     /** Focus finished: clear the lock and blast the alarm at max volume. */
     private static void complete(Context c) {
         String doneLabel = label(c);
+        long mins = prefs(c).getLong("dur", 0L) / 60000L;
+        StatsStore.recordFocusCompleted(c, System.currentTimeMillis(), mins,
+                StatsStore.looksLikeExercise(doneLabel, pkg(c)));
         clear(c);
         try {
             Intent i = new Intent(c, AlarmRingService.class);

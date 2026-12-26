@@ -419,6 +419,17 @@ public class NavService extends AccessibilityService {
                     PERMISSION_NAV_COMMAND, null);
             commandReceiverRegistered = true;
         } catch (RuntimeException ignored) { }
+        if (!statsReceiverRegistered) {
+            try {
+                IntentFilter sf = new IntentFilter();
+                sf.addAction(Intent.ACTION_SCREEN_ON);
+                sf.addAction(Intent.ACTION_SCREEN_OFF);
+                sf.addAction(Intent.ACTION_USER_PRESENT);
+                sf.addAction(Intent.ACTION_POWER_CONNECTED);
+                registerReceiver(statsReceiver, sf);
+                statsReceiverRegistered = true;
+            } catch (RuntimeException ignored) { }
+        }
         publishNavState(KEY_SERVICE_READY, true);
         if (!hasBar() && gestureBottomZone == null) rebuildNavigationUi();
         NavGuardService.start(this);
@@ -2351,6 +2362,11 @@ public class NavService extends AccessibilityService {
             try { unregisterReceiver(navCommandReceiver); } catch (RuntimeException ignored) { }
             commandReceiverRegistered = false;
         }
+        if (statsReceiverRegistered) {
+            try { unregisterReceiver(statsReceiver); } catch (RuntimeException ignored) { }
+            statsReceiverRegistered = false;
+        }
+        StatsStore.flush(this);
         if (navigationPrefs != null) navigationPrefs.unregisterOnSharedPreferenceChangeListener(navigationStyleListener);
         navigationPrefs = null;
         removeBar();
@@ -2363,6 +2379,11 @@ public class NavService extends AccessibilityService {
             try { unregisterReceiver(navCommandReceiver); } catch (RuntimeException ignored) { }
             commandReceiverRegistered = false;
         }
+        if (statsReceiverRegistered) {
+            try { unregisterReceiver(statsReceiver); } catch (RuntimeException ignored) { }
+            statsReceiverRegistered = false;
+        }
+        StatsStore.flush(this);
         if (navigationPrefs != null) navigationPrefs.unregisterOnSharedPreferenceChangeListener(navigationStyleListener);
         navigationPrefs = null;
         handler.removeCallbacks(hideBar);
@@ -2585,6 +2606,84 @@ public class NavService extends AccessibilityService {
     private volatile boolean touchDownWatch;
     private boolean focusLoop;
     private volatile long lastFocusSec = -1L;
+    private String statsFgPkg;
+    private long statsFgSince;
+    private boolean statsReceiverRegistered;
+    private long lastRemCheckMs;
+    private View reminderView;
+    private final BroadcastReceiver statsReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (intent == null || intent.getAction() == null) return;
+            long now = System.currentTimeMillis();
+            String a = intent.getAction();
+            if (Intent.ACTION_SCREEN_ON.equals(a)) StatsStore.screenOn(context, now);
+            else if (Intent.ACTION_SCREEN_OFF.equals(a)) StatsStore.screenOff(context, now);
+            else if (Intent.ACTION_USER_PRESENT.equals(a)) StatsStore.recordUnlock(context, now);
+            else if (Intent.ACTION_POWER_CONNECTED.equals(a)) StatsStore.recordPlug(context, now);
+        }
+    };
+
+    private void checkReminders() {
+        long now = System.currentTimeMillis();
+        if (now - lastRemCheckMs < 15000L) return;
+        lastRemCheckMs = now;
+        if (reminderView != null || recentsOverlay != null) return;
+        try {
+            for (NovaRemindersPane.Item r : NovaRemindersPane.load(this)) {
+                if (!r.enabled) continue;
+                long last = NovaRemindersPane.lastShown(this, r.text);
+                if (last <= 0 || now - last >= r.intervalMin * 60000L) {
+                    NovaRemindersPane.setLastShown(this, r.text, now);
+                    flyReminder(r.text);
+                    break;
+                }
+            }
+        } catch (RuntimeException ignored) { }
+    }
+
+    private void flyReminder(String text) {
+        if (reminderView != null || wm == null) return;
+        final android.widget.TextView tv = new android.widget.TextView(this);
+        tv.setText(text);
+        tv.setTextSize(17f);
+        tv.setTypeface(NovaType.strong());
+        tv.setTextColor(0xFFFFFFFF);
+        tv.setSingleLine(true);
+        tv.setPadding(dp(16), dp(8), dp(16), dp(8));
+        tv.setBackground(NovaTheme.pill(this, 18, 0xCC000000, 0));
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(-1, -1,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.LEFT;
+        lp.y = dp(110);
+        lp.height = dp(52);
+        try {
+            wm.addView(tv, lp);
+        } catch (RuntimeException e) {
+            return;
+        }
+        reminderView = tv;
+        tv.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        final float textW = tv.getMeasuredWidth();
+        final float startX = Math.max(1, screenWidth);
+        tv.setTranslationX(startX);
+        android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofFloat(
+                startX, -(textW + dp(30)));
+        anim.setDuration(5200);
+        anim.setInterpolator(new android.view.animation.DecelerateInterpolator(1.2f));
+        anim.addUpdateListener(a -> tv.setTranslationX((float) a.getAnimatedValue()));
+        anim.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                try { wm.removeView(tv); } catch (RuntimeException ignored) { }
+                if (reminderView == tv) reminderView = null;
+            }
+        });
+        anim.start();
+    }
     private final Runnable focusTicker = new Runnable() {
         @Override public void run() {
             long idle = android.os.SystemClock.elapsedRealtime() - lastInteractMs;
@@ -2600,6 +2699,15 @@ public class NavService extends AccessibilityService {
                 lastFocusSec = -1L;
                 DynamicIslandService.refreshNow();
             }
+            if (FocusLock.active(NavService.this)) {
+                String lockPkg = FocusLock.pkg(NavService.this);
+                if (lockPkg != null && focusFg != null && !lockPkg.equals(focusFg)) {
+                    StatsStore.addDistractionSec(NavService.this,
+                            System.currentTimeMillis(), 1L);
+                }
+            }
+            StatsStore.saveAsync(NavService.this);
+            checkReminders();
             handler.postDelayed(this, 1000L);
         }
     };
@@ -2633,6 +2741,15 @@ public class NavService extends AccessibilityService {
         if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 && event.getPackageName() != null) {
             String top = event.getPackageName().toString();
+            if (statsFgPkg == null || !statsFgPkg.equals(top)) {
+                long nowMs = System.currentTimeMillis();
+                if (statsFgPkg != null) {
+                    StatsStore.recordForeground(this, statsFgPkg, statsFgSince, nowMs);
+                }
+                StatsStore.recordLaunch(this, top, nowMs);
+                statsFgPkg = top;
+                statsFgSince = nowMs;
+            }
             if (!top.equals("android") && !top.equals("com.android.systemui")
                     && !top.equals(focusImePackage())) focusFg = top;
             if (FocusLock.active(this)) {

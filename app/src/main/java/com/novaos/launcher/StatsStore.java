@@ -1,0 +1,400 @@
+package com.novaos.launcher;
+
+import android.app.usage.UsageStats;
+import android.app.usage.UsageStatsManager;
+import android.content.Context;
+import android.os.Build;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * On-device statistics store: one JSON file in filesDir, per-day rollups
+ * retained for 400 days (just over a year). All mutators are synchronized
+ * on this class; writes are debounced onto a single IO thread.
+ *
+ * Collected per day: screen-on seconds + sessions (pickups), unlocks,
+ * notifications posted, charging plug-ins, longest screen session,
+ * first/last activity minute, night (23:00-05:00) screen seconds,
+ * distraction seconds (focus active while another app is foreground),
+ * focus planned/completed sessions + minutes, exercise minutes, and
+ * per-app foreground seconds + launches.
+ */
+final class StatsStore {
+    private static final String FILE = "stats_store.json";
+    private static final long RETAIN_MS = 400L * 86400000L;
+    private static final ExecutorService IO = Executors.newSingleThreadExecutor();
+    private static JSONObject root;
+    private static long lastSaveMs;
+
+    private StatsStore() { }
+
+    // ------------------------------------------------------------------ base
+
+    static synchronized JSONObject data(Context c) {
+        if (root == null) {
+            root = new JSONObject();
+            try {
+                File f = new File(c.getFilesDir(), FILE);
+                if (f.exists()) {
+                    byte[] buf = new byte[(int) f.length()];
+                    try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+                        int off = 0;
+                        while (off < buf.length) {
+                            int n = in.read(buf, off, buf.length - off);
+                            if (n <= 0) break;
+                            off += n;
+                        }
+                    }
+                    root = new JSONObject(new String(buf, "UTF-8"));
+                }
+            } catch (Exception ignored) { }
+            pruneLocked(System.currentTimeMillis());
+        }
+        return root;
+    }
+
+    private static void pruneLocked(long now) {
+        try {
+            JSONObject days = root.optJSONObject("days");
+            if (days == null) return;
+            List<String> dead = new ArrayList<>();
+            Iterator<String> keys = days.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                Long t = parseDay(key);
+                if (t != null && now - t > RETAIN_MS) dead.add(key);
+            }
+            for (String key : dead) days.remove(key);
+        } catch (RuntimeException ignored) { }
+    }
+
+    static void saveAsync(final Context c) {
+        final String snapshot;
+        synchronized (StatsStore.class) {
+            long now = System.currentTimeMillis();
+            if (now - lastSaveMs < 30000L) return;
+            lastSaveMs = now;
+            pruneLocked(now);
+            snapshot = root.toString();
+        }
+        final Context app = c.getApplicationContext();
+        IO.execute(() -> {
+            try {
+                File f = new File(app.getFilesDir(), FILE);
+                File tmp = new File(app.getFilesDir(), FILE + ".tmp");
+                try (FileOutputStream out = new FileOutputStream(tmp)) {
+                    out.write(snapshot.getBytes("UTF-8"));
+                }
+                if (!tmp.renameTo(f)) {
+                    // fallback: direct write
+                    try (FileOutputStream out = new FileOutputStream(f)) {
+                        out.write(snapshot.getBytes("UTF-8"));
+                    }
+                }
+            } catch (Exception ignored) { }
+        });
+    }
+
+    static void flush(Context c) {
+        synchronized (StatsStore.class) { lastSaveMs = 0L; }
+        saveAsync(c);
+    }
+
+    // ------------------------------------------------------------------ days
+
+    private static String dayKey(long ms) {
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date(ms));
+    }
+
+    private static Long parseDay(String key) {
+        try {
+            return new SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(key).getTime();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static long startOfDay(long ms) {
+        Calendar cal = Calendar.getInstance();
+        cal.setTimeInMillis(ms);
+        cal.set(Calendar.HOUR_OF_DAY, 0);
+        cal.set(Calendar.MINUTE, 0);
+        cal.set(Calendar.SECOND, 0);
+        cal.set(Calendar.MILLISECOND, 0);
+        return cal.getTimeInMillis();
+    }
+
+    private static JSONObject dayLocked(Context c, long ms) {
+        JSONObject days = data(c).optJSONObject("days");
+        if (days == null) {
+            days = new JSONObject();
+            try { data(c).put("days", days); } catch (Exception ignored) { }
+        }
+        String key = dayKey(ms);
+        JSONObject day = days.optJSONObject(key);
+        if (day == null) {
+            day = new JSONObject();
+            try {
+                days.put(key, day);
+            } catch (Exception ignored) { }
+        }
+        return day;
+    }
+
+    private static void addLong(Context c, long atMs, String field, long delta) {
+        if (delta == 0) return;
+        JSONObject day = dayLocked(c, atMs);
+        try {
+            day.put(field, day.optLong(field, 0L) + delta);
+        } catch (Exception ignored) { }
+    }
+
+    /** Calls {@code body} per [from,to) chunk split at local midnights. */
+    private interface Chunk { void apply(long start, long end); }
+
+    private static void chunkByDay(long from, long to, Chunk body) {
+        long cur = from;
+        while (cur < to) {
+            long chunkEnd = Math.min(to, startOfDay(cur) + 86400000L);
+            if (chunkEnd <= cur) break;
+            body.apply(cur, chunkEnd);
+            cur = chunkEnd;
+        }
+    }
+
+    // ------------------------------------------------------------------ events
+
+    static synchronized void recordForeground(Context c, String pkg, long fromMs, long toMs) {
+        if (pkg == null || pkg.isEmpty() || toMs <= fromMs) return;
+        chunkByDay(fromMs, toMs, (start, end) -> {
+            long secs = (end - start) / 1000L;
+            if (secs <= 0) return;
+            JSONObject apps = dayLocked(c, start).optJSONObject("apps");
+            if (apps == null) {
+                apps = new JSONObject();
+                try { dayLocked(c, start).put("apps", apps); } catch (Exception ignored) { }
+            }
+            JSONObject app = apps.optJSONObject(pkg);
+            if (app == null) {
+                app = new JSONObject();
+                try { apps.put(pkg, app); } catch (Exception ignored) { }
+            }
+            try {
+                app.put("sec", app.optLong("sec", 0L) + secs);
+            } catch (Exception ignored) { }
+        });
+        saveAsync(c);
+    }
+
+    static synchronized void recordLaunch(Context c, String pkg, long atMs) {
+        if (pkg == null || pkg.isEmpty()) return;
+        JSONObject apps = dayLocked(c, atMs).optJSONObject("apps");
+        if (apps == null) {
+            apps = new JSONObject();
+            try { dayLocked(c, atMs).put("apps", apps); } catch (Exception ignored) { }
+        }
+        JSONObject app = apps.optJSONObject(pkg);
+        if (app == null) {
+            app = new JSONObject();
+            try { apps.put(pkg, app); } catch (Exception ignored) { }
+        }
+        try {
+            app.put("launches", app.optLong("launches", 0L) + 1L);
+        } catch (Exception ignored) { }
+        saveAsync(c);
+    }
+
+    private static long screenOnSince = -1L;
+
+    static synchronized void screenOn(Context c, long atMs) {
+        screenOnSince = atMs;
+        JSONObject day = dayLocked(c, atMs);
+        try {
+            day.put("pickups", day.optLong("pickups", 0L) + 1L);
+            int minute = minuteOfDay(atMs);
+            long first = day.optLong("firstMin", -1L);
+            if (first < 0 || minute < first) day.put("firstMin", minute);
+            long last = day.optLong("lastMin", -1L);
+            if (minute > last) day.put("lastMin", minute);
+        } catch (Exception ignored) { }
+        saveAsync(c);
+    }
+
+    static synchronized void screenOff(Context c, long atMs) {
+        long since = screenOnSince;
+        screenOnSince = -1L;
+        if (since < 0 || atMs <= since) return;
+        long sessionSec = (atMs - since) / 1000L;
+        chunkByDay(since, atMs, (start, end) -> {
+            long secs = (end - start) / 1000L;
+            if (secs <= 0) return;
+            JSONObject day = dayLocked(c, start);
+            try {
+                day.put("screenSec", day.optLong("screenSec", 0L) + secs);
+                day.put("nightSec", day.optLong("nightSec", 0L) + nightOverlapSec(start, end));
+            } catch (Exception ignored) { }
+        });
+        JSONObject day = dayLocked(c, since);
+        try {
+            if (sessionSec > day.optLong("longestSec", 0L)) {
+                day.put("longestSec", sessionSec);
+            }
+        } catch (Exception ignored) { }
+        saveAsync(c);
+    }
+
+    private static int minuteOfDay(long ms) {
+        Calendar cal = Calendar.getInstance();
+        cal.setTimeInMillis(ms);
+        return cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE);
+    }
+
+    private static long nightOverlapSec(long from, long to) {
+        long total = 0;
+        long dayStart = startOfDay(from);
+        for (long d = dayStart - 86400000L; d <= dayStart + 86400000L; d += 86400000L) {
+            long nightStart = d + 23L * 3600000L;
+            long nightEnd = d + 86400000L + 5L * 3600000L;
+            long s = Math.max(from, nightStart);
+            long e = Math.min(to, nightEnd);
+            if (e > s) total += (e - s) / 1000L;
+        }
+        return total;
+    }
+
+    static synchronized void recordUnlock(Context c, long atMs) {
+        addLong(c, atMs, "unlocks", 1L);
+        saveAsync(c);
+    }
+
+    static synchronized void recordPlug(Context c, long atMs) {
+        addLong(c, atMs, "plugs", 1L);
+        saveAsync(c);
+    }
+
+    static synchronized void addDistractionSec(Context c, long atMs, long secs) {
+        addLong(c, atMs, "distractSec", secs);
+        saveAsync(c);
+    }
+
+    static synchronized void addNotifications(Context c, long atMs, long count) {
+        addLong(c, atMs, "notifs", count);
+        saveAsync(c);
+    }
+
+    static boolean looksLikeExercise(String label, String pkg) {
+        String s = ((label == null ? "" : label) + " " + (pkg == null ? "" : pkg)).toLowerCase(Locale.US);
+        return s.contains("workout") || s.contains("exercise") || s.contains("sixpack")
+                || s.contains("six pack") || s.contains("abs") || s.contains("gym")
+                || s.contains("fitness") || s.contains("yoga") || s.contains("stretch")
+                || s.contains("train") || s.contains("run");
+    }
+
+    static synchronized void recordFocusPlanned(Context c, long atMs) {
+        addLong(c, atMs, "focusPlanned", 1L);
+        saveAsync(c);
+    }
+
+    static synchronized void recordFocusCompleted(Context c, long atMs, long minutes, boolean exercise) {
+        JSONObject day = dayLocked(c, atMs);
+        try {
+            day.put("focusCompleted", day.optLong("focusCompleted", 0L) + 1L);
+            day.put("focusMinutes", day.optLong("focusMinutes", 0L) + minutes);
+            if (exercise) {
+                day.put("exerciseMinutes", day.optLong("exerciseMinutes", 0L) + minutes);
+            }
+        } catch (Exception ignored) { }
+        saveAsync(c);
+    }
+
+    // ------------------------------------------------------------------ access
+
+    static boolean hasUsageAccess(Context c) {
+        try {
+            android.app.AppOpsManager ops =
+                    (android.app.AppOpsManager) c.getSystemService(Context.APP_OPS_SERVICE);
+            if (ops == null) return false;
+            int mode = ops.checkOpNoThrow(
+                    android.app.AppOpsManager.OPSTR_GET_USAGE_STATS,
+                    android.os.Process.myUid(), c.getPackageName());
+            return mode == android.app.AppOpsManager.MODE_ALLOWED;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** Seeds per-app foreground/launches from UsageStats for the last {@code days}. */
+    static void backfillUsageStats(final Context c, final int days, final Runnable done) {
+        IO.execute(() -> {
+            try {
+                if (hasUsageAccess(c)) {
+                    UsageStatsManager usm =
+                            (UsageStatsManager) c.getSystemService(Context.USAGE_STATS_SERVICE);
+                    if (usm != null) {
+                        long now = System.currentTimeMillis();
+                        long from = now - days * 86400000L;
+                        List<UsageStats> stats = usm.queryUsageStats(
+                                UsageStatsManager.INTERVAL_DAILY, from, now);
+                        if (stats != null) {
+                            synchronized (StatsStore.class) {
+                                for (UsageStats st : stats) {
+                                    if (st == null || st.getPackageName() == null) continue;
+                                    long fgSec = st.getTotalTimeInForeground() / 1000L;
+                                    if (fgSec <= 0) continue;
+                                    long dayMs = startOfDay(st.getLastTimeUsed() > 0
+                                            ? st.getLastTimeUsed() : st.getFirstTimeStamp());
+                                    seedAppDay(c, st.getPackageName(), dayMs, fgSec,
+                                            safeLaunchCount(st));
+                                }
+                                saveAsync(c);
+                            }
+                        }
+                    }
+                }
+            } catch (Throwable ignored) { }
+            if (done != null) done.run();
+        });
+    }
+
+    private static int safeLaunchCount(UsageStats st) {
+        try {
+            Object v = st.getClass().getMethod("getLaunchCount").invoke(st);
+            return v instanceof Number ? ((Number) v).intValue() : 0;
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    private static void seedAppDay(Context c, String pkg, long dayMs, long fgSec, int launches) {
+        JSONObject apps = dayLocked(c, dayMs).optJSONObject("apps");
+        if (apps == null) {
+            apps = new JSONObject();
+            try { dayLocked(c, dayMs).put("apps", apps); } catch (Exception ignored) { }
+        }
+        JSONObject app = apps.optJSONObject(pkg);
+        if (app == null) {
+            app = new JSONObject();
+            try { apps.put(pkg, app); } catch (Exception ignored) { }
+        }
+        try {
+            // Only seed untouched slots (never double-count our own tracking).
+            if (app.optLong("sec", 0L) == 0L) app.put("sec", fgSec);
+            if (app.optLong("launches", 0L) == 0L && launches > 0) app.put("launches", launches);
+        } catch (Exception ignored) { }
+    }
+}

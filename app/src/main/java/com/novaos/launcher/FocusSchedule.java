@@ -149,6 +149,7 @@ final class FocusSchedule {
         prefs(c).edit()
                 .putLong("text_end", end)
                 .putInt("text_id", it.id)
+                .putInt("text_dur", it.durMin)
                 .putString("text_label", it.label)
                 .apply();
         try {
@@ -164,7 +165,10 @@ final class FocusSchedule {
 
     static void completeText(Context c) {
         String label = textLabel(c);
-        prefs(c).edit().remove("text_end").remove("text_id").remove("text_label").apply();
+        int mins = prefs(c).getInt("text_dur", 0);
+        StatsStore.recordFocusCompleted(c, System.currentTimeMillis(), mins,
+                StatsStore.looksLikeExercise(label, ""));
+        prefs(c).edit().remove("text_end").remove("text_id").remove("text_label").remove("text_dur").apply();
         try {
             Intent i = new Intent(c, AlarmRingService.class);
             i.putExtra("title", "Focus complete");
@@ -217,7 +221,7 @@ final class FocusSchedule {
             am.cancel(piEnd(c, id));
         }
         if (prefs(c).getInt("text_id", -1) == id) {
-            prefs(c).edit().remove("text_end").remove("text_id").remove("text_label").apply();
+            prefs(c).edit().remove("text_end").remove("text_id").remove("text_label").remove("text_dur").apply();
         }
     }
 
@@ -233,6 +237,7 @@ final class FocusSchedule {
         List<Item> items = load(c);
         for (Item it : items) {
             if (it.id != id || !it.enabled) continue;
+            StatsStore.recordFocusPlanned(c, System.currentTimeMillis());
             if (it.mode == 1) {
                 beginTextLock(c, it);
             } else if (!FocusLock.active(c) && FocusLock.navReady(c) && !it.pkg.isEmpty()) {

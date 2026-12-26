@@ -446,6 +446,7 @@ public final class DynamicIslandService extends NotificationListenerService {
     public void onNotificationPosted(StatusBarNotification sbn) {
         if (sbn == null || getPackageName().equals(sbn.getPackageName())) return;
         remember(sbn);
+        StatsStore.addNotifications(this, System.currentTimeMillis(), 1L);
         publish();
     }
 

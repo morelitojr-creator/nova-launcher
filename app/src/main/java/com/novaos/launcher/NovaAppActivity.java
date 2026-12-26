@@ -33,11 +33,13 @@ public final class NovaAppActivity extends Activity {
         if (tool == null) return null;
         switch (tool) {
             case "notes": return new NovaNotesPane(this);
+            case "reminders": return new NovaRemindersPane(this);
             case "calculator": return new NovaCalculatorPane(this);
             case "files":
             case "archive": return new NovaArchivePane(this);
             case "albums": return new NovaAlbumsPane(this);
             case "optimizer": return new NovaOptimizerPane(this, () -> { });
+            case "stats": return new NovaStatsPane(this);
             case "timer": return new NovaTimerPane(this);
             case "help": return new NovaHelpPane(this);
             case "search": return new NovaSearchPane(this);
