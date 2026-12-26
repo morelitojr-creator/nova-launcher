@@ -116,12 +116,15 @@ final class RippleWave extends View {
         anim.setInterpolator(new SpringInterpolator(0.74f, dur));
         anim.addUpdateListener(a -> {
             t = (float) a.getAnimatedValue();
+            if (!glowStarted && a.getAnimatedFraction() > 0.4f) { glowStarted = true; glowTo(1f, 600); }
             
             invalidate();
         });
         anim.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(android.animation.Animator a) {
-                fadeOut(1);
+                if (!glowStarted) { glowStarted = true; glowTo(1f, 300); }
+                if (!holdGlow) postDelayed(() -> fadeOut(1600), 3000);
+                else if (released) fadeOut(700);
             }
         });
         anim.start();
@@ -175,72 +178,19 @@ final class RippleWave extends View {
         float lin = anim == null ? t : anim.getAnimatedFraction();
         int rgb = color & 0xFFFFFF;
         if (snap != null && anim != null && anim.isRunning()) drawRefraction(c);
-        else if (snap != null) { snap = null; }
-        float fade = lin > 0.78f ? (1f - lin) / 0.22f : 1f;
-        float dp1 = NovaTheme.dp(getContext(), 1);
-        // 1) liquid blob at the touch point: squashes in, then drains into the wave
-        float bl = Math.min(1f, lin / 0.35f);
-        if (bl < 1f) {
-            float br = NovaTheme.dp(getContext(), 46) * (0.4f + 0.6f * (float) Math.sin(bl * Math.PI)) * (1f - bl * 0.5f);
-            wobble(br, 0.16f * (1f - bl), lin * 26f, 5);
-            fill.setStyle(Paint.Style.FILL);
-            fill.setShader(new RadialGradient(cx, cy, Math.max(1f, br * 1.2f),
-                    new int[]{0xCCFFFFFF, (0x88 << 24) | rgb, rgb}, new float[]{0f, 0.7f, 1f}, Shader.TileMode.CLAMP));
-            c.drawPath(path, fill);
-        }
-        // 2) transparent water wavefronts: tint, crest highlight, trough shadow, caustic fill
-        for (int i = 0; i < RINGS; i++) {
-            float lag = i * 0.12f;
-            float p = (t - lag) / (1f - lag * 1.2f);
-            if (p <= 0f) continue;
-            p = Math.min(p, 1.04f);
-            float r = maxR * p;
-            float q = Math.min(1f, p);
-            float w = Math.max(dp1 * 2f, thick * (1f - q) * (1f - i * 0.25f));
-            float amp = 0.03f * (1f - q) + 0.004f;
-            float ph = lin * 18f + i * 2.1f;
-            float strength = (1f - i * 0.3f) * fade;
-            wobble(r, amp, ph, 4 + i);
-            if (i == 0) {
-                fill.setStyle(Paint.Style.FILL);
-                fill.setShader(new RadialGradient(cx, cy, Math.max(1f, r),
-                        new int[]{0x00000000 | rgb, 0x00000000 | rgb, ((int) (0x26 * fade) << 24) | rgb},
-                        new float[]{0f, 0.6f, 1f}, Shader.TileMode.CLAMP));
-                c.drawPath(path, fill);
+        else if (snap != null) snap = null;
+        // edge glow the wave leaves behind
+        if (glowA > 0.003f) {
+            int h = getHeight(), w = getWidth();
+            float gh = h * 0.34f;
+            if (glowForH != h) {
+                glowForH = h;
+                float y0 = glowTop ? 0f : h, y1 = glowTop ? gh : h - gh;
+                edge.setShader(new LinearGradient(0, y0, 0, y1,
+                        new int[]{(0x99 << 24) | rgb, (0x2C << 24) | rgb, rgb}, new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
             }
-            ring.setStrokeJoin(Paint.Join.ROUND);
-            float lineK = snap != null ? 0.25f : 1f;
-            ring.setStrokeWidth(w * 1.6f);
-            ring.setColor(((int) (0x1E * strength * lineK) << 24) | rgb);
-            c.drawPath(path, ring);
-            // trough: dark thin line just inside (gives depth)
-            wobble(r - w * 0.7f, amp, ph, 4 + i);
-            ring.setStrokeWidth(Math.max(dp1, w * 0.3f));
-            ring.setColor(((int) (0x2E * strength * lineK) << 24));
-            c.drawPath(path, ring);
-            // crest: bright thin line on the leading edge
-            wobble(r + w * 0.15f, amp, ph, 4 + i);
-            ring.setStrokeWidth(Math.max(dp1, w * 0.16f));
-            ring.setColor(((int) (0xB0 * strength * (snap != null ? 0.3f : 1f)) << 24) | 0xFFFFFF);
-            c.drawPath(path, ring);
-            // soft specular glint offset outward
-            wobble(r + w * 0.5f, amp, ph, 4 + i);
-            ring.setStrokeWidth(Math.max(dp1 * 0.8f, w * 0.08f));
-            ring.setColor(((int) (0x60 * strength * lineK) << 24) | rgb);
-            c.drawPath(path, ring);
-        }
-        // 3) droplets thrown ahead of the wave, decelerating and shrinking
-        if (lin < 0.85f) {
-            drop.setStyle(Paint.Style.FILL);
-            float dl = lin / 0.85f, ease = 1f - (1f - dl) * (1f - dl);
-            for (int k = 0; k < 14; k++) {
-                double th = k * Math.PI * 2 / 14 + (k % 3) * 0.17;
-                float reach = maxR * (0.28f + 0.1f * (k % 4)) * ease;
-                float rad = NovaTheme.dp(getContext(), 5 - (k % 3)) * (1f - dl);
-                if (rad < 0.5f) continue;
-                drop.setColor(((int) (0xC0 * (1f - dl)) << 24) | 0xFFFFFF);
-                c.drawCircle(cx + (float) Math.cos(th) * reach, cy + (float) Math.sin(th) * reach, rad, drop);
-            }
+            edge.setAlpha((int) (255 * Math.min(1f, glowA)));
+            if (glowTop) c.drawRect(0, -getTop(), w, gh, edge); else c.drawRect(0, h - gh, w, h + 400, edge);
         }
     }
 
