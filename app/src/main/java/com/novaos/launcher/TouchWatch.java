@@ -165,8 +165,11 @@ final class TouchWatch {
         StringBuilder cmd = new StringBuilder("/system/bin/pkill -f 'getevent -[t]' >/dev/null 2>&1; ");
         for (Stream st : streams) {
             String f = st.file.getAbsolutePath();
-            cmd.append("/system/bin/setsid /system/bin/sh -c \"exec /system/bin/getevent -t ").append(st.dev)
-                    .append(" >> '").append(f).append("' 2>> '").append(f).append(".err'\" >/dev/null 2>&1 & ");
+            // Plain backgrounded getevent (orphaned to init when the
+            // launcher shell exits): verified on-device. setsid/subshell
+            // variants die silently in the user-service context.
+            cmd.append("/system/bin/getevent -t ").append(st.dev)
+                    .append(" >> '").append(f).append("' 2>> '").append(f).append(".err' & ");
         }
         NovaShizuku.exec(app, cmd.toString(), (ok, out) -> {
             starting = false;
