@@ -192,6 +192,22 @@ final class RippleWave extends View {
             edge.setAlpha((int) (255 * Math.min(1f, glowA)));
             if (glowTop) c.drawRect(0, -getTop(), w, gh, edge); else c.drawRect(0, h - gh, w, h + 400, edge);
         }
+        // Liquid shockwave rings from the touch point, drawn over the
+        // live app (no snapshot warp): staggered expanding wobble rings
+        // with thinning stroke and fading alpha.
+        if (anim != null) {
+            for (int i = 0; i < RINGS; i++) {
+                float local = t * 1.3f - i * 0.16f;
+                if (local <= 0f || local >= 1f) continue;
+                float ease = 1f - (float) Math.pow(1f - local, 3);
+                float r = 6f + ease * maxR * 0.9f;
+                float fade = 1f - local;
+                ring.setStrokeWidth(Math.max(1.5f, thick * fade * 0.5f));
+                ring.setColor((color & 0x00FFFFFF) | ((int) (fade * fade * 210) << 24));
+                wobble(r, 0.05f, t * 6f + i * 1.7f, 5 + i * 2);
+                c.drawPath(path, ring);
+            }
+        }
     }
 
     /** Plays inside a view group (home). */
