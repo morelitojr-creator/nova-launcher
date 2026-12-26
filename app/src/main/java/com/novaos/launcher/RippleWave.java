@@ -220,7 +220,9 @@ final class RippleWave extends View {
     }
 
     /** Plays in a non-touchable overlay window above everything (plug-in). */
-    static void playOverlay(final Context ctx, float x, float y, int color) {
+    static void playOverlay(final Context ctx, float x, float y, int color) { playOverlay(ctx, x, y, color, null); }
+
+    static void playOverlay(final Context ctx, float x, float y, int color, final Runnable onStart) {
         if (ctx == null || !Settings.canDrawOverlays(ctx)) return;
         final WindowManager wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
         final RippleWave w = new RippleWave(ctx, x, y, color);
@@ -238,6 +240,7 @@ final class RippleWave extends View {
             if (!started.compareAndSet(false, true)) return;
             try {
                 wm.addView(w, lp);
+                if (onStart != null) onStart.run();
                 w.run(() -> { try { wm.removeView(w); } catch (Exception ignored) { } });
             } catch (Exception ignored) { }
         };

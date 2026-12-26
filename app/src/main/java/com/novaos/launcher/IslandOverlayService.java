@@ -306,8 +306,9 @@ public final class IslandOverlayService extends Service {
             TouchFx.tick(island, true);
             if (chargingWater != null) chargingWater.splash();
             android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-            RippleWave.playOverlay(IslandOverlayService.this, dm.widthPixels / 2f, restingTop(false) + dp(22), 0xFF2FBE6B);
-            LiquidGlow.show(IslandOverlayService.this, 0xFF2FBE6B);
+            final float iy = restingTop(false) + dp(22);
+            RippleWave.playOverlay(IslandOverlayService.this, dm.widthPixels / 2f, dm.heightPixels / 2f, 0xFF2FBE6B,
+                    () -> ChargeOrb.show(IslandOverlayService.this, iy));
         });
     }
 
