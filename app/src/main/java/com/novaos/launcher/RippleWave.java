@@ -21,6 +21,19 @@ final class RippleWave extends View {
     private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float cx, cy, maxR, thick;
     private final int color;
+    private RippleWave(Context c, float cx, float cy, int color) {
+        super(c);
+        this.cx = cx; this.cy = cy; this.color = color;
+        android.util.DisplayMetrics m = c.getResources().getDisplayMetrics();
+        float dx = Math.max(cx, m.widthPixels - cx), dy = Math.max(cy, m.heightPixels - cy);
+        maxR = (float) Math.hypot(dx, dy) * 1.05f;
+        thick = NovaTheme.dp(c, 26);
+        ring.setStyle(Paint.Style.STROKE);
+        ring.setStrokeCap(Paint.Cap.ROUND);
+        edge.setStyle(Paint.Style.FILL);
+        setLayerType(LAYER_TYPE_HARDWARE, null);
+    }
+
     private float t;
     private ValueAnimator anim, glowAnim;
     private Runnable done;
