@@ -120,6 +120,13 @@
         if (a) bridge('itemMenu', a.pkg, a.cls, Math.round(st.x), Math.round(st.y));
       }, LP);
     }
+    else {
+      st.lp = setTimeout(function () {
+        if (!st || st.drag || st.moved) return;
+        st.fired = true;
+        bridge('holdMenu', st.x, st.y);
+      }, LP);
+    }
     try { pager.setPointerCapture(e.pointerId); } catch (x) {}
   });
   pager.addEventListener('pointermove', function (e) {

@@ -60,6 +60,8 @@ final class AppCatalog {
         return id;
     }
 
+    static Object[][] toolList() { return TOOLS; }
+
     static int toolIconRes(String id) {
         for (Object[] t : TOOLS) if (t[1].equals(id)) return (Integer) t[2];
         return R.drawable.ic_tools;

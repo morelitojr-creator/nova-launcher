@@ -981,6 +981,7 @@ public final class LauncherActivity extends Activity implements
     }
 
     @Override public void onBackPressed() {
+        if (holdMenu != null && holdMenu.getParent() != null) { holdMenu.dismiss(); return; }
         if (drawerVisible || drawer.getVisibility() == View.VISIBLE) {
             closeDrawer();
             return;
@@ -1034,12 +1035,46 @@ public final class LauncherActivity extends Activity implements
                 showItemMenu(LauncherItem.app(pkg, cls, label), homeWebView);
             });
         }
+        @android.webkit.JavascriptInterface public void holdMenu(float x, float y) {
+            runOnUiThread(() -> {
+                float d = getResources().getDisplayMetrics().density;
+                int[] a = new int[2], b = new int[2];
+                homeWebView.getLocationInWindow(a); root.getLocationInWindow(b);
+                showHoldMenu(a[0] - b[0] + x * d, a[1] - b[1] + y * d);
+            });
+        }
         @android.webkit.JavascriptInterface public void swipeLock(boolean lock) {
             htmlSwipeLock = lock;
         }
         @android.webkit.JavascriptInterface public void ready() {
             runOnUiThread(LauncherActivity.this::pushHomeState);
         }
+    }
+
+    private HoldMenu holdMenu;
+
+    private void showHoldMenu(float x, float y) {
+        if (holdMenu != null && holdMenu.getParent() != null && !holdMenu.isClosing()) return;
+        RippleWave.play(root, x, y, 0xFFFFFFFF);
+        try { root.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); } catch (Exception ignored) { }
+        holdMenu = new HoldMenu(this, new HoldMenu.Host() {
+            @Override public void launchTool(String id) {
+                launchItem(LauncherItem.app(AppCatalog.TOOL_PKG, id, AppCatalog.toolLabel(id)), null);
+            }
+            @Override public void feature(String id) {
+                switch (id) {
+                    case "qc": NavService.sendCommand(LauncherActivity.this, NavService.NAV_QUICK_CONTROLS); break;
+                    case "recents": NavService.sendCommand(LauncherActivity.this, NavService.NAV_RECENTS); break;
+                    case "shot": root.postDelayed(() -> NavService.sendCommand(LauncherActivity.this, NavService.NAV_SCREENSHOT), 350); break;
+                    case "record": startActivity(new Intent(LauncherActivity.this, LiteActivity.class)); break;
+                    case "game": GameMode.setEnabled(LauncherActivity.this, !GameMode.enabled(LauncherActivity.this)); break;
+                    case "settings": startActivity(new Intent(LauncherActivity.this, LiteActivity.class)); break;
+                    default: break;
+                }
+            }
+        }, x, y);
+        root.addView(holdMenu, new FrameLayout.LayoutParams(-1, -1));
+        holdMenu.bringToFront();
     }
 
     private void fallbackToNativeHome() {
