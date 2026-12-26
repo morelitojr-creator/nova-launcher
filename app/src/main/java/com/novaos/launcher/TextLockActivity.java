@@ -31,6 +31,9 @@ public final class TextLockActivity extends Activity {
         @Override public void run() {
             long rem = FocusSchedule.textEnd(TextLockActivity.this) - System.currentTimeMillis();
             if (rem <= 0) {
+                // AlarmManager end alarm normally fires this; if we reach
+                // zero still visible (launched cold), ring it ourselves.
+                FocusSchedule.completeText(TextLockActivity.this);
                 finish();
                 return;
             }

@@ -162,7 +162,7 @@ final class FocusSchedule {
         } catch (RuntimeException ignored) { }
     }
 
-    private static void completeText(Context c) {
+    static void completeText(Context c) {
         String label = textLabel(c);
         prefs(c).edit().remove("text_end").remove("text_id").remove("text_label").apply();
         try {
