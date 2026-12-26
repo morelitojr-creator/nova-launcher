@@ -57,6 +57,12 @@ final class NovaAdb {
 
     static String lastError() { return lastError; }
 
+    private static volatile long armedUntil;
+
+    static void arm() { armedUntil = System.currentTimeMillis() + 120000L; }
+    static void disarm() { armedUntil = 0L; }
+    static boolean armed() { return System.currentTimeMillis() < armedUntil; }
+
     private static volatile int pairingPort = -1;
     private static NsdManager.DiscoveryListener discovery;
     static final String ACTION_PAIR = "com.novaos.lite.ADB_PAIR_CODE";

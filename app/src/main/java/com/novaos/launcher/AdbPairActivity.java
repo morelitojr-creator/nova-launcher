@@ -17,7 +17,7 @@ import android.widget.TextView;
 /** Pair with and connect to this phone's wireless debugging, from inside NOVA. */
 public class AdbPairActivity extends Activity {
     private TextView status;
-    private EditText codeField;
+
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -37,8 +37,6 @@ public class AdbPairActivity extends Activity {
         status.setPadding(0, dp(4), 0, dp(14));
         col.addView(status);
 
-        codeField = field("Pairing code");
-        col.addView(codeField, lp());
         col.addView(button("Pair", this::doPair), lp());
         col.addView(button("Connect", this::doConnect), lp());
         col.addView(button("Open Wireless debugging", () -> {
@@ -57,16 +55,25 @@ public class AdbPairActivity extends Activity {
         refresh(null);
     }
 
+    private boolean helperOn() {
+        String v = Settings.Secure.getString(getContentResolver(),
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        return v != null && v.contains(getPackageName() + "/");
+    }
+
+    /** One tap: arm the code reader and open Wireless debugging; it pairs by itself. */
     private void doPair() {
-        int port = NovaAdb.pairingPort();
-        String code = codeField.getText().toString().trim();
-        if (port <= 0) { refresh("Open Pair with code first"); return; }
-        if (code.length() < 6) { refresh("Enter the code"); return; }
-        refresh("Pairing…");
-        NovaAdb.pair(this, port, code, (ok, msg) -> {
-            refresh(msg);
-            if (ok) doConnect();
-        });
+        if (!helperOn()) {
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            return;
+        }
+        NovaAdb.arm();
+        refresh("Waiting for pairing dialog");
+        try {
+            startActivity(new Intent("android.settings.APPLICATION_DEVELOPMENT_SETTINGS"));
+        } catch (RuntimeException e) {
+            startActivity(new Intent(Settings.ACTION_DEVICE_INFO_SETTINGS));
+        }
     }
 
     private void doConnect() {
