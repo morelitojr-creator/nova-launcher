@@ -405,6 +405,7 @@ public class NavService extends AccessibilityService {
         handler.postDelayed(touchWatchRetry, 2000L);
         NovaUpdater.check(this, false);
         if (!focusLoop) { focusLoop = true; handler.postDelayed(focusTicker, 1000L); }
+        ReminderStore.reschedule(this);
         try { SmartFreeze.sweep(this); } catch (RuntimeException ignored) { }
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         if (wm == null) return;
@@ -2694,7 +2695,6 @@ public class NavService extends AccessibilityService {
                 @Override public void onAccuracyChanged(android.hardware.Sensor sensor, int accuracy) { }
             };
     private long lastRemCheckMs;
-    private View reminderView;
     private final BroadcastReceiver statsReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             if (intent == null || intent.getAction() == null) return;
@@ -2702,7 +2702,10 @@ public class NavService extends AccessibilityService {
             String a = intent.getAction();
             if (Intent.ACTION_SCREEN_ON.equals(a)) StatsStore.screenOn(context, now);
             else if (Intent.ACTION_SCREEN_OFF.equals(a)) StatsStore.screenOff(context, now);
-            else if (Intent.ACTION_USER_PRESENT.equals(a)) StatsStore.recordUnlock(context, now);
+            else if (Intent.ACTION_USER_PRESENT.equals(a)) {
+                StatsStore.recordUnlock(context, now);
+                ReminderStore.onUnlocked(context);
+            }
             else if (Intent.ACTION_POWER_CONNECTED.equals(a)) StatsStore.recordPlug(context, now);
             else if (Intent.ACTION_PACKAGE_ADDED.equals(a) || Intent.ACTION_PACKAGE_REMOVED.equals(a)) {
                 String pkg = intent.getData() == null ? "" : intent.getData().getSchemeSpecificPart();
@@ -2779,7 +2782,7 @@ public class NavService extends AccessibilityService {
         lastRemCheckMs = now;
         try {
             // Pre-focus heads-up, 5 minutes before a scheduled block.
-            if (reminderView == null && recentsOverlay == null) {
+            if (!ReminderFly.isShowing() && recentsOverlay == null) {
                 SharedPreferences rp = getSharedPreferences("nova_reminders", MODE_PRIVATE);
                 for (FocusSchedule.Item it : FocusSchedule.load(this)) {
                     if (!it.enabled) continue;
@@ -2809,73 +2812,13 @@ public class NavService extends AccessibilityService {
                     }
                 }
             }
-            if (reminderView != null || recentsOverlay != null) return;
-            for (NovaRemindersPane.Item r : NovaRemindersPane.load(this)) {
-                if (!r.enabled) continue;
-                long last = NovaRemindersPane.lastShown(this, r.text);
-                boolean due;
-                if (r.onHour) {
-                    due = last <= 0 || (now / 3600000L) > (last / 3600000L);
-                } else {
-                    due = last <= 0 || now - last >= r.intervalMin * 60000L;
-                }
-                if (due) {
-                    NovaRemindersPane.setLastShown(this, r.text, now);
-                    flyReminder(r.text);
-                    break;
-                }
-            }
         } catch (RuntimeException ignored) { }
     }
 
     private void flyReminder(String text) {
-        if (reminderView != null || wm == null) return;
-        final android.widget.TextView tv = new android.widget.TextView(this);
-        tv.setText(text);
-        tv.setTextSize(15f);
-        tv.setTypeface(NovaType.strong());
-        tv.setTextColor(0xFFFFFFFF);
-        tv.setSingleLine(true);
-        tv.setPadding(dp(16), dp(8), dp(16), dp(8));
-        tv.setBackground(NovaTheme.pill(this, 18, 0xCC000000, 0));
-        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
-                PixelFormat.TRANSLUCENT);
-        lp.gravity = Gravity.TOP | Gravity.LEFT;
-        lp.y = dp(110);
-        tv.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
-        final float textW = tv.getMeasuredWidth();
-        final float startX = Math.max(1, Math.max(screenWidth,
-                getResources().getDisplayMetrics().widthPixels));
-        // Position the window itself off-screen right so even the first
-        // frame cannot appear mid-screen; animate translation leftwards.
-        lp.x = (int) startX;
-        tv.setTranslationX(0f);
-        try {
-            wm.addView(tv, lp);
-        } catch (RuntimeException e) {
-            return;
-        }
-        reminderView = tv;
-        android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofFloat(
-                0f, -(startX + textW + dp(30)));
-        anim.setDuration(5200);
-        anim.setInterpolator(new android.view.animation.DecelerateInterpolator(1.2f));
-        anim.addUpdateListener(a -> tv.setTranslationX((float) a.getAnimatedValue()));
-        anim.addListener(new android.animation.AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(android.animation.Animator a) {
-                try { wm.removeView(tv); } catch (RuntimeException ignored) { }
-                if (reminderView == tv) reminderView = null;
-            }
-        });
-        anim.start();
+        ReminderFly.show(this, java.util.Collections.singletonList(text));
     }
+
     private final Runnable focusTicker = new Runnable() {
         @Override public void run() {
             long idle = android.os.SystemClock.elapsedRealtime() - lastInteractMs;

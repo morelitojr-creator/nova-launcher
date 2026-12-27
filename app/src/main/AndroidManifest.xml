@@ -168,6 +168,9 @@
         <receiver
             android:name=".FocusScheduleReceiver"
             android:exported="false" />
+        <receiver
+            android:name=".ReminderReceiver"
+            android:exported="false" />
         <activity
             android:name=".AlarmActivity"
             android:exported="false"
