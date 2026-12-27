@@ -119,6 +119,7 @@ final class QuickControls {
     static final String T_SETTINGS = "settings";
     static final String T_OPTIMIZER = "optimizer";
     static final String T_CLOCK = "clock";
+    static final String T_TABCAST = "tabcast";
 
     private static final int COMPACT_TILES = 8;
 
@@ -153,6 +154,7 @@ final class QuickControls {
             new Tile(T_ISLAND, "Dynamic Island", R.drawable.ic_sparkle),
             new Tile(T_SETTINGS, "NOVA settings", R.drawable.ic_settings),
             new Tile(T_CLOCK, "Date & time", R.drawable.ic_timer),
+            new Tile(T_TABCAST, "TabCast", R.drawable.ic_radio),
     };
 
     private final Activity activity;
@@ -1272,6 +1274,7 @@ final class QuickControls {
             case T_POWER: runNavAction(NavService.NAV_POWER); break;
             case T_NOTIFICATIONS: runNavAction(NavService.NAV_NOTIFICATIONS); break;
             case T_ISLAND: toggleIsland(); break;
+            case T_TABCAST: toggleTabCast(); break;
             case T_SETTINGS: actions.openNovaSettings(); break;
             case T_OPTIMIZER: actions.openOptimizer(); break;
             case T_CLOCK: actions.openSettings(Settings.ACTION_DATE_SETTINGS); break;
@@ -1418,6 +1421,16 @@ final class QuickControls {
         }
     }
 
+    private void toggleTabCast() {
+        if (TabCastService.isRunning()) {
+            activity.startService(new android.content.Intent(activity, TabCastService.class)
+                    .setAction(TabCastService.ACTION_STOP));
+        } else {
+            TabCastService.ensure(activity);
+        }
+        main.postDelayed(this::refresh, 600L);
+    }
+
     private void toggleIsland() {
         prefs(activity).edit()
                 .putBoolean("island_hidden", !islandHidden())
@@ -1549,6 +1562,7 @@ final class QuickControls {
             case T_FLASHLIGHT: return torchOn;
             case T_RECORD: return ScreenRecordService.isRecording();
             case T_ISLAND: return !islandHidden();
+            case T_TABCAST: return TabCastService.isRunning();
             default: return false;
         }
     }
@@ -1599,6 +1613,8 @@ final class QuickControls {
                 return navReady() ? "" : "Needs nav";
             case T_ISLAND:
                 return islandHidden() ? "Hidden" : "Visible";
+            case T_TABCAST:
+                return TabCastService.isRunning() ? "On" : "Off";
             case T_SETTINGS:
                 return Lite.ON ? "Setup" : "Launcher";
             case T_OPTIMIZER:

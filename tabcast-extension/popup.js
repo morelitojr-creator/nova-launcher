@@ -2,7 +2,7 @@ const $ = (id) => document.getElementById(id);
 let active = false;
 function render(st = { status: 'idle', detail: 'Not streaming' }) {
   active = st.status === 'live' || st.status === 'connecting';
-  $('btn').textContent = active ? 'Stop streaming' : 'Stream this tab';
+  $('btn').textContent = active ? 'Stop streaming' : 'Stream to nearest NOVA';
   $('btn').classList.toggle('stop', active);
   $('status').textContent = st.detail + (active && st.title ? ' — ' + st.title : '');
   if (active && typeof st.local === 'boolean') $('local').checked = st.local;
@@ -14,7 +14,11 @@ function render(st = { status: 'idle', detail: 'Not streaming' }) {
 }
 chrome.storage.local.get(['code', 'local', 'source']).then((v) => {
   $('code').value = v.code || ''; $('local').checked = !!v.local; $('source').value = v.source || 'tab';
-  chrome.storage.session.get('state').then((r) => render(r.state));
+  chrome.storage.session.get('state').then((r) => {
+    render(r.state);
+    // No code, no toggle: opening the popup streams this tab to the nearest NOVA.
+    if (!(r.state && (r.state.status === 'live' || r.state.status === 'connecting'))) startNearest();
+  });
 });
 chrome.storage.session.onChanged.addListener((c) => c.state && render(c.state.newValue));
 $('local').onchange = () => {
@@ -27,11 +31,15 @@ $('video').onchange = $('source').onchange = () => {
 };
 $('control').onchange = () =>
   chrome.runtime.sendMessage({ to: 'background', cmd: 'control', on: $('control').checked });
+async function startNearest(code) {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  chrome.runtime.sendMessage({ to: 'background', cmd: 'start', tabId: tab.id, code, auto: !code, local: $('local').checked, video: $('video').checked, source: $('source').value, title: tab.title });
+}
 $('btn').onclick = async () => {
   if (active) return chrome.runtime.sendMessage({ to: 'background', cmd: 'stop' });
   const code = $('code').value.trim().toUpperCase();
-  if (!/^[A-Z0-9]{8}$/.test(code)) return ($('status').textContent = 'Enter the 8-character code from your phone.');
+  if (!code) return startNearest();
+  if (!/^[A-Z0-9]{8}$/.test(code)) return ($('status').textContent = 'Enter the 8-character code, or leave it empty for the nearest NOVA.');
   chrome.storage.local.set({ code });
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  chrome.runtime.sendMessage({ to: 'background', cmd: 'start', tabId: tab.id, code, local: $('local').checked, video: $('video').checked, source: $('source').value, title: tab.title });
+  startNearest(code);
 };

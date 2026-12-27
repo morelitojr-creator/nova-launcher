@@ -7,7 +7,14 @@ Install
 4. Click "Load unpacked" and pick the "extension" folder (the one containing manifest.json).
 5. Click the puzzle-piece icon and pin "TabCast Audio".
 
-Use
+Nearest NOVA (v1.4, no code)
+- Turn on TabCast in NOVA Quick Controls (phone), then click the TabCast icon
+  (or press Alt+Shift+T) on the tab. It finds the NOVA on the same network and
+  connects with no code and no Accept tap. Leave the code box empty.
+- Chrome only lets extensions capture a tab you invoke them on, so one click
+  per tab is required; after that it reconnects by itself.
+
+Use (manual code)
 1. Open the receiver on the Vivo and note the 8-character code.
 2. On the computer, open the tab that has the audio.
 3. Click the TabCast icon, type the code, click "Stream this tab".

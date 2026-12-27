@@ -68,7 +68,7 @@ function stop(status = 'idle', detail = 'Not streaming') {
   report(status, detail);
   s = null;
   old.want = false;
-  clearTimeout(old.timer); clearTimeout(old.retryTimer); clearTimeout(old.pcTimer);
+  clearTimeout(old.timer); clearTimeout(old.probeTimer); clearTimeout(old.retryTimer); clearTimeout(old.pcTimer);
   old.stream?.getTracks().forEach((t) => t.stop());
   old.screen?.stop();
   old.ctx?.close();
@@ -109,32 +109,60 @@ function redial(me) {
   me.retryTimer = setTimeout(() => { if (s === me && me.want) dial(me); }, delay);
 }
 
-function dial(me) {
+async function resolveTarget(me) {
+  if (!me.auto) return 'tabcast-' + me.code;
+  if (!me.nearIds) me.nearIds = await tabcastNearIds();
+  return me.nearIds[(me.slot || 0) % me.nearIds.length];
+}
+
+async function dial(me) {
+  if (s !== me || !me.want) return;
+  try { me.target = await resolveTarget(me); }
+  catch { if (s === me && me.want) { report('connecting', 'Looking for a nearby NOVA…'); me.retryTimer = setTimeout(() => dial(me), 3000); } return; }
   if (s !== me || !me.want) return;
   const peer = (me.peer = new Peer(TABCAST_PEER_OPTIONS));
   peer.on('disconnected', () => { if (s === me && me.peer === peer) redial(me); });
   peer.on('error', (e) => {
     if (s !== me || me.peer !== peer) return;
+    if (me.auto && e.type === 'peer-unavailable') {
+      me.slot = (me.slot || 0) + 1;
+      if (!me.everLive && Date.now() - me.startedAt < 60000) {
+        report('connecting', 'Looking for a nearby NOVA…');
+        me.call = me.conn = me.peer = null;
+        try { peer.destroy(); } catch {}
+        me.retryTimer = setTimeout(() => s === me && me.want && dial(me), me.slot % 4 === 0 ? 2000 : 150);
+        return;
+      }
+    }
     const transient = ['peer-unavailable', 'network', 'server-error',
       'disconnected', 'socket-error', 'unavailable-id'].includes(e.type);
     // Before the first ever connection, keep the old 60s no-answer budget.
     if (transient && (me.everLive || Date.now() - me.startedAt < 60000)) return redial(me);
     stop('error', e.type === 'peer-unavailable'
-      ? 'No phone found with that code. Is TabCast open on the phone?' : 'Connection error: ' + e.type);
+      ? 'No phone found. Is TabCast open on the phone?' : 'Connection error: ' + e.type);
   });
   peer.on('open', () => {
     if (s !== me || me.peer !== peer) return;
-    const conn = (me.conn = peer.connect('tabcast-' + me.code, { reliable: true }));
+    const conn = (me.conn = peer.connect(me.target, { reliable: true }));
+    if (me.auto) {
+      // A stale/ghost slot never opens: move on to the next one.
+      clearTimeout(me.probeTimer);
+      me.probeTimer = setTimeout(() => {
+        if (s !== me || me.conn !== conn || conn.open || me.everLive) return;
+        me.slot = (me.slot || 0) + 1; redial(me);
+      }, 5000);
+    }
     conn.on('close', () => { if (s === me && me.conn === conn && me.want) redial(me); });
     conn.on('open', () => {
       if (s !== me || me.conn !== conn) return;
-      conn.send({ type: 'hello', title: me.title, local: me.local });
+      clearTimeout(me.probeTimer);
+      conn.send({ type: 'hello', title: me.title, local: me.local, auto: !!me.auto });
       report('connecting', me.everLive ? 'Reconnecting…' : 'Tap Accept on your phone');
     });
     conn.on('data', (d) => {
       if (s !== me || me.conn !== conn) return;
       if (d.type === 'accept' && !me.call) {
-        const call = (me.call = peer.call('tabcast-' + me.code, me.stream, { sdpTransform: (sdp) => preferH264(hiFi(sdp)) }));
+        const call = (me.call = peer.call(me.target, me.stream, { sdpTransform: (sdp) => preferH264(hiFi(sdp)) }));
         me.sender = call.peerConnection.getSenders().find((x) => x.track?.kind === 'video');
         me.sender.replaceTrack(null);
         const pc = call.peerConnection;
@@ -172,9 +200,9 @@ function dial(me) {
   });
 }
 
-async function start({ streamId, code, local, video, source, title }) {
+async function start({ streamId, code, local, video, source, title, auto }) {
   const me = (s = { local, title, video: !!video, source: source || 'tab', videoError: '',
-    want: true, code, startedAt: Date.now(), retryDelay: 2000, everLive: false });
+    want: true, code, auto: !!auto, slot: 0, startedAt: Date.now(), retryDelay: 2000, everLive: false });
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: streamId } },
@@ -195,9 +223,9 @@ async function start({ streamId, code, local, video, source, title }) {
     return stop('error', 'Capture failed: ' + e.message);
   }
 
-  report('connecting', 'Looking for your phone…');
+  report('connecting', me.auto ? 'Looking for a nearby NOVA…' : 'Looking for your phone…');
   me.timer = setTimeout(() => s === me && !me.everLive && stop('error',
-    'No answer in 60s. Check the code, tap Accept on the phone, and use the same Wi-Fi.'), 60000);
+    me.auto ? 'No nearby NOVA found. Turn on TabCast in Quick Controls (same Wi-Fi).' : 'No answer in 60s. Check the code, tap Accept on the phone, and use the same Wi-Fi.'), 60000);
   dial(me);
 }
 
