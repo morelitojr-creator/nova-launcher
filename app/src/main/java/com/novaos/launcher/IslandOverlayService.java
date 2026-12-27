@@ -755,7 +755,10 @@ public final class IslandOverlayService extends Service {
             return false;
         }
         float m = NovaTheme.dp(s, 10);
-        return px >= lp.x - m && px <= lp.x + lp.width + m
+        // Window gravity is TOP|CENTER_HORIZONTAL: lp.x is an offset from
+        // center, not the absolute left edge.
+        float left = (s.getResources().getDisplayMetrics().widthPixels - lp.width) / 2f + lp.x;
+        return px >= left - m && px <= left + lp.width + m
                 && py >= lp.y - m && py <= lp.y + lp.height + m;
     }
 
