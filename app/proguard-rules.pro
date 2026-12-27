@@ -36,3 +36,9 @@
 -dontwarn com.google.re2j.**
 -dontwarn org.jspecify.**
 -dontwarn org.jetbrains.annotations.**
+
+# WebView bridges (home page, music embed, TabCast) are looked up by name from JavaScript.
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keep class com.novaos.launcher.**Bridge { *; }

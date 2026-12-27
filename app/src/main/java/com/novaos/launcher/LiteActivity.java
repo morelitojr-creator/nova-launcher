@@ -88,6 +88,9 @@ public final class LiteActivity extends Activity {
                 startActivity(new Intent(this, AdbPairActivity.class)));
         row("Shizuku access", NovaShizuku.status(this), NovaShizuku.granted(), () ->
                 NovaShizuku.request(this, this::build));
+        row("App speed", PerfBoost.state(this), PerfBoost.state(this).equals(PerfBoost.DONE),
+                () -> PerfBoost.tap(this, this::build));
+        row("Frame stats", PerfBoost.frame(), false, () -> PerfBoost.frameStats(this, this::build));
 
         section("SETUP");
         final boolean imeOn = imeEnabled();
@@ -186,17 +189,6 @@ public final class LiteActivity extends Activity {
             build();
         });
         row("Touch tracking", TouchWatch.status(), false, this::build);
-        final boolean compiledNow = getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE)
-                .getInt("compiled_vc", 0) >= BuildConfig.VERSION_CODE;
-        row("Compile speed", compiledNow ? "Done" : "Pending", compiledNow, () -> {
-            NovaShizuku.compileSpeed(this, (ok, out) -> {
-                if (ok) {
-                    getSharedPreferences(IslandOverlayService.PREFS, MODE_PRIVATE).edit()
-                            .putInt("compiled_vc", BuildConfig.VERSION_CODE).apply();
-                }
-                build();
-            });
-        });
         final boolean holdSkip = getSharedPreferences("nova_launcher", MODE_PRIVATE).getBoolean("hold_skip_games", true);
         row("Off in game apps", holdSkip ? "On" : "Off", holdSkip, () -> {
             getSharedPreferences("nova_launcher", MODE_PRIVATE).edit().putBoolean("hold_skip_games", !holdSkip).apply();

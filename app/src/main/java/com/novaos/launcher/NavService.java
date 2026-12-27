@@ -2722,7 +2722,10 @@ public class NavService extends AccessibilityService {
             long now = System.currentTimeMillis();
             String a = intent.getAction();
             if (Intent.ACTION_SCREEN_ON.equals(a)) StatsStore.screenOn(context, now);
-            else if (Intent.ACTION_SCREEN_OFF.equals(a)) StatsStore.screenOff(context, now);
+            else if (Intent.ACTION_SCREEN_OFF.equals(a)) {
+                StatsStore.screenOff(context, now);
+                PerfBoost.onScreenOff(context);
+            }
             else if (Intent.ACTION_USER_PRESENT.equals(a)) {
                 StatsStore.recordUnlock(context, now);
                 ReminderStore.onUnlocked(context);
