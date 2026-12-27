@@ -164,6 +164,15 @@ public final class LiteActivity extends Activity {
                     .putBoolean("steps_on", !stepsOn).apply();
             build();
         });
+        final int chartPref = getSharedPreferences("nova_launcher", MODE_PRIVATE)
+                .getInt("stats_chart", 0);
+        row("Stats graph", new String[]{"Pie", "Bar", "Line", "Flow", "Map"}[chartPref % 5],
+                chartPref != 0, () -> {
+            int next = (chartPref + 1) % 5;
+            getSharedPreferences("nova_launcher", MODE_PRIVATE).edit()
+                    .putInt("stats_chart", next).apply();
+            build();
+        });
         final boolean htmlHomePref = getSharedPreferences("nova_home", MODE_PRIVATE)
                 .getBoolean("html_home", true);
         row("HTML home", htmlHomePref ? "On" : "Off", htmlHomePref, () -> {

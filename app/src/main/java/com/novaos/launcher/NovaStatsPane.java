@@ -3,6 +3,7 @@ package com.novaos.launcher;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
@@ -43,6 +44,10 @@ final class NovaStatsPane extends NovaToolPane {
     private final Handler main = new Handler(Looper.getMainLooper());
     private int rangeDays = 7;
     private final ArrayList<TextView> rangeChips = new ArrayList<>();
+    private final ArrayList<TextView> chartChips = new ArrayList<>();
+    private StatsChartView chartView;
+    private LinearLayout legendBox;
+    private int chartMode;
 
     NovaStatsPane(Context context) {
         super(context);
@@ -86,6 +91,44 @@ final class NovaStatsPane extends NovaToolPane {
         }
         root.addView(chips, new LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        chartMode = context.getSharedPreferences("nova_launcher", android.content.Context.MODE_PRIVATE)
+                .getInt("stats_chart", StatsChartView.MODE_PIE);
+        LinearLayout chartChipsRow = row();
+        chartChipsRow.setPadding(0, dp(8), 0, 0);
+        String[] chartNames = {"Pie", "Bar", "Line", "Flow", "Map"};
+        for (int i = 0; i < chartNames.length; i++) {
+            final int m = i;
+            TextView chip = text(chartNames[i], 12f, NovaTheme.TEXT);
+            chip.setTypeface(NovaType.strong());
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(dp(10), dp(7), dp(10), dp(7));
+            chip.setBackground(cell(14));
+            Motion.applyPressSoft(chip);
+            chip.setOnClickListener(v -> {
+                chartMode = m;
+                context.getSharedPreferences("nova_launcher", android.content.Context.MODE_PRIVATE)
+                        .edit().putInt("stats_chart", m).apply();
+                rebuild(true);
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) lp.leftMargin = dp(6);
+            chartChipsRow.addView(chip, lp);
+            chartChips.add(chip);
+        }
+        root.addView(chartChipsRow, new LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout chartCard = card(16);
+        chartView = new StatsChartView(context);
+        chartCard.addView(chartView, new LayoutParams(-1, dp(230)));
+        legendBox = new LinearLayout(context);
+        legendBox.setOrientation(LinearLayout.VERTICAL);
+        legendBox.setPadding(0, dp(8), 0, 0);
+        chartCard.addView(legendBox);
+        LinearLayout.LayoutParams chartLp = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
+        chartLp.topMargin = dp(10);
+        root.addView(chartCard, chartLp);
+
         body = new LinearLayout(context);
         body.setOrientation(LinearLayout.VERTICAL);
         root.addView(scroll(body));
@@ -100,6 +143,7 @@ final class NovaStatsPane extends NovaToolPane {
         long screenSec, unlocks, pickups, notifs, plugs, distractSec;
         long focusPlanned, focusCompleted, focusMinutes, exerciseMinutes, longestSec;
         final Map<String, long[]> apps = new HashMap<>(); // pkg -> [sec, launches]
+        final Map<String, Long> trans = new HashMap<>();
     }
 
     private Totals totalsFor(long fromMs, long toMs) {
@@ -125,6 +169,14 @@ final class NovaStatsPane extends NovaToolPane {
                 t.focusMinutes += d.optLong("focusMinutes", 0);
                 t.exerciseMinutes += d.optLong("exerciseMinutes", 0);
                 t.longestSec = Math.max(t.longestSec, d.optLong("longestSec", 0));
+                JSONObject transObj = d.optJSONObject("transitions");
+                if (transObj != null) {
+                    Iterator<String> tk = transObj.keys();
+                    while (tk.hasNext()) {
+                        String k = tk.next();
+                        t.trans.put(k, t.trans.getOrDefault(k, 0L) + transObj.optLong(k, 0L));
+                    }
+                }
                 JSONObject apps = d.optJSONObject("apps");
                 if (apps != null) {
                     Iterator<String> pkgs = apps.keys();
@@ -192,6 +244,8 @@ final class NovaStatsPane extends NovaToolPane {
             card.addView(allow, allowLp);
             body.addView(card, matchWrap());
         }
+
+        updateChart(t, from);
 
         body.addView(section("Screen"));
         LinearLayout row1 = pairRow();
@@ -384,6 +438,169 @@ final class NovaStatsPane extends NovaToolPane {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(4);
         return lp;
+    }
+
+    private void styleChartChips() {
+        for (int i = 0; i < chartChips.size(); i++) {
+            boolean selected = i == chartMode;
+            chartChips.get(i).setBackground(selected ? accentWash(14) : cell(14));
+            chartChips.get(i).setTextColor(selected ? NovaTheme.ACCENT : NovaTheme.TEXT);
+        }
+    }
+
+    private String categoryLabel(String pkg) {
+        try {
+            int cat = context.getPackageManager().getApplicationInfo(pkg, 0)
+                    .category;
+            switch (cat) {
+                case android.content.pm.ApplicationInfo.CATEGORY_GAME: return "Games";
+                case android.content.pm.ApplicationInfo.CATEGORY_VIDEO: return "Video";
+                case android.content.pm.ApplicationInfo.CATEGORY_AUDIO: return "Music";
+                case android.content.pm.ApplicationInfo.CATEGORY_SOCIAL: return "Social";
+                case android.content.pm.ApplicationInfo.CATEGORY_NEWS: return "News";
+                case android.content.pm.ApplicationInfo.CATEGORY_MAPS: return "Maps";
+                case android.content.pm.ApplicationInfo.CATEGORY_PRODUCTIVITY: return "Work";
+                case android.content.pm.ApplicationInfo.CATEGORY_IMAGE: return "Images";
+                case android.content.pm.ApplicationInfo.CATEGORY_ACCESSIBILITY: return "Tools";
+                default: return "Other";
+            }
+        } catch (Exception e) {
+            return "Other";
+        }
+    }
+
+    private void legendRow(int color, String text) {
+        LinearLayout r = row();
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, dp(2), 0, dp(2));
+        View dot = new View(context);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(color);
+        dot.setBackground(bg);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(10), dp(10));
+        dlp.rightMargin = dp(8);
+        dot.setLayoutParams(dlp);
+        r.addView(dot);
+        r.addView(text(text, 12f, NovaTheme.DIM));
+        legendBox.addView(r);
+    }
+
+    private void updateChart(Totals t, long fromMs) {
+        styleChartChips();
+        legendBox.removeAllViews();
+        chartView.setMode(chartMode);
+        long now = System.currentTimeMillis();
+        switch (chartMode) {
+            case StatsChartView.MODE_PIE: {
+                Map<String, Long> byCat = new HashMap<>();
+                for (Map.Entry<String, long[]> e : t.apps.entrySet()) {
+                    String cat = categoryLabel(e.getKey());
+                    byCat.put(cat, byCat.getOrDefault(cat, 0L) + e.getValue()[0]);
+                }
+                List<Map.Entry<String, Long>> sorted = new ArrayList<>(byCat.entrySet());
+                sorted.sort((a, b) -> Long.compare(b.getValue(), a.getValue()));
+                List<String> labels = new ArrayList<>();
+                List<Long> vals = new ArrayList<>();
+                long other = 0;
+                for (int i = 0; i < sorted.size(); i++) {
+                    if (i < 5) {
+                        labels.add(sorted.get(i).getKey());
+                        vals.add(sorted.get(i).getValue());
+                    } else {
+                        other += sorted.get(i).getValue();
+                    }
+                }
+                if (other > 0) { labels.add("Other"); vals.add(other); }
+                chartView.setPie(labels, vals, fmtDur(t.screenSec));
+                for (int i = 0; i < labels.size(); i++) {
+                    legendRow(StatsChartView.COLORS[i % StatsChartView.COLORS.length],
+                            labels.get(i) + " \u00B7 " + fmtDur(vals.get(i)));
+                }
+                break;
+            }
+            case StatsChartView.MODE_BAR: {
+                List<Map.Entry<String, long[]>> ranked = new ArrayList<>(t.apps.entrySet());
+                ranked.sort((a, b) -> Long.compare(b.getValue()[0], a.getValue()[0]));
+                List<String> labels = new ArrayList<>();
+                List<Long> vals = new ArrayList<>();
+                for (int i = 0; i < ranked.size() && i < 8; i++) {
+                    labels.add(labelOf(ranked.get(i).getKey()));
+                    vals.add(ranked.get(i).getValue()[0]);
+                }
+                chartView.setBars(labels, vals);
+                for (int i = 0; i < labels.size(); i++) {
+                    legendRow(StatsChartView.COLORS[i % StatsChartView.COLORS.length],
+                            labels.get(i) + " \u00B7 " + fmtDur(vals.get(i)));
+                }
+                break;
+            }
+            case StatsChartView.MODE_LINE: {
+                float[] mins = new float[rangeDays];
+                synchronized (StatsStore.class) {
+                    org.json.JSONObject days = StatsStore.data(context).optJSONObject("days");
+                    if (days != null) {
+                        Iterator<String> keys = days.keys();
+                        while (keys.hasNext()) {
+                            String key = keys.next();
+                            Long dayMs = parseDay(key);
+                            if (dayMs == null) continue;
+                            int idx = (int) ((dayMs - fromMs) / 86400000L);
+                            if (idx >= 0 && idx < rangeDays) {
+                                mins[idx] = days.optJSONObject(key).optLong("screenSec", 0) / 60f;
+                            }
+                        }
+                    }
+                }
+                chartView.setLine(mins);
+                float peak = 0;
+                for (float v : mins) peak = Math.max(peak, v);
+                legendBox.addView(text("Daily screen time \u00B7 peak " + Math.round(peak) + "m",
+                        12f, NovaTheme.DIM));
+                break;
+            }
+            case StatsChartView.MODE_FLOW: {
+                List<Map.Entry<String, Long>> sorted = new ArrayList<>(t.trans.entrySet());
+                sorted.sort((a, b) -> Long.compare(b.getValue(), a.getValue()));
+                List<StatsChartView.Flow> flows = new ArrayList<>();
+                for (int i = 0; i < sorted.size() && i < 8; i++) {
+                    String key = sorted.get(i).getKey();
+                    int sep = key.indexOf('>');
+                    if (sep <= 0) continue;
+                    flows.add(new StatsChartView.Flow(
+                            labelOf(key.substring(0, sep)),
+                            labelOf(key.substring(sep + 1)),
+                            sorted.get(i).getValue()));
+                }
+                chartView.setFlows(flows);
+                if (!flows.isEmpty()) {
+                    StatsChartView.Flow top = flows.get(0);
+                    legendRow(StatsChartView.COLORS[0],
+                            top.from + " \u2192 " + top.to + " \u00B7 " + top.count + " times");
+                }
+                break;
+            }
+            default: { // MAP heatmap, last 182 days
+                int days = 182;
+                long firstDay = startOfDay(now) - (days - 1L) * 86400000L;
+                long[] secs = new long[days];
+                synchronized (StatsStore.class) {
+                    org.json.JSONObject daysObj = StatsStore.data(context).optJSONObject("days");
+                    if (daysObj != null) {
+                        for (int i = 0; i < days; i++) {
+                            String key = new SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                                    .format(new Date(firstDay + i * 86400000L));
+                            org.json.JSONObject d = daysObj.optJSONObject(key);
+                            secs[i] = d == null ? 0 : d.optLong("screenSec", 0);
+                        }
+                    }
+                }
+                chartView.setHeatmap(firstDay, secs);
+                legendBox.addView(text("Last 26 weeks \u00B7 brighter = more screen time",
+                        12f, NovaTheme.DIM));
+                break;
+            }
+        }
     }
 
     private View statCard(String label, String value, String sub) {
