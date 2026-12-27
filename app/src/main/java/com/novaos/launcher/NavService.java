@@ -426,10 +426,14 @@ public class NavService extends AccessibilityService {
                 sf.addAction(Intent.ACTION_SCREEN_OFF);
                 sf.addAction(Intent.ACTION_USER_PRESENT);
                 sf.addAction(Intent.ACTION_POWER_CONNECTED);
+                sf.addAction(Intent.ACTION_PACKAGE_ADDED);
+                sf.addAction(Intent.ACTION_PACKAGE_REMOVED);
+                sf.addDataScheme("package");
                 registerReceiver(statsReceiver, sf);
                 statsReceiverRegistered = true;
             } catch (RuntimeException ignored) { }
         }
+        registerStepSensorIfEnabled();
         publishNavState(KEY_SERVICE_READY, true);
         if (!hasBar() && gestureBottomZone == null) rebuildNavigationUi();
         NavGuardService.start(this);
@@ -2367,6 +2371,7 @@ public class NavService extends AccessibilityService {
             try { unregisterReceiver(statsReceiver); } catch (RuntimeException ignored) { }
             statsReceiverRegistered = false;
         }
+        unregisterStepSensor();
         StatsStore.flush(this);
         if (navigationPrefs != null) navigationPrefs.unregisterOnSharedPreferenceChangeListener(navigationStyleListener);
         navigationPrefs = null;
@@ -2384,6 +2389,7 @@ public class NavService extends AccessibilityService {
             try { unregisterReceiver(statsReceiver); } catch (RuntimeException ignored) { }
             statsReceiverRegistered = false;
         }
+        unregisterStepSensor();
         StatsStore.flush(this);
         if (navigationPrefs != null) navigationPrefs.unregisterOnSharedPreferenceChangeListener(navigationStyleListener);
         navigationPrefs = null;
@@ -2670,6 +2676,23 @@ public class NavService extends AccessibilityService {
     private String statsFgPkg;
     private long statsFgSince;
     private boolean statsReceiverRegistered;
+    private int statsTickCount;
+    private android.hardware.SensorManager stepSensorManager;
+    private long lastStepCount = -1L;
+    private final android.hardware.SensorEventListener stepListener =
+            new android.hardware.SensorEventListener() {
+                @Override public void onSensorChanged(android.hardware.SensorEvent e) {
+                    if (e.values.length == 0) return;
+                    long total = (long) e.values[0];
+                    if (lastStepCount < 0) { lastStepCount = total; return; }
+                    long delta = total - lastStepCount;
+                    lastStepCount = total;
+                    if (delta > 0 && delta < 10000) {
+                        StatsStore.addSteps(NavService.this, System.currentTimeMillis(), delta);
+                    }
+                }
+                @Override public void onAccuracyChanged(android.hardware.Sensor sensor, int accuracy) { }
+            };
     private long lastRemCheckMs;
     private View reminderView;
     private final BroadcastReceiver statsReceiver = new BroadcastReceiver() {
@@ -2681,8 +2704,74 @@ public class NavService extends AccessibilityService {
             else if (Intent.ACTION_SCREEN_OFF.equals(a)) StatsStore.screenOff(context, now);
             else if (Intent.ACTION_USER_PRESENT.equals(a)) StatsStore.recordUnlock(context, now);
             else if (Intent.ACTION_POWER_CONNECTED.equals(a)) StatsStore.recordPlug(context, now);
+            else if (Intent.ACTION_PACKAGE_ADDED.equals(a) || Intent.ACTION_PACKAGE_REMOVED.equals(a)) {
+                String pkg = intent.getData() == null ? "" : intent.getData().getSchemeSpecificPart();
+                if (!pkg.isEmpty()) {
+                    StatsStore.recordInstall(context, pkg,
+                            Intent.ACTION_PACKAGE_ADDED.equals(a), now);
+                }
+            }
         }
     };
+
+    private void registerStepSensorIfEnabled() {
+        try {
+            if (!getSharedPreferences("nova_launcher", MODE_PRIVATE).getBoolean("steps_on", false)) {
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= 29 && checkSelfPermission(
+                    android.Manifest.permission.ACTIVITY_RECOGNITION)
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                return;
+            }
+            stepSensorManager = (android.hardware.SensorManager) getSystemService(SENSOR_SERVICE);
+            android.hardware.Sensor step = stepSensorManager == null ? null
+                    : stepSensorManager.getDefaultSensor(android.hardware.Sensor.TYPE_STEP_COUNTER);
+            if (step != null) {
+                stepSensorManager.registerListener(stepListener, step,
+                        android.hardware.SensorManager.SENSOR_DELAY_NORMAL);
+            }
+        } catch (RuntimeException ignored) { }
+    }
+
+    private void unregisterStepSensor() {
+        try {
+            if (stepSensorManager != null) stepSensorManager.unregisterListener(stepListener);
+        } catch (RuntimeException ignored) { }
+        stepSensorManager = null;
+    }
+
+    private void sampleBatteryAndAudio() {
+        try {
+            Intent sticky = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (sticky != null) {
+                int level = sticky.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1);
+                int scale = sticky.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100);
+                int plugged = sticky.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0);
+                if (level >= 0 && scale > 0) {
+                    StatsStore.recordBattery(this, System.currentTimeMillis(),
+                            level * 100 / scale, plugged != 0);
+                }
+            }
+        } catch (RuntimeException ignored) { }
+        try {
+            android.media.AudioManager am =
+                    (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            if (am != null) {
+                for (android.media.AudioDeviceInfo d : am.getDevices(
+                        android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
+                    int t = d.getType();
+                    if (t == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                            || t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                            || t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET
+                            || t == android.media.AudioDeviceInfo.TYPE_USB_HEADSET) {
+                        StatsStore.addHeadphoneSec(this, System.currentTimeMillis(), 60L);
+                        break;
+                    }
+                }
+            }
+        } catch (RuntimeException ignored) { }
+    }
 
     private void checkReminders() {
         long now = System.currentTimeMillis();
@@ -2809,6 +2898,7 @@ public class NavService extends AccessibilityService {
                             System.currentTimeMillis(), 1L);
                 }
             }
+            if (++statsTickCount % 60 == 0) sampleBatteryAndAudio();
             StatsStore.saveAsync(NavService.this);
             checkReminders();
             handler.postDelayed(this, 1000L);

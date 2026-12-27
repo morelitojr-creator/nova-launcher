@@ -96,6 +96,8 @@ public final class NovaImeService extends InputMethodService {
     private static final int PANEL_EMOJI = 2;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private int keyCount;
+    private long lastKeyFlushMs;
     private final ExecutorService background = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "NOVA-IME-Worker");
         thread.setDaemon(true);
@@ -1362,6 +1364,13 @@ public final class NovaImeService extends InputMethodService {
         if (ic == null) return;
         char c = shiftState > 0 ? Character.toUpperCase(lower) : lower;
         composing.append(c);
+        keyCount++;
+        long nowKeys = android.os.SystemClock.elapsedRealtime();
+        if (nowKeys - lastKeyFlushMs > 60000L && keyCount > 0) {
+            StatsStore.addKeys(this, System.currentTimeMillis(), keyCount);
+            keyCount = 0;
+            lastKeyFlushMs = nowKeys;
+        }
         try {
             if (composingSupported) {
                 if (!ic.setComposingText(composing, 1)) {

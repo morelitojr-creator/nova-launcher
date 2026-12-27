@@ -152,6 +152,18 @@ public final class LiteActivity extends Activity {
                     .putInt("auto_focus_hours", next).apply();
             build();
         });
+        final boolean stepsOn = getSharedPreferences("nova_launcher", MODE_PRIVATE)
+                .getBoolean("steps_on", false);
+        row("Step tracking", stepsOn ? "On" : "Off", stepsOn, () -> {
+            if (!stepsOn && android.os.Build.VERSION.SDK_INT >= 29
+                    && checkSelfPermission(android.Manifest.permission.ACTIVITY_RECOGNITION)
+                            != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{android.Manifest.permission.ACTIVITY_RECOGNITION}, 4711);
+            }
+            getSharedPreferences("nova_launcher", MODE_PRIVATE).edit()
+                    .putBoolean("steps_on", !stepsOn).apply();
+            build();
+        });
         final boolean htmlHomePref = getSharedPreferences("nova_home", MODE_PRIVATE)
                 .getBoolean("html_home", true);
         row("HTML home", htmlHomePref ? "On" : "Off", htmlHomePref, () -> {
@@ -377,6 +389,12 @@ public final class LiteActivity extends Activity {
     }
 
     private static final String FOCUS_TASK_PREFS = "nova_focus_task";
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                                     int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 4711) build();
+    }
 
     private void tileVisibilityRow(String name, final String tileId) {
         android.content.SharedPreferences prefs =

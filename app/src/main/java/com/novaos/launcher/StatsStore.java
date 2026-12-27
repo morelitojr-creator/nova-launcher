@@ -181,6 +181,14 @@ final class StatsStore {
 
     static synchronized void recordForeground(Context c, String pkg, long fromMs, long toMs) {
         if (pkg == null || pkg.isEmpty() || toMs <= fromMs) return;
+        long durSec = (toMs - fromMs) / 1000L;
+        if (durSec > 2700L) {
+            JSONObject bday = dayLocked(c, fromMs);
+            try {
+                bday.put("binges", bday.optLong("binges", 0L) + 1L);
+                bday.put("bingeSec", bday.optLong("bingeSec", 0L) + durSec);
+            } catch (Exception ignored) { }
+        }
         chunkByDay(fromMs, toMs, (start, end) -> {
             long secs = (end - start) / 1000L;
             if (secs <= 0) return;
@@ -267,6 +275,20 @@ final class StatsStore {
         }
         try {
             app.put("launches", app.optLong("launches", 0L) + 1L);
+        } catch (Exception ignored) { }
+        try {
+            JSONObject hourApps = data(c).optJSONObject("hourApps");
+            if (hourApps == null) {
+                hourApps = new JSONObject();
+                data(c).put("hourApps", hourApps);
+            }
+            int hour = minuteOfDay(atMs) / 60;
+            JSONObject bucket = hourApps.optJSONObject(String.valueOf(hour));
+            if (bucket == null) {
+                bucket = new JSONObject();
+                hourApps.put(String.valueOf(hour), bucket);
+            }
+            bucket.put(pkg, bucket.optLong(pkg, 0L) + 1L);
         } catch (Exception ignored) { }
         saveAsync(c);
     }
@@ -449,4 +471,120 @@ final class StatsStore {
             if (app.optLong("launches", 0L) == 0L && launches > 0) app.put("launches", launches);
         } catch (Exception ignored) { }
     }
+    // ------------------------------------------------------------------ more trackers
+
+    static synchronized void addNotificationsFor(Context c, String pkg, long atMs) {
+        addLong(c, atMs, "notifs", 1L);
+        if (pkg == null || pkg.isEmpty()) return;
+        JSONObject day = dayLocked(c, atMs);
+        JSONObject perApp = day.optJSONObject("notifApps");
+        if (perApp == null) {
+            perApp = new JSONObject();
+            try { day.put("notifApps", perApp); } catch (Exception ignored) { }
+        }
+        try {
+            perApp.put(pkg, perApp.optLong(pkg, 0L) + 1L);
+        } catch (Exception ignored) { }
+        saveAsync(c);
+    }
+
+    static synchronized void recordInstall(Context c, String pkg, boolean added, long atMs) {
+        addLong(c, atMs, added ? "installs" : "uninstalls", 1L);
+        try {
+            JSONArray changes = data(c).optJSONArray("pkgChanges");
+            if (changes == null) changes = new JSONArray();
+            JSONObject entry = new JSONObject();
+            entry.put("pkg", pkg);
+            entry.put("at", atMs);
+            entry.put("added", added);
+            JSONArray next = new JSONArray();
+            next.put(entry);
+            for (int i = 0; i < changes.length() && i < 19; i++) next.put(changes.optJSONObject(i));
+            data(c).put("pkgChanges", next);
+        } catch (Exception ignored) { }
+        saveAsync(c);
+    }
+
+    static synchronized JSONArray recentChanges(Context c) {
+        JSONArray changes = data(c).optJSONArray("pkgChanges");
+        if (changes == null) return new JSONArray();
+        try {
+            return new JSONArray(changes.toString());
+        } catch (Exception ignored) {
+            return new JSONArray();
+        }
+    }
+
+    private static long lastBattSampleMs;
+    private static int lastBattLevel = -1;
+    private static boolean lastBattPlugged;
+
+    static synchronized void recordBattery(Context c, long atMs, int level, boolean plugged) {
+        boolean stateChanged = lastBattLevel >= 0 && plugged != lastBattPlugged;
+        if (!stateChanged && atMs - lastBattSampleMs < 15 * 60000L) return;
+        boolean lowCross = !plugged && lastBattLevel > 15 && level <= 15;
+        lastBattSampleMs = atMs;
+        lastBattLevel = level;
+        lastBattPlugged = plugged;
+        JSONObject day = dayLocked(c, atMs);
+        try {
+            JSONArray samples = day.optJSONArray("battSamples");
+            if (samples == null) {
+                samples = new JSONArray();
+                day.put("battSamples", samples);
+            }
+            JSONArray row = new JSONArray();
+            row.put(minuteOfDay(atMs));
+            row.put(level);
+            row.put(plugged ? 1 : 0);
+            samples.put(row);
+            if (lowCross) day.put("lowEpisodes", day.optLong("lowEpisodes", 0L) + 1L);
+            if (!plugged) {
+                long min = day.optLong("minLevel", 101L);
+                if (level < min) day.put("minLevel", level);
+            }
+        } catch (Exception ignored) { }
+        saveAsync(c);
+    }
+
+    static synchronized void addMusicSec(Context c, long atMs, long secs) {
+        addLong(c, atMs, "musicSec", secs);
+        saveAsync(c);
+    }
+
+    static synchronized void addHeadphoneSec(Context c, long atMs, long secs) {
+        addLong(c, atMs, "headphoneSec", secs);
+        saveAsync(c);
+    }
+
+    static synchronized void addKeys(Context c, long atMs, long count) {
+        addLong(c, atMs, "keys", count);
+        saveAsync(c);
+    }
+
+    static synchronized void addSteps(Context c, long atMs, long delta) {
+        addLong(c, atMs, "steps", delta);
+        saveAsync(c);
+    }
+
+    /** Most-opened package around this hour of day: {pkg, percent} or null. */
+    static synchronized String[] predictByHour(Context c, int hour) {
+        JSONObject hourApps = data(c).optJSONObject("hourApps");
+        if (hourApps == null) return null;
+        JSONObject bucket = hourApps.optJSONObject(String.valueOf(hour));
+        if (bucket == null || bucket.length() == 0) return null;
+        String best = null;
+        long bestN = -1;
+        long total = 0;
+        Iterator<String> keys = bucket.keys();
+        while (keys.hasNext()) {
+            String pkg = keys.next();
+            long n = bucket.optLong(pkg, 0L);
+            total += n;
+            if (n > bestN) { bestN = n; best = pkg; }
+        }
+        if (best == null || total <= 0) return null;
+        return new String[]{best, String.valueOf(Math.round(100.0 * bestN / total))};
+    }
+
 }

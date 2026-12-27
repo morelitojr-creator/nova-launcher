@@ -446,7 +446,7 @@ public final class DynamicIslandService extends NotificationListenerService {
     public void onNotificationPosted(StatusBarNotification sbn) {
         if (sbn == null || getPackageName().equals(sbn.getPackageName())) return;
         remember(sbn);
-        StatsStore.addNotifications(this, System.currentTimeMillis(), 1L);
+        StatsStore.addNotificationsFor(this, sbn.getPackageName(), System.currentTimeMillis());
         publish();
     }
 
@@ -559,6 +559,9 @@ public final class DynamicIslandService extends NotificationListenerService {
         mediaListenerRegistered = false;
     }
 
+    private long lastPlayMs;
+    private boolean wasPlaying;
+
     private void publish() {
         MediaInfo media = findMedia();
         ensureIslandLyrics(media);
@@ -591,6 +594,13 @@ public final class DynamicIslandService extends NotificationListenerService {
                 }
             }
         }
+        long nowMs = System.currentTimeMillis();
+        if (media.playing && wasPlaying && lastPlayMs > 0) {
+            long delta = Math.min(nowMs - lastPlayMs, 10000L);
+            if (delta > 0) StatsStore.addMusicSec(this, nowMs, delta / 1000L);
+        }
+        wasPlaying = media.playing;
+        lastPlayMs = media.playing ? nowMs : 0L;
         Snapshot next = new Snapshot(
                 media.title, media.detail, media.packageName, media.playing, media.albumArt,
                 notice == null ? "" : notice.title,
