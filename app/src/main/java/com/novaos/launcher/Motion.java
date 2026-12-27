@@ -55,7 +55,7 @@ final class Motion {
         view.setScaleY(startScale);
         view.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
                 .setStartDelay(delay(delayMs)).setDuration(duration(durationMs))
-                .setInterpolator(EASE_OUT).start();
+                .setInterpolator(EASE_OUT).withLayer().start();
     }
 
     static void exit(View view, float offsetY, float endScale, long durationMs, Runnable endAction) {
@@ -71,7 +71,7 @@ final class Motion {
         }
         view.animate().alpha(0f).translationY(offsetY).scaleX(endScale).scaleY(endScale)
                 .setDuration(duration(durationMs)).setInterpolator(EASE_IN)
-                .withEndAction(endAction).start();
+                .withLayer().withEndAction(endAction).start();
     }
 
     /** Springy "pop up" entrance: small, transparent, then overshoots into place. */
@@ -91,6 +91,7 @@ final class Motion {
                 .setStartDelay(delay(delayMs))
                 .setDuration(duration(durationMs))
                 .setInterpolator(EASE_OUT)
+                .withLayer()
                 .start();
     }
 

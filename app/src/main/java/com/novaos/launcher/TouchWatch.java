@@ -282,8 +282,13 @@ final class TouchWatch {
                 MAIN.post(() -> l.onDown(x, y));
             } else if (st.down && st.moved) {
                 float[] xy = map(st, st.rx, st.ry);
-                final float x = xy[0], y = xy[1];
-                MAIN.post(() -> l.onMove(x, y));
+                // Coalesce: at most one pending move post; it reads the newest position.
+                moveX = xy[0];
+                moveY = xy[1];
+                if (!movePending) {
+                    movePending = true;
+                    MAIN.post(moveTask);
+                }
             } else if (!st.down && st.wasDown) {
                 boolean anyDown = false;
                 for (Stream o : streams) anyDown |= o.down;
@@ -294,15 +299,33 @@ final class TouchWatch {
         }
     }
 
+    private volatile float moveX, moveY;
+    private volatile boolean movePending;
+    private final Runnable moveTask = new Runnable() {
+        @Override public void run() {
+            movePending = false;
+            l.onMove(moveX, moveY);
+        }
+    };
+
+    private final Point cachedReal = new Point();
+    private int cachedRotation;
+    private long cachedAtMs;
+
     private float[] map(Stream st, int rx, int ry) {
-        WindowManager wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
-        Display d = wm.getDefaultDisplay();
-        Point real = new Point();
-        d.getRealSize(real);
+        long nowMs = android.os.SystemClock.uptimeMillis();
+        if (cachedAtMs == 0L || nowMs - cachedAtMs > 800L) {
+            WindowManager wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
+            Display d = wm.getDefaultDisplay();
+            d.getRealSize(cachedReal);
+            cachedRotation = d.getRotation();
+            cachedAtMs = nowMs;
+        }
+        Point real = cachedReal;
         int pw = Math.min(real.x, real.y), ph = Math.max(real.x, real.y);
         float fx = st.maxX > 0 ? rx / (float) st.maxX : 0f;
         float fy = st.maxY > 0 ? ry / (float) st.maxY : 0f;
-        switch (d.getRotation()) {
+        switch (cachedRotation) {
             case Surface.ROTATION_90: return new float[]{fy * ph, (1f - fx) * pw};
             case Surface.ROTATION_180: return new float[]{(1f - fx) * pw, (1f - fy) * ph};
             case Surface.ROTATION_270: return new float[]{(1f - fy) * ph, fx * pw};

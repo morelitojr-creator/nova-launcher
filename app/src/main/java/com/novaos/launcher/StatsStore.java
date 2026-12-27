@@ -37,7 +37,14 @@ import java.util.concurrent.Executors;
 final class StatsStore {
     private static final String FILE = "stats_store.json";
     private static final long RETAIN_MS = 400L * 86400000L;
-    private static final ExecutorService IO = Executors.newSingleThreadExecutor();
+    private static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(() -> {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+            r.run();
+        }, "NOVA-StatsIO");
+        t.setDaemon(true);
+        return t;
+    });
     private static JSONObject root;
     private static long lastSaveMs;
 
@@ -46,6 +53,10 @@ final class StatsStore {
     // ------------------------------------------------------------------ base
 
     static synchronized JSONObject data(Context c) {
+        return rootLocked(c);
+    }
+
+    private static JSONObject rootLocked(Context c) {
         if (root == null) {
             root = new JSONObject();
             try {
@@ -83,47 +94,73 @@ final class StatsStore {
         } catch (RuntimeException ignored) { }
     }
 
+    private static long version;
+    private static long lastPruneMs;
+    private static volatile boolean trailingSave;
+    private static final android.os.Handler MAIN_H = new android.os.Handler(android.os.Looper.getMainLooper());
+
+    /** Throttled save. Serialising a year of data happens on the IO thread, never on the caller. */
     static void saveAsync(final Context c) {
+        final Context app = c.getApplicationContext();
+        IO.execute(() -> saveNow(app, false));
+    }
+
+    private static void saveNow(final Context app, boolean force) {
         final String snapshot;
         synchronized (StatsStore.class) {
             long now = System.currentTimeMillis();
-            if (now - lastSaveMs < 30000L) return;
+            long wait = 30000L - (now - lastSaveMs);
+            if (!force && wait > 0) {
+                if (!trailingSave) {
+                    trailingSave = true;
+                    MAIN_H.postDelayed(() -> {
+                        trailingSave = false;
+                        IO.execute(() -> saveNow(app, true));
+                    }, wait + 50L);
+                }
+                return;
+            }
             lastSaveMs = now;
-            pruneLocked(now);
-            snapshot = root.toString();
+            if (now - lastPruneMs > 3600000L) {
+                lastPruneMs = now;
+                pruneLocked(now);
+            }
+            snapshot = rootLocked(app).toString();
         }
-        final Context app = c.getApplicationContext();
-        IO.execute(() -> {
-            try {
-                File f = new File(app.getFilesDir(), FILE);
-                File tmp = new File(app.getFilesDir(), FILE + ".tmp");
-                try (FileOutputStream out = new FileOutputStream(tmp)) {
+        try {
+            File f = new File(app.getFilesDir(), FILE);
+            File tmp = new File(app.getFilesDir(), FILE + ".tmp");
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
+                out.write(snapshot.getBytes("UTF-8"));
+            }
+            if (!tmp.renameTo(f)) {
+                try (FileOutputStream out = new FileOutputStream(f)) {
                     out.write(snapshot.getBytes("UTF-8"));
                 }
-                if (!tmp.renameTo(f)) {
-                    // fallback: direct write
-                    try (FileOutputStream out = new FileOutputStream(f)) {
-                        out.write(snapshot.getBytes("UTF-8"));
-                    }
-                }
-            } catch (Exception ignored) { }
-        });
+            }
+        } catch (Exception ignored) { }
     }
 
     static void flush(Context c) {
-        synchronized (StatsStore.class) { lastSaveMs = 0L; }
-        saveAsync(c);
+        final Context app = c.getApplicationContext();
+        IO.execute(() -> saveNow(app, true));
     }
 
     // ------------------------------------------------------------------ days
 
+    private static final ThreadLocal<SimpleDateFormat> DAY_FMT = new ThreadLocal<SimpleDateFormat>() {
+        @Override protected SimpleDateFormat initialValue() {
+            return new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+        }
+    };
+
     private static String dayKey(long ms) {
-        return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date(ms));
+        return DAY_FMT.get().format(new Date(ms));
     }
 
     private static Long parseDay(String key) {
         try {
-            return new SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(key).getTime();
+            return DAY_FMT.get().parse(key).getTime();
         } catch (Exception e) {
             return null;
         }
@@ -179,7 +216,12 @@ final class StatsStore {
 
     // ------------------------------------------------------------------ events
 
-    static synchronized void recordForeground(Context c, String pkg, long fromMs, long toMs) {
+    static void recordForeground(Context c, String pkg, long fromMs, long toMs) {
+        IO.execute(() -> recordForegroundImpl(c, pkg, fromMs, toMs));
+    }
+
+    private static synchronized void recordForegroundImpl(Context c, String pkg, long fromMs, long toMs) {
+        version++;
         if (pkg == null || pkg.isEmpty() || toMs <= fromMs) return;
         long durSec = (toMs - fromMs) / 1000L;
         if (durSec > 2700L) {
@@ -209,7 +251,12 @@ final class StatsStore {
         saveAsync(c);
     }
 
-    static synchronized void recordTransition(Context c, String fromPkg, String toPkg, long atMs) {
+    static void recordTransition(Context c, String fromPkg, String toPkg, long atMs) {
+        IO.execute(() -> recordTransitionImpl(c, fromPkg, toPkg, atMs));
+    }
+
+    private static synchronized void recordTransitionImpl(Context c, String fromPkg, String toPkg, long atMs) {
+        version++;
         if (fromPkg == null || toPkg == null || fromPkg.equals(toPkg)) return;
         JSONObject day = dayLocked(c, atMs);
         JSONObject trans = day.optJSONObject("transitions");
@@ -261,7 +308,12 @@ final class StatsStore {
         return new String[]{best, String.valueOf(Math.round(100.0 * bestN / total))};
     }
 
-    static synchronized void recordLaunch(Context c, String pkg, long atMs) {
+    static void recordLaunch(Context c, String pkg, long atMs) {
+        IO.execute(() -> recordLaunchImpl(c, pkg, atMs));
+    }
+
+    private static synchronized void recordLaunchImpl(Context c, String pkg, long atMs) {
+        version++;
         if (pkg == null || pkg.isEmpty()) return;
         JSONObject apps = dayLocked(c, atMs).optJSONObject("apps");
         if (apps == null) {
@@ -295,7 +347,12 @@ final class StatsStore {
 
     private static long screenOnSince = -1L;
 
-    static synchronized void screenOn(Context c, long atMs) {
+    static void screenOn(Context c, long atMs) {
+        IO.execute(() -> screenOnImpl(c, atMs));
+    }
+
+    private static synchronized void screenOnImpl(Context c, long atMs) {
+        version++;
         screenOnSince = atMs;
         JSONObject day = dayLocked(c, atMs);
         try {
@@ -309,7 +366,12 @@ final class StatsStore {
         saveAsync(c);
     }
 
-    static synchronized void screenOff(Context c, long atMs) {
+    static void screenOff(Context c, long atMs) {
+        IO.execute(() -> screenOffImpl(c, atMs));
+    }
+
+    private static synchronized void screenOffImpl(Context c, long atMs) {
+        version++;
         long since = screenOnSince;
         screenOnSince = -1L;
         if (since < 0 || atMs <= since) return;
@@ -351,22 +413,42 @@ final class StatsStore {
         return total;
     }
 
-    static synchronized void recordUnlock(Context c, long atMs) {
+    static void recordUnlock(Context c, long atMs) {
+        IO.execute(() -> recordUnlockImpl(c, atMs));
+    }
+
+    private static synchronized void recordUnlockImpl(Context c, long atMs) {
+        version++;
         addLong(c, atMs, "unlocks", 1L);
         saveAsync(c);
     }
 
-    static synchronized void recordPlug(Context c, long atMs) {
+    static void recordPlug(Context c, long atMs) {
+        IO.execute(() -> recordPlugImpl(c, atMs));
+    }
+
+    private static synchronized void recordPlugImpl(Context c, long atMs) {
+        version++;
         addLong(c, atMs, "plugs", 1L);
         saveAsync(c);
     }
 
-    static synchronized void addDistractionSec(Context c, long atMs, long secs) {
+    static void addDistractionSec(Context c, long atMs, long secs) {
+        IO.execute(() -> addDistractionSecImpl(c, atMs, secs));
+    }
+
+    private static synchronized void addDistractionSecImpl(Context c, long atMs, long secs) {
+        version++;
         addLong(c, atMs, "distractSec", secs);
         saveAsync(c);
     }
 
-    static synchronized void addNotifications(Context c, long atMs, long count) {
+    static void addNotifications(Context c, long atMs, long count) {
+        IO.execute(() -> addNotificationsImpl(c, atMs, count));
+    }
+
+    private static synchronized void addNotificationsImpl(Context c, long atMs, long count) {
+        version++;
         addLong(c, atMs, "notifs", count);
         saveAsync(c);
     }
@@ -379,12 +461,22 @@ final class StatsStore {
                 || s.contains("train") || s.contains("run");
     }
 
-    static synchronized void recordFocusPlanned(Context c, long atMs) {
+    static void recordFocusPlanned(Context c, long atMs) {
+        IO.execute(() -> recordFocusPlannedImpl(c, atMs));
+    }
+
+    private static synchronized void recordFocusPlannedImpl(Context c, long atMs) {
+        version++;
         addLong(c, atMs, "focusPlanned", 1L);
         saveAsync(c);
     }
 
-    static synchronized void recordFocusCompleted(Context c, long atMs, long minutes, boolean exercise) {
+    static void recordFocusCompleted(Context c, long atMs, long minutes, boolean exercise) {
+        IO.execute(() -> recordFocusCompletedImpl(c, atMs, minutes, exercise));
+    }
+
+    private static synchronized void recordFocusCompletedImpl(Context c, long atMs, long minutes, boolean exercise) {
+        version++;
         JSONObject day = dayLocked(c, atMs);
         try {
             day.put("focusCompleted", day.optLong("focusCompleted", 0L) + 1L);
@@ -473,7 +565,12 @@ final class StatsStore {
     }
     // ------------------------------------------------------------------ more trackers
 
-    static synchronized void addNotificationsFor(Context c, String pkg, long atMs) {
+    static void addNotificationsFor(Context c, String pkg, long atMs) {
+        IO.execute(() -> addNotificationsForImpl(c, pkg, atMs));
+    }
+
+    private static synchronized void addNotificationsForImpl(Context c, String pkg, long atMs) {
+        version++;
         addLong(c, atMs, "notifs", 1L);
         if (pkg == null || pkg.isEmpty()) return;
         JSONObject day = dayLocked(c, atMs);
@@ -488,7 +585,12 @@ final class StatsStore {
         saveAsync(c);
     }
 
-    static synchronized void recordInstall(Context c, String pkg, boolean added, long atMs) {
+    static void recordInstall(Context c, String pkg, boolean added, long atMs) {
+        IO.execute(() -> recordInstallImpl(c, pkg, added, atMs));
+    }
+
+    private static synchronized void recordInstallImpl(Context c, String pkg, boolean added, long atMs) {
+        version++;
         addLong(c, atMs, added ? "installs" : "uninstalls", 1L);
         try {
             JSONArray changes = data(c).optJSONArray("pkgChanges");
@@ -519,7 +621,12 @@ final class StatsStore {
     private static int lastBattLevel = -1;
     private static boolean lastBattPlugged;
 
-    static synchronized void recordBattery(Context c, long atMs, int level, boolean plugged) {
+    static void recordBattery(Context c, long atMs, int level, boolean plugged) {
+        IO.execute(() -> recordBatteryImpl(c, atMs, level, plugged));
+    }
+
+    private static synchronized void recordBatteryImpl(Context c, long atMs, int level, boolean plugged) {
+        version++;
         boolean stateChanged = lastBattLevel >= 0 && plugged != lastBattPlugged;
         if (!stateChanged && atMs - lastBattSampleMs < 15 * 60000L) return;
         boolean lowCross = !plugged && lastBattLevel > 15 && level <= 15;
@@ -547,22 +654,42 @@ final class StatsStore {
         saveAsync(c);
     }
 
-    static synchronized void addMusicSec(Context c, long atMs, long secs) {
+    static void addMusicSec(Context c, long atMs, long secs) {
+        IO.execute(() -> addMusicSecImpl(c, atMs, secs));
+    }
+
+    private static synchronized void addMusicSecImpl(Context c, long atMs, long secs) {
+        version++;
         addLong(c, atMs, "musicSec", secs);
         saveAsync(c);
     }
 
-    static synchronized void addHeadphoneSec(Context c, long atMs, long secs) {
+    static void addHeadphoneSec(Context c, long atMs, long secs) {
+        IO.execute(() -> addHeadphoneSecImpl(c, atMs, secs));
+    }
+
+    private static synchronized void addHeadphoneSecImpl(Context c, long atMs, long secs) {
+        version++;
         addLong(c, atMs, "headphoneSec", secs);
         saveAsync(c);
     }
 
-    static synchronized void addKeys(Context c, long atMs, long count) {
+    static void addKeys(Context c, long atMs, long count) {
+        IO.execute(() -> addKeysImpl(c, atMs, count));
+    }
+
+    private static synchronized void addKeysImpl(Context c, long atMs, long count) {
+        version++;
         addLong(c, atMs, "keys", count);
         saveAsync(c);
     }
 
-    static synchronized void addSteps(Context c, long atMs, long delta) {
+    static void addSteps(Context c, long atMs, long delta) {
+        IO.execute(() -> addStepsImpl(c, atMs, delta));
+    }
+
+    private static synchronized void addStepsImpl(Context c, long atMs, long delta) {
+        version++;
         addLong(c, atMs, "steps", delta);
         saveAsync(c);
     }

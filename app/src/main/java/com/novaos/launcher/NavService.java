@@ -2462,10 +2462,30 @@ public class NavService extends AccessibilityService {
     }
 
     // ---- hold anywhere: opens the NOVA menu over any app ----
+    private volatile int holdGen;
+    private final java.util.concurrent.ExecutorService holdExec =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "NOVA-HoldCheck");
+                t.setDaemon(true);
+                return t;
+            });
+    private long lastViewEventMs;
     private final Runnable holdRunnable = new Runnable() {
         @Override public void run() {
-            if ((touching || touchDownWatch) && !touchSuppressed && !touchLongClicked
-                    && holdAllowed()) fireHold();
+            if (!((touching || touchDownWatch) && !touchSuppressed && !touchLongClicked
+                    && holdAllowed())) return;
+            // The finger has been held still: only now look for a clickable view under it, and
+            // do that accessibility-tree walk off the main thread (taps and scrolls never pay for it).
+            final float x = downX, y = downY;
+            final int gen = ++holdGen;
+            holdExec.execute(() -> {
+                final boolean onClickable = pointOnClickable(x, y);
+                handler.post(() -> {
+                    if (gen != holdGen || onClickable) return;
+                    if ((touching || touchDownWatch) && !touchSuppressed && !touchLongClicked
+                            && holdAllowed()) fireHold();
+                });
+            });
         }
     };
     private HoldMenu overlayMenu;
@@ -2480,8 +2500,8 @@ public class NavService extends AccessibilityService {
                     @Override public void onDown(float x, float y) {
                         touching = true; touchDownWatch = true; lastInteractMs = android.os.SystemClock.elapsedRealtime();
                         touchLongClicked = false;
-                        touchSuppressed = IslandOverlayService.pointInIslandTouch(x, y)
-                                || NavService.this.pointOnClickable(x, y);
+                        touchSuppressed = IslandOverlayService.pointInIslandTouch(x, y);
+                        holdGen++;
                         downX = holdX = x; downY = holdY = y;
                         handler.removeCallbacks(holdRunnable);
                         if (!touchSuppressed) handler.postDelayed(holdRunnable, 650L);
@@ -2489,13 +2509,14 @@ public class NavService extends AccessibilityService {
                     @Override public void onMove(float x, float y) {
                         lastInteractMs = android.os.SystemClock.elapsedRealtime();
                         float dx = x - downX, dy = y - downY;
-                        if (dx * dx + dy * dy > dp(14) * dp(14)) handler.removeCallbacks(holdRunnable);
+                        if (dx * dx + dy * dy > dp(14) * dp(14)) { handler.removeCallbacks(holdRunnable); holdGen++; }
                     }
                     @Override public void onUp() {
                         touchDownWatch = false;
                         touchSuppressed = false;
                         touching = false; lastInteractMs = android.os.SystemClock.elapsedRealtime();
                         handler.removeCallbacks(holdRunnable);
+                        holdGen++;
                     }
                 });
             }
@@ -2842,7 +2863,7 @@ public class NavService extends AccessibilityService {
                 }
             }
             if (++statsTickCount % 60 == 0) sampleBatteryAndAudio();
-            StatsStore.saveAsync(NavService.this);
+            if (statsTickCount % 30 == 0) StatsStore.saveAsync(NavService.this);
             checkReminders();
             handler.postDelayed(this, 1000L);
         }
@@ -2904,9 +2925,21 @@ public class NavService extends AccessibilityService {
         }
         if (recentsOverlay != null) return;
         // Accessibility callbacks are activity signals only; event text/content is not inspected.
-        scheduleImmersiveReapply();
+        // Scroll/click/typing events can arrive many times a second: only window events do the
+        // full work, the rest just keep the nav auto-hide timer fresh (at most every 400 ms).
+        int evType = event.getEventType();
+        boolean windowEvent = evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                || evType == AccessibilityEvent.TYPE_WINDOWS_CHANGED;
+        long evNow = android.os.SystemClock.uptimeMillis();
+        if (windowEvent) {
+            scheduleImmersiveReapply();
+            checkFloatingFullscreen(event);
+        } else if (evNow - lastViewEventMs < 400L) {
+            return;
+        } else {
+            lastViewEventMs = evNow;
+        }
         resetAutoHideTimer();
-        checkFloatingFullscreen(event);
     }
 
     /**
