@@ -2473,7 +2473,8 @@ public class NavService extends AccessibilityService {
                     @Override public void onDown(float x, float y) {
                         touching = true; touchDownWatch = true; lastInteractMs = android.os.SystemClock.elapsedRealtime();
                         touchLongClicked = false;
-                        touchSuppressed = IslandOverlayService.pointInIslandTouch(x, y);
+                        touchSuppressed = IslandOverlayService.pointInIslandTouch(x, y)
+                                || NavService.this.pointOnClickable(x, y);
                         downX = holdX = x; downY = holdY = y;
                         handler.removeCallbacks(holdRunnable);
                         if (!touchSuppressed) handler.postDelayed(holdRunnable, 650L);
@@ -2518,6 +2519,48 @@ public class NavService extends AccessibilityService {
                 || fg.contains("primevideo") || fg.contains("netflix")
                 || fg.contains("hulu") || fg.contains("disney")
                 || fg.contains("twitch") || fg.contains("aweme");
+    }
+
+    /**
+     * True when a clickable/long-clickable view sits under (x,y).
+     * Metadata only: node class + clickable flags + bounds are read to
+     * find the target; text/content is never inspected. Needs
+     * canRetrieveWindowContent (user-approved); returns false when the
+     * service was bound without it.
+     */
+    private boolean pointOnClickable(float x, float y) {
+        try {
+            android.view.accessibility.AccessibilityNodeInfo rootNode = getRootInActiveWindow();
+            if (rootNode == null) return false;
+            java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo> stack =
+                    new java.util.ArrayDeque<>();
+            java.util.ArrayList<android.view.accessibility.AccessibilityNodeInfo> visited =
+                    new java.util.ArrayList<>();
+            stack.push(rootNode);
+            boolean hit = false;
+            int guard = 0;
+            android.graphics.Rect bounds = new android.graphics.Rect();
+            while (!stack.isEmpty() && guard++ < 2000) {
+                android.view.accessibility.AccessibilityNodeInfo node = stack.pop();
+                visited.add(node);
+                node.getBoundsInScreen(bounds);
+                if (bounds.contains((int) x, (int) y)
+                        && (node.isClickable() || node.isLongClickable())) {
+                    hit = true;
+                    break;
+                }
+                for (int i = node.getChildCount() - 1; i >= 0; i--) {
+                    android.view.accessibility.AccessibilityNodeInfo child = node.getChild(i);
+                    if (child != null) stack.push(child);
+                }
+            }
+            for (android.view.accessibility.AccessibilityNodeInfo n : visited) {
+                try { n.recycle(); } catch (RuntimeException ignored) { }
+            }
+            return hit;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     private boolean holdAllowed() {
