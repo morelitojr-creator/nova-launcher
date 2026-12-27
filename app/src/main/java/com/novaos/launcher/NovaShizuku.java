@@ -298,6 +298,26 @@ final class NovaShizuku {
         exec(context, "am kill-all; pm trim-caches 999G", callback);
     }
 
+    static void compileSpeed(Context context, Callback callback) {
+        exec(context, "cmd package compile -f -m speed " + context.getPackageName(), callback);
+    }
+
+    /** Every install discards AOT code; Android only recompiles overnight
+     *  on the charger, so freshly updated builds feel janky. Recompile
+     *  once per versionCode through the shell; marked seen only on
+     *  success, so a missing Shizuku retries on the next launch. */
+    static void compileAfterUpdate(Context context) {
+        try {
+            android.content.SharedPreferences p = context.getSharedPreferences(
+                    "nova_launcher", android.content.Context.MODE_PRIVATE);
+            int vc = BuildConfig.VERSION_CODE;
+            if (p.getInt("compiled_vc", 0) >= vc) return;
+            compileSpeed(context, (ok, out) -> {
+                if (ok) p.edit().putInt("compiled_vc", vc).apply();
+            });
+        } catch (Throwable ignored) { }
+    }
+
     static void setScreenTimeout(Context context, int milliseconds, Callback callback) {
         exec(context, "settings put system screen_off_timeout " + milliseconds, callback);
     }

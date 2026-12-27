@@ -28,6 +28,15 @@ android {
         }
     }
 
+    buildTypes {
+        release {
+            signingConfig signingConfigs.debug
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
@@ -39,6 +48,12 @@ android {
     buildFeatures {
         aidl true       // NovaShellService talks to Shizuku over INovaShell.aidl
         buildConfig true // NovaHelpPane shows the version from BuildConfig
+    }
+
+    lint {
+        // targetSdk 30 is deliberate (matches the Android 11 phone);
+        // Play's expiry check must not fail release builds for it.
+        disable 'ExpiredTargetSdkVersion'
     }
 }
 // The launcher itself uses only the Android framework. Shizuku is an optional,

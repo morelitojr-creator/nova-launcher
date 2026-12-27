@@ -7,6 +7,7 @@ public final class NovaApp extends Application {
     @Override public void onCreate() {
         super.onCreate();
         CrashLog.install(this);
+        NovaShizuku.compileAfterUpdate(this);
         NovaType.init(this);
         NovaTheme.refresh(this);
     }
