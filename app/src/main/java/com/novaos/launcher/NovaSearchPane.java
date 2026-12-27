@@ -1798,6 +1798,7 @@ final class NovaSearchPane extends NovaToolPane {
                 gridRow.addView(card, lp);
             }
         }
+        stagger(tabsGrid);
     }
 
     // ---------- shield sheet ----------

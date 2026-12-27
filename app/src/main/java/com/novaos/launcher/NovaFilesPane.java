@@ -145,6 +145,7 @@ final class NovaFilesPane extends NovaToolPane {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         content.addView(scroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        springIn(scroll, 0L);
 
         page.addView(section("This app"));
         File internal = context.getFilesDir();

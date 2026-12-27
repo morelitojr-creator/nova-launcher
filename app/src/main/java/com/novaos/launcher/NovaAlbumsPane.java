@@ -213,6 +213,7 @@ final class NovaAlbumsPane extends NovaToolPane {
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(180),
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
         stage.addView(allow, lp);
+        springPop(allow);
     }
 
     private List<Media> query() {

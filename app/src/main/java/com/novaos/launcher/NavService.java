@@ -2457,7 +2457,8 @@ public class NavService extends AccessibilityService {
     // ---- hold anywhere: opens the NOVA menu over any app ----
     private final Runnable holdRunnable = new Runnable() {
         @Override public void run() {
-            if ((touching || touchDownWatch) && holdAllowed()) fireHold();
+            if ((touching || touchDownWatch) && !touchSuppressed && !touchLongClicked
+                    && holdAllowed()) fireHold();
         }
     };
     private HoldMenu overlayMenu;
@@ -2471,9 +2472,11 @@ public class NavService extends AccessibilityService {
                 touchWatch = new TouchWatch(NavService.this, new TouchWatch.Listener() {
                     @Override public void onDown(float x, float y) {
                         touching = true; touchDownWatch = true; lastInteractMs = android.os.SystemClock.elapsedRealtime();
+                        touchLongClicked = false;
+                        touchSuppressed = IslandOverlayService.pointInIslandTouch(x, y);
                         downX = holdX = x; downY = holdY = y;
                         handler.removeCallbacks(holdRunnable);
-                        handler.postDelayed(holdRunnable, 650L);
+                        if (!touchSuppressed) handler.postDelayed(holdRunnable, 650L);
                     }
                     @Override public void onMove(float x, float y) {
                         lastInteractMs = android.os.SystemClock.elapsedRealtime();
@@ -2482,6 +2485,7 @@ public class NavService extends AccessibilityService {
                     }
                     @Override public void onUp() {
                         touchDownWatch = false;
+                        touchSuppressed = false;
                         touching = false; lastInteractMs = android.os.SystemClock.elapsedRealtime();
                         handler.removeCallbacks(holdRunnable);
                     }
@@ -2616,6 +2620,8 @@ public class NavService extends AccessibilityService {
     private volatile long lastInteractMs = android.os.SystemClock.elapsedRealtime();
     private volatile boolean touching;
     private volatile boolean touchDownWatch;
+    private volatile boolean touchSuppressed;
+    private volatile boolean touchLongClicked;
     private boolean focusLoop;
     private volatile long lastFocusSec = -1L;
     private String statsFgPkg;
@@ -2784,8 +2790,10 @@ public class NavService extends AccessibilityService {
                 touching = true; lastInteractMs = android.os.SystemClock.elapsedRealtime(); break;
             case AccessibilityEvent.TYPE_TOUCH_INTERACTION_END:
                 touching = false; lastInteractMs = android.os.SystemClock.elapsedRealtime(); break;
-            case AccessibilityEvent.TYPE_VIEW_CLICKED:
             case AccessibilityEvent.TYPE_VIEW_LONG_CLICKED:
+                touchLongClicked = true;
+                lastInteractMs = android.os.SystemClock.elapsedRealtime(); break;
+            case AccessibilityEvent.TYPE_VIEW_CLICKED:
             case AccessibilityEvent.TYPE_VIEW_SCROLLED:
             case AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED:
             case AccessibilityEvent.TYPE_VIEW_SELECTED:

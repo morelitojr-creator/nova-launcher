@@ -743,6 +743,22 @@ public final class IslandOverlayService extends Service {
 
     /** Height of the display cutout so the floating island never covers the camera. */
     /** On-screen bounds of the island pill, or null while it isn't laid out or is hidden. */
+    /** True when (px,py) is inside the island touch window (pill, expanded
+     *  QC sheet, or the generous merged hit area). Used to keep the
+     *  hold-anywhere menu from firing on island/QC touches. */
+    static boolean pointInIslandTouch(float px, float py) {
+        IslandOverlayService s = instance;
+        if (s == null || s.islandTouchLp == null || s.islandTouch == null
+                || s.islandTouch.getParent() == null) return false;
+        android.view.WindowManager.LayoutParams lp = s.islandTouchLp;
+        if ((lp.flags & android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0) {
+            return false;
+        }
+        float m = NovaTheme.dp(s, 10);
+        return px >= lp.x - m && px <= lp.x + lp.width + m
+                && py >= lp.y - m && py <= lp.y + lp.height + m;
+    }
+
     static android.graphics.Rect islandBounds() {
         IslandOverlayService s = instance;
         if (s == null || s.island == null || s.island.getWidth() == 0

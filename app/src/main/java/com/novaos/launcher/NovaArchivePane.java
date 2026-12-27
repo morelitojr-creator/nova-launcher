@@ -205,6 +205,7 @@ final class NovaArchivePane extends NovaToolPane {
             stage.addView(list, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT));
             open(Environment.getExternalStorageDirectory());
+            springIn(list, 0L);
         }
     }
 
