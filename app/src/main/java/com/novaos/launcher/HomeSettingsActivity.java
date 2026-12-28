@@ -2,6 +2,7 @@ package com.novaos.launcher;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Intent;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -10,6 +11,9 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import android.widget.Toast;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Minimal launcher settings, using the existing NOVA matte settings-row convention. */
 public final class HomeSettingsActivity extends Activity {
@@ -45,6 +49,7 @@ public final class HomeSettingsActivity extends Activity {
         addAccentRow();
         section("ICONS");
         addIconSizeRow();
+        row("Icon pack", IconPacks.label(this), !IconPacks.current(this).isEmpty(), this::chooseIconPack);
         toggleRow("Show app names", settings.showLabels, value -> {
             LauncherPrefs.setBoolean(this, "show_labels", value);
             build();
@@ -69,6 +74,46 @@ public final class HomeSettingsActivity extends Activity {
                 v -> LauncherPrefs.setInt(this, "swipe_close", v));
         section("RESET");
         row("Reset home layout", "", false, this::confirmReset);
+    }
+
+    private static final int PICK_PACK = 31;
+
+    private void chooseIconPack() {
+        final List<String[]> packs = IconPacks.installed(this);
+        final List<String> names = new ArrayList<>();
+        names.add("System icons");
+        for (String[] pk : packs) names.add(pk[1]);
+        names.add("Choose file…");
+        new AlertDialog.Builder(this)
+                .setTitle("Icon pack")
+                .setItems(names.toArray(new CharSequence[0]), (d, which) -> {
+                    if (which == 0) {
+                        IconPacks.choose(this, "");
+                        build();
+                    } else if (which == names.size() - 1) {
+                        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                        i.addCategory(Intent.CATEGORY_OPENABLE);
+                        i.setType("*/*");
+                        try { startActivityForResult(i, PICK_PACK); }
+                        catch (RuntimeException e) { Toast.makeText(this, "No file picker", Toast.LENGTH_SHORT).show(); }
+                    } else {
+                        IconPacks.choose(this, packs.get(which - 1)[0]);
+                        build();
+                    }
+                }).show();
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK_PACK || result != RESULT_OK || data == null || data.getData() == null) return;
+        final android.net.Uri uri = data.getData();
+        new Thread(() -> {
+            boolean ok = IconPacks.importFile(getApplicationContext(), uri);
+            runOnUiThread(() -> {
+                if (!ok) Toast.makeText(this, "Not an icon pack", Toast.LENGTH_SHORT).show();
+                build();
+            });
+        }).start();
     }
 
     private String gridLabel() {

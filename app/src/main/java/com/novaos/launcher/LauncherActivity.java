@@ -926,6 +926,8 @@ public final class LauncherActivity extends Activity implements
         }
     }
 
+    private int lastIconPackVersion = -1;
+
     @Override protected void onResume() {
         NovaAdb.autoReconnect(this);
         super.onResume();
@@ -951,13 +953,19 @@ public final class LauncherActivity extends Activity implements
         if (drawer != null && drawer.getVisibility() == View.GONE && drawerProgress > 0.02f) {
             setDrawerProgress(0f);
         }
+        boolean iconsChanged = lastIconPackVersion != IconPacks.version(this);
+        if (iconsChanged) {
+            lastIconPackVersion = IconPacks.version(this);
+            catalog.invalidatePackage(null);
+            refreshApps();
+        }
         LauncherPrefs.Settings fresh = LauncherPrefs.settings(this);
         boolean workspaceChanged = settings == null || settings.columns != fresh.columns
                 || settings.rows != fresh.rows || settings.iconSize != fresh.iconSize
                 || settings.showLabels != fresh.showLabels;
         boolean dockChanged = settings == null || settings.iconSize != fresh.iconSize
                 || settings.showDock != fresh.showDock;
-        boolean layoutChanged = lastLayoutVersion != LauncherPrefs.layoutVersion(this);
+        boolean layoutChanged = iconsChanged || lastLayoutVersion != LauncherPrefs.layoutVersion(this);
         settings = fresh;
         Motion.sync(this);
         if (workspace != null && (workspaceChanged || layoutChanged)) reloadWorkspace();

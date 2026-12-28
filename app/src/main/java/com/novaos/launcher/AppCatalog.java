@@ -197,13 +197,15 @@ final class AppCatalog {
                     result = android.graphics.BitmapFactory.decodeFile(saved.getAbsolutePath());
                 }
                 if (result != null) {
-                    icons.put(entry.key(), result);
                     if (smart && !saved.exists()) {
                         try (java.io.FileOutputStream out = new java.io.FileOutputStream(saved)) {
                             result.compress(Bitmap.CompressFormat.PNG, 100, out);
                         } catch (java.io.IOException ignored) { }
                     }
                 }
+                Bitmap themed = IconPacks.apply(appContext, entry.packageName, entry.className, result);
+                if (themed != null) result = themed;
+                if (result != null) icons.put(entry.key(), result);
             }
             final Bitmap ready = result;
             if (ready != null && callback != null && !closed) main.post(() -> {
