@@ -34,6 +34,7 @@ public final class HomeSettingsActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         setContentView(scroll);
         build();
+        if (getIntent().getBooleanExtra("pick_pack", false)) list.post(this::chooseIconPack);
     }
 
     private void build() {

@@ -38,6 +38,7 @@ final class HoldMenu extends FrameLayout {
         {"Lite settings", "settings", R.drawable.ic_settings},
         {"Touch lock", "touchlock", R.drawable.ic_touch_lock},
         {"Free memory", "freeram", R.drawable.ic_bolt},
+        {"Icon pack", "iconpack", R.drawable.ic_sparkle},
     };
 
     HoldMenu(Context c, final Host host, float px, float py) {
@@ -191,6 +192,8 @@ final class HoldMenu extends FrameLayout {
             } else {
                 try {
                     Drawable ic = pm.getApplicationIcon(p);
+                    android.graphics.Bitmap themed = IconPacks.apply(c, p, "", null);
+                    if (themed != null) ic = new android.graphics.drawable.BitmapDrawable(c.getResources(), themed);
                     CharSequence lb = pm.getApplicationLabel(pm.getApplicationInfo(p, 0));
                     tile = recentTile(c, String.valueOf(lb), ic, false, () -> {
                         dismiss();

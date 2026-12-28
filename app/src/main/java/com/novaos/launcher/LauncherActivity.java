@@ -1079,6 +1079,7 @@ public final class LauncherActivity extends Activity implements
                     case "record": startActivity(new Intent(LauncherActivity.this, LiteActivity.class)); break;
                     case "game": GameMode.setEnabled(LauncherActivity.this, !GameMode.enabled(LauncherActivity.this)); break;
                     case "settings": startActivity(new Intent(LauncherActivity.this, LiteActivity.class)); break;
+                    case "iconpack": startActivity(new Intent(LauncherActivity.this, HomeSettingsActivity.class).putExtra("pick_pack", true)); break;
                     default: break;
                 }
             }

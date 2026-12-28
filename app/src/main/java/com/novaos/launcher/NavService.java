@@ -2643,6 +2643,10 @@ public class NavService extends AccessibilityService {
                     case "game": GameMode.setEnabled(NavService.this, !GameMode.enabled(NavService.this)); break;
                     case "touchlock": TouchLockService.start(NavService.this); break;
                     case "freeram": NovaShizuku.boost(NavService.this, (ok2, out2) -> { }); break;
+                    case "iconpack":
+                        try { startActivity(new Intent(NavService.this, HomeSettingsActivity.class)
+                                .putExtra("pick_pack", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (RuntimeException ignored) { }
+                        break;
                     default:
                         try { startActivity(new Intent(NavService.this, LiteActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (RuntimeException ignored) { }
                 }
