@@ -184,7 +184,7 @@ public final class LiteActivity extends Activity {
             build();
         });
         final boolean holdAny = getSharedPreferences("nova_launcher", MODE_PRIVATE).getBoolean("hold_anywhere", true);
-        row("Hold anywhere", holdAny ? "On" : "Off", holdAny, () -> {
+        row("Hold menu", holdAny ? "On" : "Off", holdAny, () -> {
             getSharedPreferences("nova_launcher", MODE_PRIVATE).edit().putBoolean("hold_anywhere", !holdAny).apply();
             build();
         });

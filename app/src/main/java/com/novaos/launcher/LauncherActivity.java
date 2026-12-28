@@ -1064,6 +1064,7 @@ public final class LauncherActivity extends Activity implements
     private boolean holdPending;
 
     private void showHoldMenu(float x, float y) {
+        if (!getSharedPreferences("nova_launcher", MODE_PRIVATE).getBoolean("hold_anywhere", true)) return;
         if (holdPending || (holdMenu != null && holdMenu.getParent() != null && !holdMenu.isClosing())) return;
         final RippleWave glow = RippleWave.play(root, x, y, 0xFF9FD0FF, false, true);
         try { root.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); } catch (Exception ignored) { }

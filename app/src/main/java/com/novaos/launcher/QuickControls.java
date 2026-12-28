@@ -120,6 +120,7 @@ final class QuickControls {
     static final String T_OPTIMIZER = "optimizer";
     static final String T_CLOCK = "clock";
     static final String T_TABCAST = "tabcast";
+    static final String T_HOLD = "holdmenu";
 
     private static final int COMPACT_TILES = 8;
 
@@ -155,6 +156,7 @@ final class QuickControls {
             new Tile(T_SETTINGS, "NOVA settings", R.drawable.ic_settings),
             new Tile(T_CLOCK, "Date & time", R.drawable.ic_timer),
             new Tile(T_TABCAST, "TabCast", R.drawable.ic_radio),
+            new Tile(T_HOLD, "Hold menu", R.drawable.ic_touch_lock),
     };
 
     private final Activity activity;
@@ -1275,6 +1277,10 @@ final class QuickControls {
             case T_NOTIFICATIONS: runNavAction(NavService.NAV_NOTIFICATIONS); break;
             case T_ISLAND: toggleIsland(); break;
             case T_TABCAST: toggleTabCast(); break;
+            case T_HOLD:
+                prefs(activity).edit().putBoolean("hold_anywhere", !prefs(activity).getBoolean("hold_anywhere", true)).apply();
+                refresh();
+                break;
             case T_SETTINGS: actions.openNovaSettings(); break;
             case T_OPTIMIZER: actions.openOptimizer(); break;
             case T_CLOCK: actions.openSettings(Settings.ACTION_DATE_SETTINGS); break;
@@ -1563,6 +1569,7 @@ final class QuickControls {
             case T_RECORD: return ScreenRecordService.isRecording();
             case T_ISLAND: return !islandHidden();
             case T_TABCAST: return TabCastService.isRunning();
+            case T_HOLD: return prefs(activity).getBoolean("hold_anywhere", true);
             default: return false;
         }
     }
@@ -1615,6 +1622,8 @@ final class QuickControls {
                 return islandHidden() ? "Hidden" : "Visible";
             case T_TABCAST:
                 return TabCastService.isRunning() ? "On" : "Off";
+            case T_HOLD:
+                return prefs(activity).getBoolean("hold_anywhere", true) ? "On" : "Off";
             case T_SETTINGS:
                 return Lite.ON ? "Setup" : "Launcher";
             case T_OPTIMIZER:
