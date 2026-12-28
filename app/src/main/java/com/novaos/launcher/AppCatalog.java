@@ -181,7 +181,11 @@ final class AppCatalog {
             Bitmap result = icons.get(entry.key());
             if (result == null && TOOL_PKG.equals(entry.packageName)) {
                 result = toolIcon(entry.className);
-                if (result != null) icons.put(entry.key(), result);
+                if (result != null) {
+                    Bitmap themed = IconPacks.apply(appContext, entry.packageName, entry.className, result);
+                    if (themed != null) result = themed;
+                    icons.put(entry.key(), result);
+                }
             } else if (result == null) {
                 java.io.File saved = new java.io.File(appContext.getFilesDir(),
                         "smart_icon_" + entry.packageName + ".png");

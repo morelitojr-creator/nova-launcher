@@ -51,7 +51,7 @@ public final class LauncherActivity extends Activity implements
     private float htmlSwipeDownX;
     private float htmlSwipeDownY;
     private boolean htmlDrawerSwipeFired;
-    private final java.util.Map<String, String> homeIconCache = new java.util.HashMap<String, String>();
+    private final java.util.Map<String, String> homeIconCache = java.util.Collections.synchronizedMap(new java.util.HashMap<String, String>());
     private HomeWorkspace workspace;
     private LinearLayout dock;
     private LauncherPageIndicator pageDots;
@@ -957,6 +957,7 @@ public final class LauncherActivity extends Activity implements
         if (iconsChanged) {
             lastIconPackVersion = IconPacks.version(this);
             catalog.invalidatePackage(null);
+            homeIconCache.clear();
             refreshApps();
         }
         LauncherPrefs.Settings fresh = LauncherPrefs.settings(this);
@@ -1141,6 +1142,15 @@ public final class LauncherActivity extends Activity implements
         String key = e.key();
         String cached = homeIconCache.get(key);
         if (cached != null) return cached;
+        Bitmap packIcon = IconPacks.apply(this, e.packageName, e.className, null);
+        if (packIcon != null) {
+            java.io.ByteArrayOutputStream po = new java.io.ByteArrayOutputStream();
+            packIcon.compress(Bitmap.CompressFormat.PNG, 100, po);
+            String puri = "data:image/png;base64,"
+                    + android.util.Base64.encodeToString(po.toByteArray(), android.util.Base64.NO_WRAP);
+            homeIconCache.put(key, puri);
+            return puri;
+        }
         int[] palette = {0xFF3E6B4F, 0xFF8A4B2F, 0xFF33506E, 0xFF6E5A33, 0xFF5B3A63,
                 0xFF2F6B66, 0xFF6E3346, 0xFF4A5058};
         int color = palette[Math.abs((e.packageName + e.className).hashCode()) % palette.length];
