@@ -151,6 +151,87 @@ public final class LiteActivity extends Activity {
         return s.isEmpty() ? "\u2014" : s;
     }
 
+    // ------------------------------------------------------------------ cool phone
+
+    private boolean cooling() {
+        return getSharedPreferences("nova_launcher", MODE_PRIVATE).getBoolean("cool_on", false);
+    }
+
+    private void toggleCool() {
+        if (cooling()) stopCool(); else startCool();
+        build();
+    }
+
+    /** Sheds every heat source NOVA controls: minimum brightness, Potato on,
+     *  Tracking paused, CPU governor to powersave (best effort via Shizuku).
+     *  Previous states are saved and restored by stopCool(). */
+    private void startCool() {
+        android.content.SharedPreferences pr =
+                getSharedPreferences("nova_launcher", MODE_PRIVATE);
+        android.content.SharedPreferences.Editor e = pr.edit();
+        e.putBoolean("cool_on", true);
+        e.putBoolean("cool_prev_potato", pr.getBoolean("potato_mode", false));
+        e.putBoolean("cool_prev_tracking_paused", StatsStore.trackingPaused(this));
+        e.putBoolean("potato_mode", true);
+        e.apply();
+        Motion.sync(this);
+        StatsStore.setTrackingPaused(this, true);
+        TouchWatch.stopAll(this);
+        if (Settings.System.canWrite(this)) {
+            try {
+                int prevB = Settings.System.getInt(getContentResolver(),
+                        Settings.System.SCREEN_BRIGHTNESS, -1);
+                int prevM = Settings.System.getInt(getContentResolver(),
+                        Settings.System.SCREEN_BRIGHTNESS_MODE, -1);
+                pr.edit().putInt("cool_prev_brightness", prevB)
+                        .putInt("cool_prev_brightness_mode", prevM).apply();
+                Settings.System.putInt(getContentResolver(),
+                        Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
+                Settings.System.putInt(getContentResolver(),
+                        Settings.System.SCREEN_BRIGHTNESS, 10);
+            } catch (RuntimeException ignored) { }
+        }
+        if (NovaShizuku.canUse()) {
+            NovaShizuku.exec(this,
+                    "g=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null);"
+                            + " [ -n \"$g\" ] && echo $g > /data/local/tmp/nova_gov 2>/dev/null;"
+                            + " for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor;"
+                            + " do echo powersave > $f 2>/dev/null; done; echo done",
+                    null);
+        }
+    }
+
+    private void stopCool() {
+        android.content.SharedPreferences pr =
+                getSharedPreferences("nova_launcher", MODE_PRIVATE);
+        pr.edit().putBoolean("cool_on", false).apply();
+        boolean prevPotato = pr.getBoolean("cool_prev_potato", false);
+        boolean prevPaused = pr.getBoolean("cool_prev_tracking_paused", false);
+        pr.edit().putBoolean("potato_mode", prevPotato).apply();
+        Motion.sync(this);
+        StatsStore.setTrackingPaused(this, prevPaused);
+        if (Settings.System.canWrite(this)) {
+            try {
+                int prevB = pr.getInt("cool_prev_brightness", -1);
+                int prevM = pr.getInt("cool_prev_brightness_mode", -1);
+                if (prevB >= 0) {
+                    Settings.System.putInt(getContentResolver(),
+                            Settings.System.SCREEN_BRIGHTNESS_MODE,
+                            prevM >= 0 ? prevM : Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
+                    Settings.System.putInt(getContentResolver(),
+                            Settings.System.SCREEN_BRIGHTNESS, prevB);
+                }
+            } catch (RuntimeException ignored) { }
+        }
+        if (NovaShizuku.canUse()) {
+            NovaShizuku.exec(this,
+                    "g=$(cat /data/local/tmp/nova_gov 2>/dev/null);"
+                            + " [ -n \"$g\" ] && for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor;"
+                            + " do echo $g > $f 2>/dev/null; done; echo done",
+                    null);
+        }
+    }
+
     private static String thermalLabel(int status) {
         switch (status) {
             case 1: return "Thermal light";
@@ -255,6 +336,8 @@ public final class LiteActivity extends Activity {
             tlp.bottomMargin = dp(8);
             list.addView(trow, tlp);
         }
+        final boolean coolOn = cooling();
+        row("Cool phone", coolOn ? "On" : "Off", coolOn, this::toggleCool);
         row("Shizuku access", NovaShizuku.status(this), NovaShizuku.granted(), () ->
                 NovaShizuku.request(this, this::build));
         row("App speed", PerfBoost.state(this), PerfBoost.state(this).equals(PerfBoost.DONE),
