@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Reads only the Settings wireless-debugging pairing dialog, and only while NOVA is waiting for it. -->
-<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
-    android:canRetrieveWindowContent="true"
-    android:packageNames="com.android.settings"
-    android:description="@string/adb_code_desc"
-    android:notificationTimeout="150" />

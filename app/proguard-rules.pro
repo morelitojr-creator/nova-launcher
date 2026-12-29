@@ -16,8 +16,6 @@
 
 -keep class rikka.shizuku.** { *; }
 -keep class moe.shizuku.** { *; }
--keep class io.github.muntashirakon.adb.** { *; }
--keep class org.conscrypt.** { *; }
 -keep class org.mozilla.javascript.** { *; }
 -keep class org.schabi.newpipe.** { *; }
 -keep class org.jsoup.** { *; }
@@ -28,8 +26,6 @@
 
 -keepattributes Signature, InnerClasses, EnclosingMethod
 
--dontwarn org.conscrypt.**
--dontwarn io.github.muntashirakon.adb.**
 -dontwarn rikka.shizuku.**
 -dontwarn moe.shizuku.**
 -dontwarn org.mozilla.javascript.**

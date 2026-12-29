@@ -79,7 +79,5 @@ dependencies {
     implementation files('libs/jsr305-3.0.2.jar')
     // Built-in wireless-debugging ADB client (pairing + TLS connect) so NOVA can
     // get shell access itself, without a separate Shizuku app.
-    implementation 'com.github.MuntashirAkon:libadb-android:3.1.1'
-    implementation 'org.conscrypt:conscrypt-android:2.5.3'
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'
 }

@@ -35,7 +35,7 @@ final class PerfBoost {
     }
 
     private static boolean shell(Context c) {
-        return NovaShizuku.canUse() || NovaAdb.paired(c);
+        return NovaShizuku.canUse();
     }
 
     private static boolean interactive(Context c) {
