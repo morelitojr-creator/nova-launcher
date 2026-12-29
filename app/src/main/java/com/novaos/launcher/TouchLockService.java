@@ -35,10 +35,26 @@ public final class TouchLockService extends Service {
     private FrameLayout root;
     private PowerManager.WakeLock wakeLock;
 
+    private static long endAtMs;
+    private final android.os.Handler timerHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+
     static boolean isRunning() { return instance != null; }
+
+    /** Remaining time of a timed lock, 0 when the lock has no timer. */
+    static long remainingMs() {
+        return instance != null && endAtMs > 0 ? Math.max(0L, endAtMs - System.currentTimeMillis()) : 0L;
+    }
+
+    /** Locks for {@code minutes}; 0 = until unlocked by hand. */
+    static void start(android.content.Context context, int minutes) {
+        if (instance != null) return;
+        endAtMs = minutes > 0 ? System.currentTimeMillis() + minutes * 60_000L : 0L;
+        start(context);
+    }
 
     static void start(android.content.Context context) {
         if (instance != null) return;
+        if (endAtMs != 0 && endAtMs < System.currentTimeMillis()) endAtMs = 0L;
         Intent i = new Intent(context, TouchLockService.class);
         try {
             if (Build.VERSION.SDK_INT >= 26) {
@@ -70,6 +86,11 @@ public final class TouchLockService extends Service {
         }
         startForegroundWithNotification();
         attachOverlay();
+        if (endAtMs > 0) {
+            long left = endAtMs - System.currentTimeMillis();
+            if (left <= 0) { unlock(true); }
+            else timerHandler.postDelayed(() -> unlock(true), left);
+        }
         try {
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
             if (pm != null) {
@@ -171,6 +192,8 @@ public final class TouchLockService extends Service {
 
     @Override
     public void onDestroy() {
+        timerHandler.removeCallbacksAndMessages(null);
+        endAtMs = 0L;
         if (instance == this) instance = null;
         try {
             if (wm != null && root != null) wm.removeView(root);

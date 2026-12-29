@@ -1626,6 +1626,7 @@ public final class NovaImeService extends InputMethodService {
         next.put(word, count + 1);
         learnedCache = Collections.unmodifiableMap(next);
         learnedVersion++;
+        if (!StatsStore.collecting(this)) return;
         prefs().edit().putInt("learn." + word, count + 1).apply();
     }
 

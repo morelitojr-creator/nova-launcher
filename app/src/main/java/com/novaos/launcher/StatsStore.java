@@ -100,6 +100,12 @@ final class StatsStore {
     private static final android.os.Handler MAIN_H = new android.os.Handler(android.os.Looper.getMainLooper());
 
     /** Throttled save. Serialising a year of data happens on the IO thread, never on the caller. */
+    /** Master switch for every tracking feature (Settings > Data collection). */
+    static boolean collecting(Context c) {
+        return c.getApplicationContext().getSharedPreferences("nova_launcher", Context.MODE_PRIVATE)
+                .getBoolean("collect_data", true);
+    }
+
     static void saveAsync(final Context c) {
         final Context app = c.getApplicationContext();
         IO.execute(() -> saveNow(app, false));
@@ -217,6 +223,7 @@ final class StatsStore {
     // ------------------------------------------------------------------ events
 
     static void recordForeground(Context c, String pkg, long fromMs, long toMs) {
+        if (!collecting(c)) return;
         IO.execute(() -> recordForegroundImpl(c, pkg, fromMs, toMs));
     }
 
@@ -252,6 +259,7 @@ final class StatsStore {
     }
 
     static void recordTransition(Context c, String fromPkg, String toPkg, long atMs) {
+        if (!collecting(c)) return;
         IO.execute(() -> recordTransitionImpl(c, fromPkg, toPkg, atMs));
     }
 
@@ -309,6 +317,7 @@ final class StatsStore {
     }
 
     static void recordLaunch(Context c, String pkg, long atMs) {
+        if (!collecting(c)) return;
         IO.execute(() -> recordLaunchImpl(c, pkg, atMs));
     }
 
@@ -348,6 +357,7 @@ final class StatsStore {
     private static long screenOnSince = -1L;
 
     static void screenOn(Context c, long atMs) {
+        if (!collecting(c)) return;
         IO.execute(() -> screenOnImpl(c, atMs));
     }
 
@@ -367,6 +377,7 @@ final class StatsStore {
     }
 
     static void screenOff(Context c, long atMs) {
+        if (!collecting(c)) return;
         IO.execute(() -> screenOffImpl(c, atMs));
     }
 
@@ -414,6 +425,7 @@ final class StatsStore {
     }
 
     static void recordUnlock(Context c, long atMs) {
+        if (!collecting(c)) return;
         IO.execute(() -> recordUnlockImpl(c, atMs));
     }
 
@@ -424,6 +436,7 @@ final class StatsStore {
     }
 
     static void recordPlug(Context c, long atMs) {
+        if (!collecting(c)) return;
         IO.execute(() -> recordPlugImpl(c, atMs));
     }
 
@@ -434,6 +447,7 @@ final class StatsStore {
     }
 
     static void addDistractionSec(Context c, long atMs, long secs) {
+        if (!collecting(c)) return;
         IO.execute(() -> addDistractionSecImpl(c, atMs, secs));
     }
 
@@ -444,6 +458,7 @@ final class StatsStore {
     }
 
     static void addNotifications(Context c, long atMs, long count) {
+        if (!collecting(c)) return;
         IO.execute(() -> addNotificationsImpl(c, atMs, count));
     }
 
@@ -462,6 +477,7 @@ final class StatsStore {
     }
 
     static void recordFocusPlanned(Context c, long atMs) {
+        if (!collecting(c)) return;
         IO.execute(() -> recordFocusPlannedImpl(c, atMs));
     }
 
@@ -472,6 +488,7 @@ final class StatsStore {
     }
 
     static void recordFocusCompleted(Context c, long atMs, long minutes, boolean exercise) {
+        if (!collecting(c)) return;
         IO.execute(() -> recordFocusCompletedImpl(c, atMs, minutes, exercise));
     }
 
@@ -506,6 +523,7 @@ final class StatsStore {
 
     /** Seeds per-app foreground/launches from UsageStats for the last {@code days}. */
     static void backfillUsageStats(final Context c, final int days, final Runnable done) {
+        if (!collecting(c)) { if (done != null) done.run(); return; }
         IO.execute(() -> {
             try {
                 if (hasUsageAccess(c)) {
@@ -566,6 +584,7 @@ final class StatsStore {
     // ------------------------------------------------------------------ more trackers
 
     static void addNotificationsFor(Context c, String pkg, long atMs) {
+        if (!collecting(c)) return;
         IO.execute(() -> addNotificationsForImpl(c, pkg, atMs));
     }
 
@@ -586,6 +605,7 @@ final class StatsStore {
     }
 
     static void recordInstall(Context c, String pkg, boolean added, long atMs) {
+        if (!collecting(c)) return;
         IO.execute(() -> recordInstallImpl(c, pkg, added, atMs));
     }
 
@@ -622,6 +642,7 @@ final class StatsStore {
     private static boolean lastBattPlugged;
 
     static void recordBattery(Context c, long atMs, int level, boolean plugged) {
+        if (!collecting(c)) return;
         IO.execute(() -> recordBatteryImpl(c, atMs, level, plugged));
     }
 
@@ -655,6 +676,7 @@ final class StatsStore {
     }
 
     static void addMusicSec(Context c, long atMs, long secs) {
+        if (!collecting(c)) return;
         IO.execute(() -> addMusicSecImpl(c, atMs, secs));
     }
 
@@ -665,6 +687,7 @@ final class StatsStore {
     }
 
     static void addHeadphoneSec(Context c, long atMs, long secs) {
+        if (!collecting(c)) return;
         IO.execute(() -> addHeadphoneSecImpl(c, atMs, secs));
     }
 
@@ -675,6 +698,7 @@ final class StatsStore {
     }
 
     static void addKeys(Context c, long atMs, long count) {
+        if (!collecting(c)) return;
         IO.execute(() -> addKeysImpl(c, atMs, count));
     }
 
@@ -685,6 +709,7 @@ final class StatsStore {
     }
 
     static void addSteps(Context c, long atMs, long delta) {
+        if (!collecting(c)) return;
         IO.execute(() -> addStepsImpl(c, atMs, delta));
     }
 
