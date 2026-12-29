@@ -944,7 +944,11 @@ public final class LauncherActivity extends Activity implements
         // the overlay island hidden after a process restart/rebind).
         IslandOverlayService.setHomeVisible(false);
         if (homeWebView != null && htmlHome && !htmlHomeFailed) {
-            homeWebView.evaluateJavascript("window.NovaHome&&NovaHome.resume()", null);
+            if (Motion.potatoOn(this)) {
+                homeWebView.evaluateJavascript("window.NovaHome&&NovaHome.pause()", null);
+            } else {
+                homeWebView.evaluateJavascript("window.NovaHome&&NovaHome.resume()", null);
+            }
             pushHomeState();
         }
         if (FocusLock.active(this)) FocusLock.enter(this);

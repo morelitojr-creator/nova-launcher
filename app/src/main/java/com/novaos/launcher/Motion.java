@@ -20,6 +20,13 @@ final class Motion {
     private static boolean potato;
     static boolean isPowerSaver() { return powerSaver || reduced || potato; }
     static boolean potato() { return potato; }
+    /** Direct pref read for call sites that cannot trust the synced static. */
+    static boolean potatoOn(android.content.Context c) {
+        try {
+            return c != null && c.getSharedPreferences("nova_launcher", android.content.Context.MODE_PRIVATE)
+                    .getBoolean("potato_mode", false);
+        } catch (RuntimeException e) { return false; }
+    }
     static void setReduced(boolean on) { reduced = on; }
 
     /** Re-reads battery saver, potato mode and the reduce-motion switch for this process. */
@@ -52,7 +59,7 @@ final class Motion {
     static void enter(View view, float offsetY, float startScale, long delayMs, long durationMs) {
         if (view == null) return;
         view.animate().cancel();
-        if (!ValueAnimator.areAnimatorsEnabled()) {
+        if (potato || !ValueAnimator.areAnimatorsEnabled()) {
             view.setAlpha(1f);
             view.setTranslationY(0f);
             view.setScaleX(1f);
@@ -71,7 +78,7 @@ final class Motion {
     static void exit(View view, float offsetY, float endScale, long durationMs, Runnable endAction) {
         if (view == null) { if (endAction != null) endAction.run(); return; }
         view.animate().cancel();
-        if (!ValueAnimator.areAnimatorsEnabled()) {
+        if (potato || !ValueAnimator.areAnimatorsEnabled()) {
             view.setAlpha(0f);
             view.setTranslationY(offsetY);
             view.setScaleX(endScale);
@@ -88,7 +95,7 @@ final class Motion {
     static void pop(View view, float startScale, long delayMs, long durationMs) {
         if (view == null) return;
         view.animate().cancel();
-        if (!ValueAnimator.areAnimatorsEnabled()) {
+        if (potato || !ValueAnimator.areAnimatorsEnabled()) {
             view.setAlpha(1f);
             view.setScaleX(1f);
             view.setScaleY(1f);
@@ -107,7 +114,9 @@ final class Motion {
 
     /** Soft scale feedback for ordinary clickable views. */
     static void applyPress(View view) {
-        if (view == null || !ValueAnimator.areAnimatorsEnabled()) return;
+        if (view == null) return;
+        if (potato) { view.setStateListAnimator(null); return; }
+        if (!ValueAnimator.areAnimatorsEnabled()) return;
         final boolean icon = view instanceof android.widget.ImageView;
         StateListAnimator states = new StateListAnimator();
         // Pressed: squash (wider, shorter) with a small tilt on icons.
@@ -145,7 +154,9 @@ final class Motion {
 
     /** The same press feedback without overshoot, for window chrome and tool controls. */
     static void applyPressSoft(View view) {
-        if (view == null || !ValueAnimator.areAnimatorsEnabled()) return;
+        if (view == null) return;
+        if (potato) { view.setStateListAnimator(null); return; }
+        if (!ValueAnimator.areAnimatorsEnabled()) return;
         StateListAnimator states = new StateListAnimator();
         AnimatorSet pressed = new AnimatorSet();
         pressed.playTogether(
@@ -171,14 +182,18 @@ final class Motion {
 
     /** Press feedback for controls that consume their own touch events. */
     static void pressDown(View view) {
-        if (view == null || !ValueAnimator.areAnimatorsEnabled()) return;
+        if (view == null) return;
+        if (potato) { view.setScaleX(1f); view.setScaleY(1f); view.setAlpha(1f); return; }
+        if (!ValueAnimator.areAnimatorsEnabled()) return;
         view.animate().cancel();
         view.animate().scaleX(0.94f).scaleY(0.94f).alpha(0.85f)
                 .setDuration(duration(90L)).setInterpolator(EASE_OUT).start();
     }
 
     static void pressUp(View view) {
-        if (view == null || !ValueAnimator.areAnimatorsEnabled()) return;
+        if (view == null) return;
+        if (potato) { view.setScaleX(1f); view.setScaleY(1f); view.setAlpha(1f); return; }
+        if (!ValueAnimator.areAnimatorsEnabled()) return;
         view.animate().cancel();
         view.animate().scaleX(1f).scaleY(1f).alpha(1f)
                 .setDuration(duration(300L)).setInterpolator(PRESS_OVERSHOOT).start();

@@ -5,9 +5,14 @@ import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.net.Uri;
 import android.net.VpnService;
+import android.os.BatteryManager;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.text.TextUtils;
@@ -30,6 +35,15 @@ public final class LiteActivity extends Activity {
     private static final int REQ_VPN = 4242;
 
     private LinearLayout list;
+    private TextView tempValue;
+    private String lastTempText = "";
+    private final Handler tempHandler = new Handler(Looper.getMainLooper());
+    private final Runnable tempLoop = new Runnable() {
+        @Override public void run() {
+            refreshTemperature();
+            tempHandler.postDelayed(this, 5000L);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -63,6 +77,90 @@ public final class LiteActivity extends Activity {
         NovaUpdater.setListener(this::build);
         NovaUpdater.check(this, false);
         build();
+        tempHandler.removeCallbacks(tempLoop);
+        tempHandler.post(tempLoop);
+    }
+
+    @Override
+    protected void onPause() {
+        tempHandler.removeCallbacks(tempLoop);
+        super.onPause();
+    }
+
+    // ------------------------------------------------------------------ temperature
+
+    private String tempText() {
+        if (lastTempText.isEmpty()) lastTempText = fallbackTemperature();
+        return lastTempText;
+    }
+
+    private void refreshTemperature() {
+        if (tempValue == null) return;
+        if (NovaShizuku.canUse()) {
+            NovaShizuku.exec(this, "dumpsys thermalservice", (ok, out) -> {
+                String text = null;
+                if (ok && out != null) {
+                    String cpu = thermalValue(out, "Current temperatures from HAL", "CPU");
+                    String skin = thermalValue(out, "Current temperatures from HAL", "SKIN");
+                    if (cpu != null) {
+                        text = "CPU " + cpu + "\u00B0" + (skin != null ? " \u00B7 Skin " + skin + "\u00B0" : "");
+                    }
+                }
+                lastTempText = text != null ? text : fallbackTemperature();
+                if (tempValue != null) tempValue.setText(lastTempText);
+            });
+        } else {
+            lastTempText = fallbackTemperature();
+            tempValue.setText(lastTempText);
+        }
+    }
+
+    private static String thermalValue(String out, String section, String name) {
+        int s = out.indexOf(section);
+        String zone = s >= 0 ? out.substring(s) : out;
+        int i = zone.indexOf("mName=" + name + ",");
+        if (i < 0) return null;
+        int v = zone.lastIndexOf("mValue=", i);
+        if (v < 0) return null;
+        int from = v + 7, to = from;
+        while (to < zone.length() && (Character.isDigit(zone.charAt(to))
+                || zone.charAt(to) == '.' || zone.charAt(to) == '-')) to++;
+        try {
+            return String.valueOf(Math.round(Float.parseFloat(zone.substring(from, to))));
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private String fallbackTemperature() {
+        String s = "";
+        try {
+            Intent b = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (b != null) {
+                int t = b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Integer.MIN_VALUE);
+                if (t != Integer.MIN_VALUE) s = "Battery " + (t / 10f) + "\u00B0";
+            }
+        } catch (RuntimeException ignored) { }
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (pm != null && Build.VERSION.SDK_INT >= 29) {
+                int st = pm.getCurrentThermalStatus();
+                if (st > 0) s += (s.isEmpty() ? "" : " \u00B7 ") + thermalLabel(st);
+            }
+        } catch (RuntimeException ignored) { }
+        return s.isEmpty() ? "\u2014" : s;
+    }
+
+    private static String thermalLabel(int status) {
+        switch (status) {
+            case 1: return "Thermal light";
+            case 2: return "Thermal moderate";
+            case 3: return "Thermal severe";
+            case 4: return "Thermal critical";
+            case 5: return "Thermal emergency";
+            case 6: return "Thermal shutdown";
+            default: return "";
+        }
     }
 
     // ------------------------------------------------------------------ ad blocker
@@ -137,6 +235,26 @@ public final class LiteActivity extends Activity {
             Motion.sync(this);
             build();
         });
+        tempValue = null;
+        {
+            LinearLayout trow = new LinearLayout(this);
+            trow.setGravity(Gravity.CENTER_VERTICAL);
+            trow.setPadding(dp(16), dp(13), dp(16), dp(13));
+            trow.setBackground(NovaTheme.pill(this, 14, 0xFF14161A, 0));
+            trow.setClickable(true);
+            trow.setContentDescription("Temperature");
+            Motion.applyPressSoft(trow);
+            TextView tleft = text("Temperature", 15f, NovaTheme.TEXT, true);
+            trow.addView(tleft, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            tempValue = text(tempText(), 12f, NovaTheme.DIM, false);
+            tempValue.setGravity(Gravity.END);
+            trow.addView(tempValue);
+            trow.setOnClickListener(v -> refreshTemperature());
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tlp.bottomMargin = dp(8);
+            list.addView(trow, tlp);
+        }
         row("Shizuku access", NovaShizuku.status(this), NovaShizuku.granted(), () ->
                 NovaShizuku.request(this, this::build));
         row("App speed", PerfBoost.state(this), PerfBoost.state(this).equals(PerfBoost.DONE),

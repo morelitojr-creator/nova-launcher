@@ -203,6 +203,7 @@ final class ChargeOrb extends View {
 
     static void show(Context ctx, float islandY) {
         if (ctx == null || !Settings.canDrawOverlays(ctx)) return;
+        if (Motion.potatoOn(ctx)) return;
         final Context app = ctx.getApplicationContext();
         final WindowManager wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
         remove(app);

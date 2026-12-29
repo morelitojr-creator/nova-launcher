@@ -1695,7 +1695,7 @@ public final class IslandOverlayService extends Service {
 
     private void syncEqualizer(boolean playing) {
         if (islandEqBars == null) return;
-        if (playing && QuickControls.batterySaver(this)) playing = false;
+        if (playing && Motion.isPowerSaver()) playing = false;
         if (playing && !islandEqRunning) {
             islandEqRunning = true;
             if (startEqVisualizer()) {
@@ -2934,7 +2934,7 @@ public final class IslandOverlayService extends Service {
         island.setLayoutParams(islandChildLp);
 
         islandLayoutAnimator = ValueAnimator.ofFloat(0f, 1f);
-        final long morphMs = merged ? 420L : expanded ? 520L : 380L;
+        final long morphMs = Motion.potatoOn(this) ? 1L : merged ? 420L : expanded ? 520L : 380L;
         islandLayoutAnimator.setDuration(morphMs);
         // Spring: expand overshoots a touch and settles, collapse barely, merge none.
         islandLayoutAnimator.setInterpolator(new SpringInterpolator(
@@ -3093,7 +3093,7 @@ public final class IslandOverlayService extends Service {
         islandChildLp.height = startH;
         island.setLayoutParams(islandChildLp);
         islandLayoutAnimator = ValueAnimator.ofFloat(0f, 1f);
-        islandLayoutAnimator.setDuration(dur);
+        islandLayoutAnimator.setDuration(Motion.potatoOn(this) ? 1L : dur);
         islandLayoutAnimator.setInterpolator(new SpringInterpolator(1f, dur));
         islandLayoutAnimator.addUpdateListener(a -> {
             float f = (Float) a.getAnimatedValue();

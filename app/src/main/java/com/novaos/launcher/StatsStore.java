@@ -711,7 +711,7 @@ final class StatsStore {
     }
 
     static void addSteps(Context c, long atMs, long delta) {
-        if (paused(c)) return; IO.execute(() -> addStepsImpl(c, atMs, delta));
+        if (paused(c) || Motion.potatoOn(c)) return; IO.execute(() -> addStepsImpl(c, atMs, delta));
     }
 
     private static synchronized void addStepsImpl(Context c, long atMs, long delta) {

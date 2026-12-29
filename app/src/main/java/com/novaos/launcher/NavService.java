@@ -2708,6 +2708,7 @@ public class NavService extends AccessibilityService {
     private final android.hardware.SensorEventListener stepListener =
             new android.hardware.SensorEventListener() {
                 @Override public void onSensorChanged(android.hardware.SensorEvent e) {
+                    if (Motion.potatoOn(NavService.this)) { unregisterStepSensor(); return; }
                     if (e.values.length == 0) return;
                     long total = (long) e.values[0];
                     if (lastStepCount < 0) { lastStepCount = total; return; }
@@ -2750,6 +2751,7 @@ public class NavService extends AccessibilityService {
             if (!getSharedPreferences("nova_launcher", MODE_PRIVATE).getBoolean("steps_on", false)) {
                 return;
             }
+            if (Motion.potatoOn(this)) return;
             if (Build.VERSION.SDK_INT >= 29 && checkSelfPermission(
                     android.Manifest.permission.ACTIVITY_RECOGNITION)
                     != android.content.pm.PackageManager.PERMISSION_GRANTED) {

@@ -124,6 +124,7 @@ final class NovaTheme {
 
     /** Soft layered elevation; the background's rounded outline supplies the shadow shape. */
     static void elevate(View view, Context context, float elevationDp) {
+        if (Motion.potatoOn(context)) { view.setElevation(0f); return; }
         view.setElevation(dp(context, elevationDp));
         view.setClipToOutline(false);
     }

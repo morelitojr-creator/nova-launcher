@@ -1292,6 +1292,10 @@ final class QuickControls {
 
     /** Audio-source picker before a screen recording; tapping while recording stops it. */
     private void showRecordOptions() {
+        if (!ScreenRecordService.isRecording() && Motion.potato()) {
+            toast("Off in Potato mode");
+            return;
+        }
         if (ScreenRecordService.isRecording()) {
             ScreenRecordService.stop(activity);
             refresh();

@@ -30,7 +30,7 @@ final class TouchFx {
 
     /** Adds ripple + float-toward-finger. Never consumes the touch. */
     static void attach(final View view, final int ringColor) {
-        if (view == null) return;
+        if (view == null || Motion.potatoOn(view.getContext())) return;
         view.setOnTouchListener((v, e) -> {
             if (Motion.isPowerSaver() || !ValueAnimator.areAnimatorsEnabled()) return false;
             switch (e.getActionMasked()) {
@@ -120,7 +120,8 @@ final class TouchFx {
         Boolean prev = LAST_STATE.put(v, active);
         if (prev != null && prev != active) tick(v, active);
         if (prev != null && !prev && active && v.getWidth() > 0
-                && !Motion.isPowerSaver() && ValueAnimator.areAnimatorsEnabled()) {
+                && !Motion.isPowerSaver() && !Motion.potatoOn(v.getContext())
+                && ValueAnimator.areAnimatorsEnabled()) {
             burst(v, color);
         }
     }

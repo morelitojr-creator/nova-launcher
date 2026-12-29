@@ -31,13 +31,15 @@ final class GlowWallpaperView extends View {
     }
 
     void setActive(boolean enabled) {
+        enabled = enabled && !Motion.potatoOn(getContext());
         active = enabled;
         if (enabled) startGlow();
         else stopGlow();
     }
 
     private void startGlow() {
-        if (!active || !isAttachedToWindow() || (animator != null && animator.isStarted())) return;
+        if (!active || Motion.potatoOn(getContext()) || !isAttachedToWindow()
+                || (animator != null && animator.isStarted())) return;
         animator = ValueAnimator.ofFloat(0f, 1f);
         animator.setDuration(11000L);
         animator.setRepeatMode(ValueAnimator.REVERSE);
@@ -89,6 +91,7 @@ final class GlowWallpaperView extends View {
         float width = getWidth();
         float height = getHeight();
         canvas.drawColor(0xFF0C0D10);
+        if (Motion.potatoOn(getContext())) return;
         drawGlow(canvas, width * (0.18f + 0.10f * phase), height * 0.24f, blueGlow);
         drawGlow(canvas, width * (0.82f - 0.08f * phase), height * 0.62f, violetGlow);
         drawGlow(canvas, width * (0.45f + 0.10f * (1f - phase)), height * 1.02f, blueGlow);

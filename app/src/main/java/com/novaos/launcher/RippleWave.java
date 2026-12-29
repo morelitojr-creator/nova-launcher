@@ -212,7 +212,7 @@ final class RippleWave extends View {
 
     /** Plays inside a view group (home). */
     static RippleWave play(final ViewGroup host, float x, float y, int color, boolean glowTop, boolean holdGlow) {
-        if (host == null) return null;
+        if (host == null || Motion.potatoOn(host.getContext())) return null;
         final RippleWave w = new RippleWave(host.getContext(), x, y, color);
         w.glowTop = glowTop; w.holdGlow = holdGlow;
         w.setClickable(false);
@@ -240,6 +240,7 @@ final class RippleWave extends View {
 
     static void playOverlay(final Context ctx, final float x, final float y, final int color, final Runnable onStart) {
         if (ctx == null || !Settings.canDrawOverlays(ctx)) return;
+        if (Motion.potatoOn(ctx)) { if (onStart != null) onStart.run(); return; }
         if (!Motion.isPowerSaver() && NavService.captureScreen(ctx, bmp -> {
             if (bmp != null) playOverlaySnap(ctx, x, y, color, bmp, false, onStart);
             else playOverlayShell(ctx, x, y, color, onStart);
@@ -250,6 +251,7 @@ final class RippleWave extends View {
     /** Adds the wave window right away with an already captured screen. Hold waves keep a bottom glow until release(). */
     static RippleWave playOverlaySnap(final Context ctx, float x, float y, int color, Bitmap snap, boolean hold, Runnable onStart) {
         if (ctx == null || !Settings.canDrawOverlays(ctx)) return null;
+        if (Motion.potatoOn(ctx)) { if (onStart != null) onStart.run(); return null; }
         final WindowManager wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
         final RippleWave w = new RippleWave(ctx, x, y, color);
         w.snap = snap;

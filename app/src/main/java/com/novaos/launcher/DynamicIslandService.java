@@ -72,9 +72,10 @@ public final class DynamicIslandService extends NotificationListenerService {
         @Override public void run() {
             if (!connected) return;
             publish();
-            // The NOVA battery-saver profile halves the polling rate.
-            handler.postDelayed(this, QuickControls.batterySaver(DynamicIslandService.this)
-                    ? 6000L : 3000L);
+            // The NOVA battery-saver profile halves the polling rate; potato quarters it.
+            long delay = Motion.potatoOn(DynamicIslandService.this) ? 12000L
+                    : QuickControls.batterySaver(DynamicIslandService.this) ? 6000L : 3000L;
+            handler.postDelayed(this, delay);
         }
     };
 
