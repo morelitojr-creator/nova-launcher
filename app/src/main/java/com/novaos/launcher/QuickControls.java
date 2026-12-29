@@ -496,6 +496,7 @@ final class QuickControls {
         brightness.setPadding(dp(20), dp(6), dp(20), dp(6));
         brightness.setListener(new AnimatedSliderView.Listener() {
             @Override public void onProgress(int progress, boolean fromUser) {
+                if (Motion.potato()) return;
                 if (fromUser) sliderDragging = true;
                 if (!fromUser || updatingSlider) return;
                 detent(brightness, progress, 245);
@@ -528,6 +529,7 @@ final class QuickControls {
         volume.setPadding(dp(8), dp(6), dp(8), dp(6));
         volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (Motion.potato()) return;
                 if (fromUser) detent(bar, progress, Math.max(1, bar.getMax()));
                 if (!fromUser) return;
                 AudioManager am = (AudioManager) activity.getSystemService(Context.AUDIO_SERVICE);

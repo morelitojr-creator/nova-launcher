@@ -50,6 +50,29 @@ final class StatsStore {
 
     private StatsStore() { }
 
+    // ------------------------------------------------------------------ master tracking pause
+
+    /** Master switch (Nova Controls "Tracking"): while paused, no collector
+     *  below records anything and no save is written. Existing data is kept;
+     *  readers (the Statistics pane) are unaffected. Default: collecting. */
+    static boolean trackingPaused(Context c) {
+        try {
+            return c.getSharedPreferences("nova_launcher", Context.MODE_PRIVATE)
+                    .getBoolean("tracking_paused", false);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    static void setTrackingPaused(Context c, boolean paused) {
+        c.getSharedPreferences("nova_launcher", Context.MODE_PRIVATE).edit()
+                .putBoolean("tracking_paused", paused).apply();
+    }
+
+    private static boolean paused(Context c) {
+        return trackingPaused(c);
+    }
+
     // ------------------------------------------------------------------ base
 
     static synchronized JSONObject data(Context c) {
@@ -101,6 +124,7 @@ final class StatsStore {
 
     /** Throttled save. Serialising a year of data happens on the IO thread, never on the caller. */
     static void saveAsync(final Context c) {
+        if (paused(c)) return;
         final Context app = c.getApplicationContext();
         IO.execute(() -> saveNow(app, false));
     }
@@ -142,6 +166,7 @@ final class StatsStore {
     }
 
     static void flush(Context c) {
+        if (paused(c)) return;
         final Context app = c.getApplicationContext();
         IO.execute(() -> saveNow(app, true));
     }
@@ -217,7 +242,7 @@ final class StatsStore {
     // ------------------------------------------------------------------ events
 
     static void recordForeground(Context c, String pkg, long fromMs, long toMs) {
-        IO.execute(() -> recordForegroundImpl(c, pkg, fromMs, toMs));
+        if (paused(c)) return; IO.execute(() -> recordForegroundImpl(c, pkg, fromMs, toMs));
     }
 
     private static synchronized void recordForegroundImpl(Context c, String pkg, long fromMs, long toMs) {
@@ -252,7 +277,7 @@ final class StatsStore {
     }
 
     static void recordTransition(Context c, String fromPkg, String toPkg, long atMs) {
-        IO.execute(() -> recordTransitionImpl(c, fromPkg, toPkg, atMs));
+        if (paused(c)) return; IO.execute(() -> recordTransitionImpl(c, fromPkg, toPkg, atMs));
     }
 
     private static synchronized void recordTransitionImpl(Context c, String fromPkg, String toPkg, long atMs) {
@@ -309,7 +334,7 @@ final class StatsStore {
     }
 
     static void recordLaunch(Context c, String pkg, long atMs) {
-        IO.execute(() -> recordLaunchImpl(c, pkg, atMs));
+        if (paused(c)) return; IO.execute(() -> recordLaunchImpl(c, pkg, atMs));
     }
 
     private static synchronized void recordLaunchImpl(Context c, String pkg, long atMs) {
@@ -348,7 +373,7 @@ final class StatsStore {
     private static long screenOnSince = -1L;
 
     static void screenOn(Context c, long atMs) {
-        IO.execute(() -> screenOnImpl(c, atMs));
+        if (paused(c)) return; IO.execute(() -> screenOnImpl(c, atMs));
     }
 
     private static synchronized void screenOnImpl(Context c, long atMs) {
@@ -367,7 +392,7 @@ final class StatsStore {
     }
 
     static void screenOff(Context c, long atMs) {
-        IO.execute(() -> screenOffImpl(c, atMs));
+        if (paused(c)) return; IO.execute(() -> screenOffImpl(c, atMs));
     }
 
     private static synchronized void screenOffImpl(Context c, long atMs) {
@@ -414,7 +439,7 @@ final class StatsStore {
     }
 
     static void recordUnlock(Context c, long atMs) {
-        IO.execute(() -> recordUnlockImpl(c, atMs));
+        if (paused(c)) return; IO.execute(() -> recordUnlockImpl(c, atMs));
     }
 
     private static synchronized void recordUnlockImpl(Context c, long atMs) {
@@ -424,7 +449,7 @@ final class StatsStore {
     }
 
     static void recordPlug(Context c, long atMs) {
-        IO.execute(() -> recordPlugImpl(c, atMs));
+        if (paused(c)) return; IO.execute(() -> recordPlugImpl(c, atMs));
     }
 
     private static synchronized void recordPlugImpl(Context c, long atMs) {
@@ -434,7 +459,7 @@ final class StatsStore {
     }
 
     static void addDistractionSec(Context c, long atMs, long secs) {
-        IO.execute(() -> addDistractionSecImpl(c, atMs, secs));
+        if (paused(c)) return; IO.execute(() -> addDistractionSecImpl(c, atMs, secs));
     }
 
     private static synchronized void addDistractionSecImpl(Context c, long atMs, long secs) {
@@ -444,7 +469,7 @@ final class StatsStore {
     }
 
     static void addNotifications(Context c, long atMs, long count) {
-        IO.execute(() -> addNotificationsImpl(c, atMs, count));
+        if (paused(c)) return; IO.execute(() -> addNotificationsImpl(c, atMs, count));
     }
 
     private static synchronized void addNotificationsImpl(Context c, long atMs, long count) {
@@ -462,7 +487,7 @@ final class StatsStore {
     }
 
     static void recordFocusPlanned(Context c, long atMs) {
-        IO.execute(() -> recordFocusPlannedImpl(c, atMs));
+        if (paused(c)) return; IO.execute(() -> recordFocusPlannedImpl(c, atMs));
     }
 
     private static synchronized void recordFocusPlannedImpl(Context c, long atMs) {
@@ -472,7 +497,7 @@ final class StatsStore {
     }
 
     static void recordFocusCompleted(Context c, long atMs, long minutes, boolean exercise) {
-        IO.execute(() -> recordFocusCompletedImpl(c, atMs, minutes, exercise));
+        if (paused(c)) return; IO.execute(() -> recordFocusCompletedImpl(c, atMs, minutes, exercise));
     }
 
     private static synchronized void recordFocusCompletedImpl(Context c, long atMs, long minutes, boolean exercise) {
@@ -506,6 +531,7 @@ final class StatsStore {
 
     /** Seeds per-app foreground/launches from UsageStats for the last {@code days}. */
     static void backfillUsageStats(final Context c, final int days, final Runnable done) {
+        if (paused(c)) { if (done != null) done.run(); return; }
         IO.execute(() -> {
             try {
                 if (hasUsageAccess(c)) {
@@ -566,7 +592,7 @@ final class StatsStore {
     // ------------------------------------------------------------------ more trackers
 
     static void addNotificationsFor(Context c, String pkg, long atMs) {
-        IO.execute(() -> addNotificationsForImpl(c, pkg, atMs));
+        if (paused(c)) return; IO.execute(() -> addNotificationsForImpl(c, pkg, atMs));
     }
 
     private static synchronized void addNotificationsForImpl(Context c, String pkg, long atMs) {
@@ -586,7 +612,7 @@ final class StatsStore {
     }
 
     static void recordInstall(Context c, String pkg, boolean added, long atMs) {
-        IO.execute(() -> recordInstallImpl(c, pkg, added, atMs));
+        if (paused(c)) return; IO.execute(() -> recordInstallImpl(c, pkg, added, atMs));
     }
 
     private static synchronized void recordInstallImpl(Context c, String pkg, boolean added, long atMs) {
@@ -622,7 +648,7 @@ final class StatsStore {
     private static boolean lastBattPlugged;
 
     static void recordBattery(Context c, long atMs, int level, boolean plugged) {
-        IO.execute(() -> recordBatteryImpl(c, atMs, level, plugged));
+        if (paused(c)) return; IO.execute(() -> recordBatteryImpl(c, atMs, level, plugged));
     }
 
     private static synchronized void recordBatteryImpl(Context c, long atMs, int level, boolean plugged) {
@@ -655,7 +681,7 @@ final class StatsStore {
     }
 
     static void addMusicSec(Context c, long atMs, long secs) {
-        IO.execute(() -> addMusicSecImpl(c, atMs, secs));
+        if (paused(c)) return; IO.execute(() -> addMusicSecImpl(c, atMs, secs));
     }
 
     private static synchronized void addMusicSecImpl(Context c, long atMs, long secs) {
@@ -665,7 +691,7 @@ final class StatsStore {
     }
 
     static void addHeadphoneSec(Context c, long atMs, long secs) {
-        IO.execute(() -> addHeadphoneSecImpl(c, atMs, secs));
+        if (paused(c)) return; IO.execute(() -> addHeadphoneSecImpl(c, atMs, secs));
     }
 
     private static synchronized void addHeadphoneSecImpl(Context c, long atMs, long secs) {
@@ -675,7 +701,7 @@ final class StatsStore {
     }
 
     static void addKeys(Context c, long atMs, long count) {
-        IO.execute(() -> addKeysImpl(c, atMs, count));
+        if (paused(c)) return; IO.execute(() -> addKeysImpl(c, atMs, count));
     }
 
     private static synchronized void addKeysImpl(Context c, long atMs, long count) {
@@ -685,7 +711,7 @@ final class StatsStore {
     }
 
     static void addSteps(Context c, long atMs, long delta) {
-        IO.execute(() -> addStepsImpl(c, atMs, delta));
+        if (paused(c)) return; IO.execute(() -> addStepsImpl(c, atMs, delta));
     }
 
     private static synchronized void addStepsImpl(Context c, long atMs, long delta) {

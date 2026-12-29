@@ -6,6 +6,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.net.VpnService;
 import android.os.Bundle;
 import android.os.PowerManager;
 import android.provider.Settings;
@@ -26,6 +27,7 @@ import android.widget.Toast;
  */
 public final class LiteActivity extends Activity {
     private static final String NAV = "nova-navigation";
+    private static final int REQ_VPN = 4242;
 
     private LinearLayout list;
 
@@ -63,6 +65,44 @@ public final class LiteActivity extends Activity {
         build();
     }
 
+    // ------------------------------------------------------------------ ad blocker
+
+    private void toggleAdBlock() {
+        if (AdBlockVpnService.isRunning()) {
+            AdBlockVpnService.stop(this);
+            build();
+            return;
+        }
+        Intent consent = null;
+        try {
+            consent = VpnService.prepare(this);
+        } catch (RuntimeException ignored) { }
+        if (consent != null) {
+            try {
+                startActivityForResult(consent, REQ_VPN);
+            } catch (RuntimeException e) {
+                toast("Can't start ad blocker");
+            }
+        } else {
+            startAdBlock();
+        }
+    }
+
+    private void startAdBlock() {
+        AdBlockFilter.refreshAsync(this);
+        AdBlockVpnService.start(this);
+        build();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_VPN) {
+            if (resultCode == RESULT_OK) startAdBlock();
+            else build();
+        }
+    }
+
     // ------------------------------------------------------------------ page
 
     private void build() {
@@ -83,14 +123,27 @@ public final class LiteActivity extends Activity {
             FloatToolsService.openTool(this, "optimizer");
         });
         row("Updates", NovaUpdater.state(this), false, () -> NovaUpdater.check(this, true));
-        row("Built-in debugging", NovaAdb.connected() ? "Connected"
-                : NovaAdb.paired(this) ? "Paired" : "Set up", NovaAdb.connected(), () ->
-                startActivity(new Intent(this, AdbPairActivity.class)));
+        final boolean trackingPaused = StatsStore.trackingPaused(this);
+        row("Tracking", trackingPaused ? "Paused" : "On", !trackingPaused, () -> {
+            StatsStore.setTrackingPaused(this, !trackingPaused);
+            if (!trackingPaused) TouchWatch.stopAll(this);
+            build();
+        });
+        final boolean potato = getSharedPreferences("nova_launcher", MODE_PRIVATE)
+                .getBoolean("potato_mode", false);
+        row("Potato mode", potato ? "On" : "Off", potato, () -> {
+            getSharedPreferences("nova_launcher", MODE_PRIVATE).edit()
+                    .putBoolean("potato_mode", !potato).apply();
+            Motion.sync(this);
+            build();
+        });
         row("Shizuku access", NovaShizuku.status(this), NovaShizuku.granted(), () ->
                 NovaShizuku.request(this, this::build));
         row("App speed", PerfBoost.state(this), PerfBoost.state(this).equals(PerfBoost.DONE),
                 () -> PerfBoost.tap(this, this::build));
         row("Frame stats", PerfBoost.frame(), false, () -> PerfBoost.frameStats(this, this::build));
+        row("Ad blocker", AdBlockVpnService.statusText(this), AdBlockVpnService.isRunning(),
+                this::toggleAdBlock);
 
         section("SETUP");
         final boolean imeOn = imeEnabled();

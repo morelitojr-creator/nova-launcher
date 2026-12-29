@@ -11,7 +11,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Speed helpers that need a shell (Shizuku or the built-in debugging):
+ * Speed helpers that need a shell (Shizuku):
  * - every install resets Android's compiled code, so a fresh build runs interpreted/JIT until the
  *   system re-optimises it overnight. This compiles NOVA ahead of time right after an update (while
  *   the screen is off) and restarts NOVA's process, still with the screen off, so the compiled code is used.
@@ -22,7 +22,7 @@ final class PerfBoost {
     static final String BUSY = "Optimizing\u2026";
     static final String RESTART = "Restart to apply";
     static final String DONE = "Optimized";
-    static final String NEEDS_SHELL = "Needs Shizuku or built-in debugging";
+    static final String NEEDS_SHELL = "Needs Shizuku";
 
     private static final String PREFS = "nova_perf";
     private static volatile boolean running;
@@ -35,7 +35,7 @@ final class PerfBoost {
     }
 
     private static boolean shell(Context c) {
-        return NovaShizuku.canUse() || NovaAdb.paired(c);
+        return NovaShizuku.canUse();
     }
 
     private static boolean interactive(Context c) {

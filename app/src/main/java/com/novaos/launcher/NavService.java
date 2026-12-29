@@ -400,7 +400,6 @@ public class NavService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         live = this;
-        NovaAdb.autoReconnect(this);
         handler.removeCallbacks(touchWatchRetry);
         handler.postDelayed(touchWatchRetry, 2000L);
         NovaUpdater.check(this, false);
@@ -2594,6 +2593,7 @@ public class NavService extends AccessibilityService {
     private boolean holdAllowed() {
         try {
             SharedPreferences pr = getSharedPreferences("nova_launcher", MODE_PRIVATE);
+            if (pr.getBoolean("potato_mode", false)) return false;
             if (!pr.getBoolean("hold_anywhere", true)) return false;
             String fg = focusFg;
             if (fg == null || fg.equals(getPackageName())) return false;

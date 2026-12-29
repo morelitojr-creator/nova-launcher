@@ -65,9 +65,10 @@ final class TouchWatch {
 
     void start() {
         if (running || starting) return;
+        if (StatsStore.trackingPaused(app)) { status = "Paused (Tracking off)"; return; }
         NovaShizuku.init(app);
         boolean shizuku = NovaShizuku.binderAlive() && NovaShizuku.granted();
-        if (!shizuku && !NovaAdb.paired(app)) { status = "Needs Shizuku or built-in debugging"; return; }
+        if (!shizuku) { status = "Needs Shizuku"; return; }
         File dir = app.getExternalFilesDir(null);
         if (dir == null) { status = "No storage"; return; }
         status = "Finding touchscreen";
@@ -192,6 +193,15 @@ final class TouchWatch {
         running = false;
         starting = false;
         if (NovaShizuku.canUse()) NovaShizuku.exec(app, "/system/bin/pkill -x getevent >/dev/null 2>&1", null);
+    }
+
+    /** Master tracking pause: kill every finger stream right now. */
+    static void stopAll(Context c) {
+        NovaShizuku.init(c);
+        if (NovaShizuku.canUse()) {
+            NovaShizuku.exec(c, "/system/bin/pkill -x getevent >/dev/null 2>&1", null);
+        }
+        status = "Paused (Tracking off)";
     }
 
     private void loop() {

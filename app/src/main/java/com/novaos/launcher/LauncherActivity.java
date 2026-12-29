@@ -929,7 +929,6 @@ public final class LauncherActivity extends Activity implements
     private int lastIconPackVersion = -1;
 
     @Override protected void onResume() {
-        NovaAdb.autoReconnect(this);
         super.onResume();
         NovaUpdater.check(this, false);
         CrashLog.showIfAny(this);
