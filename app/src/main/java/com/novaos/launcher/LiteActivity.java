@@ -36,6 +36,7 @@ public final class LiteActivity extends Activity {
 
     private LinearLayout list;
     private TextView tempValue;
+    private TextView coolValue;
     private String lastTempText = "";
     private final Handler tempHandler = new Handler(Looper.getMainLooper());
     private final Runnable tempLoop = new Runnable() {
@@ -99,8 +100,9 @@ public final class LiteActivity extends Activity {
         if (NovaShizuku.canUse()) {
             NovaShizuku.exec(this, "dumpsys thermalservice", (ok, out) -> {
                 String text = null;
+                String cpu = null;
                 if (ok && out != null) {
-                    String cpu = thermalValue(out, "Current temperatures from HAL", "CPU");
+                    cpu = thermalValue(out, "Current temperatures from HAL", "CPU");
                     String skin = thermalValue(out, "Current temperatures from HAL", "SKIN");
                     if (cpu != null) {
                         text = "CPU " + cpu + "\u00B0" + (skin != null ? " \u00B7 Skin " + skin + "\u00B0" : "");
@@ -108,6 +110,24 @@ public final class LiteActivity extends Activity {
                 }
                 lastTempText = text != null ? text : fallbackTemperature();
                 if (tempValue != null) tempValue.setText(lastTempText);
+                if (cpu != null && cooling()) {
+                    int cur = -1;
+                    try { cur = Integer.parseInt(cpu); } catch (RuntimeException ignored) { }
+                    android.content.SharedPreferences pr =
+                            getSharedPreferences("nova_launcher", MODE_PRIVATE);
+                    if (cur >= 0 && pr.getInt("cool_start_cpu", -1) < 0) {
+                        pr.edit().putInt("cool_start_cpu", cur).apply();
+                    }
+                    if (coolValue != null) coolValue.setText(coolStateText(cur));
+                    long started = pr.getLong("cool_start_ms", 0L);
+                    // Auto-restore once the chip is cool (page must stay open;
+                    // the restore also happens on manual tap whenever).
+                    if (cur >= 0 && cur <= 42 && started > 0
+                            && System.currentTimeMillis() - started > 30000L) {
+                        stopCool();
+                        build();
+                    }
+                }
             });
         } else {
             lastTempText = fallbackTemperature();
@@ -199,6 +219,55 @@ public final class LiteActivity extends Activity {
                             + " do echo powersave > $f 2>/dev/null; done; echo done",
                     null);
         }
+        // Screen off fast, system battery saver, NOVA DND: all restored in stopCool.
+        if (Settings.System.canWrite(this)) {
+            try {
+                int prevT = Settings.System.getInt(getContentResolver(),
+                        Settings.System.SCREEN_OFF_TIMEOUT, -1);
+                pr.edit().putInt("cool_prev_screen_timeout", prevT).apply();
+                Settings.System.putInt(getContentResolver(),
+                        Settings.System.SCREEN_OFF_TIMEOUT, 15000);
+            } catch (RuntimeException ignored) { }
+        }
+        try {
+            int prevLp = Settings.Global.getInt(getContentResolver(), "low_power", -1);
+            pr.edit().putInt("cool_prev_low_power", prevLp).apply();
+            Settings.Global.putInt(getContentResolver(), "low_power", 1);
+        } catch (RuntimeException ignored) { }
+        pr.edit().putBoolean("cool_prev_dnd", QuickControls.dnd(this)).apply();
+        QuickControls.setDnd(this, true);
+        // Stop the two biggest NOVA-internal hogs if they are running.
+        if (ScreenRecordService.isRecording()) ScreenRecordService.stop(this);
+        if (TabCastService.isRunning()) {
+            try {
+                startService(new Intent(this, TabCastService.class)
+                        .setAction(TabCastService.ACTION_STOP));
+            } catch (RuntimeException ignored) { }
+        }
+        // Freeze the SmartFreeze list + kill background processes (Shizuku).
+        if (NovaShizuku.canUse()) {
+            StringBuilder sb = new StringBuilder();
+            for (String pkg : SmartFreeze.apps(this)) {
+                if (pkg != null && pkg.matches("[A-Za-z0-9_.]+")) {
+                    sb.append("pm disable-user --user 0 ").append(pkg)
+                            .append("; am force-stop ").append(pkg).append("; ");
+                }
+            }
+            sb.append("am kill-all; echo done");
+            NovaShizuku.exec(this, sb.toString(), null);
+            NovaShizuku.exec(this, "settings put global low_power 1; echo done", null);
+        }
+        // Baseline for the drop display + auto-off (refreshed by the temp loop).
+        int startCpu = -1;
+        int ci = lastTempText.indexOf("CPU ");
+        if (ci >= 0) {
+            int from = ci + 4, to = from;
+            while (to < lastTempText.length() && Character.isDigit(lastTempText.charAt(to))) to++;
+            try { startCpu = Integer.parseInt(lastTempText.substring(from, to)); }
+            catch (RuntimeException ignored) { }
+        }
+        pr.edit().putInt("cool_start_cpu", startCpu)
+                .putLong("cool_start_ms", System.currentTimeMillis()).apply();
     }
 
     private void stopCool() {
@@ -230,6 +299,50 @@ public final class LiteActivity extends Activity {
                             + " do echo $g > $f 2>/dev/null; done; echo done",
                     null);
         }
+        if (Settings.System.canWrite(this)) {
+            try {
+                int prevT = pr.getInt("cool_prev_screen_timeout", -1);
+                if (prevT >= 0) {
+                    Settings.System.putInt(getContentResolver(),
+                            Settings.System.SCREEN_OFF_TIMEOUT, prevT);
+                }
+            } catch (RuntimeException ignored) { }
+        }
+        try {
+            int prevLp = pr.getInt("cool_prev_low_power", -1);
+            if (prevLp >= 0) {
+                Settings.Global.putInt(getContentResolver(), "low_power", prevLp);
+                if (NovaShizuku.canUse()) {
+                    NovaShizuku.exec(this,
+                            "settings put global low_power " + prevLp + "; echo done", null);
+                }
+            }
+        } catch (RuntimeException ignored) { }
+        QuickControls.setDnd(this, pr.getBoolean("cool_prev_dnd", false));
+        if (NovaShizuku.canUse()) {
+            StringBuilder sb = new StringBuilder();
+            for (String pkg : SmartFreeze.apps(this)) {
+                if (pkg != null && pkg.matches("[A-Za-z0-9_.]+")) {
+                    sb.append("pm enable --user 0 ").append(pkg).append("; ");
+                }
+            }
+            if (sb.length() > 0) {
+                sb.append("echo done");
+                NovaShizuku.exec(this, sb.toString(), null);
+            }
+        }
+        pr.edit().putInt("cool_start_cpu", -1).apply();
+    }
+
+    private String coolStateText(int curCpu) {
+        if (!cooling()) return "Off";
+        int start = getSharedPreferences("nova_launcher", MODE_PRIVATE)
+                .getInt("cool_start_cpu", -1);
+        if (start >= 0 && curCpu >= 0) {
+            return "Cooling \u00B7 " + start + "\u00B0\u2192" + curCpu + "\u00B0";
+        }
+        if (start >= 0) return "Cooling \u00B7 " + start + "\u00B0";
+        return "Cooling";
     }
 
     private static String thermalLabel(int status) {
@@ -337,7 +450,26 @@ public final class LiteActivity extends Activity {
             list.addView(trow, tlp);
         }
         final boolean coolOn = cooling();
-        row("Cool phone", coolOn ? "On" : "Off", coolOn, this::toggleCool);
+        coolValue = null;
+        {
+            LinearLayout crow = new LinearLayout(this);
+            crow.setGravity(Gravity.CENTER_VERTICAL);
+            crow.setPadding(dp(16), dp(13), dp(16), dp(13));
+            crow.setBackground(NovaTheme.pill(this, 14, coolOn ? NovaTheme.ACTIVE_SURFACE : 0xFF14161A, 0));
+            crow.setClickable(true);
+            crow.setContentDescription("Cool phone");
+            Motion.applyPressSoft(crow);
+            TextView cleft = text("Cool phone", 15f, NovaTheme.TEXT, true);
+            crow.addView(cleft, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            coolValue = text(coolStateText(-1), 12f, coolOn ? NovaTheme.ACCENT : NovaTheme.DIM, false);
+            coolValue.setGravity(Gravity.END);
+            crow.addView(coolValue);
+            crow.setOnClickListener(v -> toggleCool());
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            clp.bottomMargin = dp(8);
+            list.addView(crow, clp);
+        }
         row("Shizuku access", NovaShizuku.status(this), NovaShizuku.granted(), () ->
                 NovaShizuku.request(this, this::build));
         row("App speed", PerfBoost.state(this), PerfBoost.state(this).equals(PerfBoost.DONE),
