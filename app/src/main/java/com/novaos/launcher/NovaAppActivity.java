@@ -53,6 +53,7 @@ public final class NovaAppActivity extends Activity {
             case "diff": return new NovaDiffPane(this);
             case "music": return new NovaMusicPane(this);
             case "tabcast": return new NovaTabCastPane(this);
+            case "games": return new NovaGamesPane(this);
             default: return null;
         }
     }
