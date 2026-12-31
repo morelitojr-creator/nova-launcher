@@ -32,6 +32,7 @@ final class FrostedGlass {
 
     private static Bitmap content;
     private static int contentX, contentY, contentW, contentH;
+    private static long lastCaptureMs;
     private static Bitmap wallpaper;
     private static int wallpaperW, wallpaperH;
 
@@ -54,6 +55,15 @@ final class FrostedGlass {
     static void capture(View root) {
         if (root == null || root.getWidth() <= 0 || root.getHeight() <= 0) return;
         if (Motion.potatoOn(root.getContext())) return;
+        // Pane-open bursts recapture the same backdrop repeatedly: reuse a
+        // fresh snapshot at the same size/position (it is blurred anyway).
+        int[] loc = new int[2];
+        root.getLocationOnScreen(loc);
+        long now = System.currentTimeMillis();
+        if (content != null && contentW == root.getWidth() && contentH == root.getHeight()
+                && contentX == loc[0] && contentY == loc[1] && now - lastCaptureMs < 1500L) {
+            return;
+        }
         try {
             int w = Math.max(2, root.getWidth() / SCALE);
             int h = Math.max(2, root.getHeight() / SCALE);
@@ -63,13 +73,12 @@ final class FrostedGlass {
             canvas.scale((float) w / root.getWidth(), (float) h / root.getHeight());
             root.draw(canvas);
             blur(bitmap, 3);
-            int[] loc = new int[2];
-            root.getLocationOnScreen(loc);
             content = bitmap;
             contentX = loc[0];
             contentY = loc[1];
             contentW = root.getWidth();
             contentH = root.getHeight();
+            lastCaptureMs = now;
         } catch (RuntimeException | OutOfMemoryError ignored) {
             // keep the previous snapshot; panes fall back to the wallpaper
         }
