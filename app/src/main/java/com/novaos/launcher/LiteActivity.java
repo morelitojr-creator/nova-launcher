@@ -173,13 +173,6 @@ public final class LiteActivity extends Activity {
                     .putInt("stats_chart", next).apply();
             build();
         });
-        final boolean htmlHomePref = getSharedPreferences("nova_home", MODE_PRIVATE)
-                .getBoolean("html_home", true);
-        row("HTML home", htmlHomePref ? "On" : "Off", htmlHomePref, () -> {
-            getSharedPreferences("nova_home", MODE_PRIVATE).edit()
-                    .putBoolean("html_home", !htmlHomePref).apply();
-            build();
-        });
         final boolean holdAny = getSharedPreferences("nova_launcher", MODE_PRIVATE).getBoolean("hold_anywhere", true);
         row("Hold menu", holdAny ? "On" : "Off", holdAny, () -> {
             getSharedPreferences("nova_launcher", MODE_PRIVATE).edit().putBoolean("hold_anywhere", !holdAny).apply();

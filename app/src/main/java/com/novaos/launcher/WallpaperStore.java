@@ -67,7 +67,7 @@ final class WallpaperStore {
     static int solidColor(Context context) { return prefs(context).getInt(SOLID, SOLIDS[0]); }
     static int gradientIndex(Context context) { return Math.max(0, Math.min(GRADIENTS.length - 1,
             prefs(context).getInt(GRADIENT, 0))); }
-    static int dim(Context context) { return Math.max(0, Math.min(75, prefs(context).getInt(DIM, 12))); }
+    static int dim(Context context) { return Math.max(0, Math.min(75, prefs(context).getInt(DIM, 0))); }
     static boolean blurDrawer(Context context) { return prefs(context).getBoolean(BLUR, true); }
     static boolean parallax(Context context) { return prefs(context).getBoolean(PARALLAX, true); }
 
