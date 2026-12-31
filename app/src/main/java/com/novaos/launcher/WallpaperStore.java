@@ -146,7 +146,12 @@ final class WallpaperStore {
         }
     }
 
-    static boolean isUnset(Context context) { return !prefs(context).contains(MODE); }
+    /** One-time switch to the iOS-style default wallpaper on the new home. */
+    static boolean claimIosDefault(Context context) {
+        if (prefs(context).getBoolean("ios_default_v1", false)) return false;
+        prefs(context).edit().putBoolean("ios_default_v1", true).apply();
+        return true;
+    }
 
     static void loadImageAsync(Context context, BitmapCallback callback) {
         final File file = new File(context.getFilesDir(), IMAGE);

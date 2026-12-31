@@ -137,7 +137,7 @@ public final class LauncherActivity extends Activity implements
             }
         });
         settings = LauncherPrefs.settings(this);
-        if (WallpaperStore.isUnset(this)) {
+        if (WallpaperStore.claimIosDefault(this)) {
             android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
             WallpaperStore.setIos(this, 0, dm.widthPixels, dm.heightPixels);
         }
@@ -238,17 +238,12 @@ public final class LauncherActivity extends Activity implements
         dock = new LinearLayout(this);
         dock.setOrientation(LinearLayout.HORIZONTAL);
         dock.setGravity(Gravity.CENTER);
-        dock.setPadding(dp(12), dp(8), dp(12), dp(8));
-        android.graphics.drawable.GradientDrawable dockBg = new android.graphics.drawable.GradientDrawable();
-        dockBg.setColor(0x38FFFFFF);
-        dockBg.setCornerRadius(dp(30));
-        dockBg.setStroke(dp(1), 0x4DFFFFFF);
-        dock.setBackground(dockBg);
+        dock.setPadding(dp(10), dp(8), dp(10), dp(8));
+        dock.setBackground(new GlassSurface(dock, 26));
         LinearLayout.LayoutParams dockLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(landscape ? 58 : 78));
-        dockLp.bottomMargin = dp(8);
-        dockLp.leftMargin = dp(14);
-        dockLp.rightMargin = dp(14);
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dockLp.gravity = Gravity.CENTER_HORIZONTAL;
+        dockLp.bottomMargin = dp(landscape ? 4 : 10);
         if (!landscape) {
             TextView search = new TextView(this);
             search.setText("Search");
@@ -259,20 +254,16 @@ public final class LauncherActivity extends Activity implements
             search.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0);
             search.setCompoundDrawablePadding(dp(6));
             search.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(0xE6FFFFFF));
-            android.graphics.drawable.GradientDrawable sb = new android.graphics.drawable.GradientDrawable();
-            sb.setColor(0x2EFFFFFF);
-            sb.setCornerRadius(dp(18));
-            sb.setStroke(dp(1), 0x40FFFFFF);
-            search.setBackground(sb);
+            search.setBackground(new GlassSurface(search, 16));
             search.setPadding(dp(18), 0, dp(18), 0);
             search.setClickable(true);
             search.setContentDescription("Search");
             Motion.applyPress(search);
             search.setOnClickListener(v -> openDrawer());
             LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(32));
             searchLp.gravity = Gravity.CENTER_HORIZONTAL;
-            searchLp.bottomMargin = dp(10);
+            searchLp.bottomMargin = dp(8);
             homeContent.addView(search, searchLp);
         }
         homeContent.addView(dock, dockLp);
@@ -330,15 +321,16 @@ public final class LauncherActivity extends Activity implements
         if (dock == null) return;
         dock.removeAllViews();
         settings = LauncherPrefs.settings(this);
+        final boolean landscape = getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
         dock.setVisibility(settings.showDock ? View.VISIBLE : View.GONE);
         List<LauncherItem> favorites = LauncherPrefs.dockItems(this);
         int count = favorites.size();
         for (LauncherItem item : favorites) {
-            LauncherIconView tile = new LauncherIconView(this,
-                    Math.max(40, Math.min(54, settings.iconSize)), false);
+            int ds = landscape ? 36 : 46;
+            LauncherIconView tile = new LauncherIconView(this, ds, false);
             tile.bind(item, catalog, this);
-            dock.addView(tile, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            dock.addView(tile, new LinearLayout.LayoutParams(dp(ds + 14), dp(ds + 8)));
         }
         ImageView drawerButton = new ImageView(this);
         drawerButton.setImageResource(R.drawable.ic_launcher_grid);
@@ -350,7 +342,7 @@ public final class LauncherActivity extends Activity implements
         Motion.applyPress(drawerButton);
         drawerButton.setOnClickListener(v -> openDrawer());
         LinearLayout.LayoutParams buttonLp = new LinearLayout.LayoutParams(
-                dp(44), ViewGroup.LayoutParams.MATCH_PARENT);
+                dp(landscape ? 34 : 40), dp(landscape ? 34 : 40));
         buttonLp.leftMargin = count > 0 ? dp(4) : 0;
         dock.addView(drawerButton, buttonLp);
         if (removeTarget != null) {
@@ -365,12 +357,22 @@ public final class LauncherActivity extends Activity implements
         wallpaper.setBackground(WallpaperStore.background(this));
         wallpaper.setImageDrawable(null);
         wallpaperDim.setAlpha(WallpaperStore.dim(this) / 100f);
+        final String mode = WallpaperStore.mode(this);
         if (WallpaperStore.hasImage(this)) {
             WallpaperStore.loadImageAsync(this, bitmap -> {
                 if (isFinishing() || wallpaper == null || bitmap == null) return;
                 wallpaper.setImageDrawable(new BitmapDrawable(getResources(), bitmap));
+                refreshBackdrop("img" + System.identityHashCode(bitmap), bitmap);
             });
+        } else {
+            refreshBackdrop(mode + WallpaperStore.gradientIndex(this) + WallpaperStore.solidColor(this), null);
         }
+    }
+
+    private void refreshBackdrop(final String key, final Bitmap wall) {
+        if (root == null) return;
+        root.post(() -> GlassBackdrop.update(this, key + root.getWidth() + "x" + root.getHeight(), wall,
+                wall == null ? WallpaperStore.background(this) : null, root.getWidth(), root.getHeight()));
     }
 
     private int dp(float value) { return NovaTheme.dp(this, value); }

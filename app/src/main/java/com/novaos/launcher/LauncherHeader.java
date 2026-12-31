@@ -26,7 +26,8 @@ final class LauncherHeader {
         clock.setFormat12Hour("h:mm");
         clock.setFormat24Hour("HH:mm");
         clock.setTextColor(0xFFFFFFFF);
-        clock.setTextSize(landscape ? 30 : 38);
+        clock.setTextSize(landscape ? 26 : 34);
+        clock.setShadowLayer(NovaTheme.dp(context, 6), 0f, NovaTheme.dp(context, 1), 0x66000000);
         clock.setTypeface(NovaType.display());
         clock.setGravity(Gravity.CENTER);
         clockBlock.addView(clock, new LinearLayout.LayoutParams(
@@ -35,7 +36,8 @@ final class LauncherHeader {
         date.setFormat12Hour("EEEE, d MMMM");
         date.setFormat24Hour("EEEE, d MMMM");
         date.setTextColor(0xCCFFFFFF);
-        date.setTextSize(landscape ? 11 : 13);
+        date.setTextSize(landscape ? 11 : 12);
+        date.setShadowLayer(NovaTheme.dp(context, 4), 0f, NovaTheme.dp(context, 1), 0x66000000);
         date.setTypeface(NovaType.medium());
         date.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams dateLp = new LinearLayout.LayoutParams(
@@ -45,13 +47,8 @@ final class LauncherHeader {
         header.addView(clockBlock, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
-        android.graphics.drawable.GradientDrawable card = new android.graphics.drawable.GradientDrawable();
-        card.setColor(0x2EFFFFFF);
-        card.setCornerRadius(NovaTheme.dp(context, 26));
-        card.setStroke(NovaTheme.dp(context, 1), 0x40FFFFFF);
-        header.setBackground(card);
-        int pv = NovaTheme.dp(context, landscape ? 4 : 12);
-        header.setPadding(NovaTheme.dp(context, 16), pv, NovaTheme.dp(context, 16), pv);
+        int pv = NovaTheme.dp(context, landscape ? 2 : 8);
+        header.setPadding(0, pv, 0, pv);
         header.setClickable(true);
         header.setContentDescription("Clock");
         header.setOnClickListener(v -> jelly(clockBlock));

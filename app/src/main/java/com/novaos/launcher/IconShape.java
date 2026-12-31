@@ -46,6 +46,11 @@ final class IconShape {
             d.setBounds(-pad, -pad, size + pad, size + pad);
             d.draw(cv);
         }
+        // glass finish: soft top sheen + hairline rim
+        Paint sheen = new Paint(Paint.ANTI_ALIAS_FLAG);
+        sheen.setShader(new android.graphics.LinearGradient(0, 0, 0, size * 0.55f,
+                0x40FFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP));
+        cv.drawRect(0, 0, size, size, sheen);
         return out;
     }
 }
