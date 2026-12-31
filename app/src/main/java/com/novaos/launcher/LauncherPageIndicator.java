@@ -26,11 +26,11 @@ final class LauncherPageIndicator extends LinearLayout {
                 View dot = new View(getContext());
                 GradientDrawable shape = new GradientDrawable();
                 shape.setColor(NovaTheme.SUBTLE_WHITE);
-                shape.setCornerRadius(NovaTheme.dp(getContext(), 4));
+                shape.setCornerRadius(NovaTheme.dp(getContext(), 8));
                 dot.setBackground(shape);
                 dot.setContentDescription("Page " + (i + 1));
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        NovaTheme.dp(getContext(), 5), NovaTheme.dp(getContext(), 5));
+                        NovaTheme.dp(getContext(), 7), NovaTheme.dp(getContext(), 7));
                 lp.leftMargin = NovaTheme.dp(getContext(), 3);
                 lp.rightMargin = NovaTheme.dp(getContext(), 3);
                 addView(dot, lp);
@@ -41,7 +41,7 @@ final class LauncherPageIndicator extends LinearLayout {
             boolean active = i == selected;
             if (dot.getBackground() instanceof GradientDrawable) {
                 ((GradientDrawable) dot.getBackground()).setColor(
-                        active ? NovaTheme.ACCENT : NovaTheme.SUBTLE_WHITE);
+                        active ? 0xFFFFFFFF : 0x66FFFFFF);
             }
             morphDot(dot, active);
         }
@@ -50,7 +50,7 @@ final class LauncherPageIndicator extends LinearLayout {
     private void morphDot(final View dot, boolean active) {
         final LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) dot.getLayoutParams();
         final int from = lp.width;
-        final int to = NovaTheme.dp(getContext(), active ? 16 : 5);
+        final int to = NovaTheme.dp(getContext(), 7);
         if (from == to) return;
         if (Motion.isPowerSaver() || !android.animation.ValueAnimator.areAnimatorsEnabled()) {
             lp.width = to; dot.setLayoutParams(lp); return;

@@ -58,7 +58,8 @@ final class LauncherIconView extends LinearLayout {
         addView(icon, new LinearLayout.LayoutParams(NovaTheme.dp(context, iconSize),
                 NovaTheme.dp(context, iconSize)));
         label = new TextView(context);
-        label.setTextColor(NovaTheme.TEXT);
+        label.setTextColor(0xFFFFFFFF);
+        label.setShadowLayer(NovaTheme.dp(context, 2), 0f, NovaTheme.dp(context, 1), 0x99000000);
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         label.setTypeface(NovaType.medium());
         label.setGravity(android.view.Gravity.CENTER);

@@ -234,7 +234,7 @@ final class AppCatalog {
             Canvas canvas = new Canvas(bitmap);
             android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
             paint.setColor(NovaTheme.SURFACE);
-            canvas.drawRoundRect(new android.graphics.RectF(4, 4, 92, 92), 24, 24, paint);
+            canvas.drawPath(IconShape.squircle(2, 2, 92), paint);
             vector.setBounds(22, 22, 74, 74);
             vector.draw(canvas);
             return bitmap;
@@ -244,6 +244,9 @@ final class AppCatalog {
 
     private Bitmap drawableToBitmap(Drawable source, int width, int height) {
         if (source == null) return null;
+        Bitmap shaped = IconShape.fromAdaptive(source.getConstantState() == null ? source.mutate()
+                : source.getConstantState().newDrawable(appContext.getResources()).mutate(), width);
+        if (shaped != null) return shaped;
         Drawable drawable = source.getConstantState() == null ? source.mutate()
                 : source.getConstantState().newDrawable(appContext.getResources()).mutate();
         int intrinsicW = drawable.getIntrinsicWidth();
