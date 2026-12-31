@@ -2755,11 +2755,20 @@ public class NavService extends AccessibilityService {
                 TabCastService.shutdownNow();
                 unregisterStepSensor();
             }
-            else if (Intent.ACTION_SCREEN_ON.equals(a)) StatsStore.screenOn(context, now);
+            else if (Intent.ACTION_SCREEN_ON.equals(a)) {
+                StatsStore.screenOn(context, now);
+                registerStepSensorIfEnabled();
+                // Resume the finger watcher immediately, not at its 15s retry.
+                handler.removeCallbacks(touchWatchRetry);
+                handler.post(touchWatchRetry);
+            }
             else if (Intent.ACTION_SCREEN_OFF.equals(a)) {
                 StatsStore.screenOff(context, now);
                 PerfBoost.onScreenOff(context);
+                handler.removeCallbacks(touchWatchRetry);
                 TouchWatch.stopAll(context);
+                unregisterStepSensor();
+                TabCastService.stopForScreenOff();
             }
             else if (Intent.ACTION_USER_PRESENT.equals(a)) {
                 StatsStore.recordUnlock(context, now);

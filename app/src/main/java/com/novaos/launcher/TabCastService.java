@@ -261,11 +261,14 @@ public final class TabCastService extends Service {
     }
 
     static void shutdownNow() {
+        stopForScreenOff();
+    }
+
+    /** Screen off: end the WebView, signaling listener, wakelock and FGS
+     *  immediately. A visible pane may re-create it after the next screen-on. */
+    static void stopForScreenOff() {
         TabCastService s = instance;
-        if (s != null) {
-            s.stopSignalServer();
-            s.releaseWakeLock();
-        }
+        if (s != null) s.handler.post(() -> s.teardown(true));
     }
 
     static void stopNow(Context c) {

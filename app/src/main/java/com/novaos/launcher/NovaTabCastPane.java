@@ -192,6 +192,13 @@ final class NovaTabCastPane extends NovaToolPane {
         @Override
         public void run() {
             if (!overlayMode) return;
+            android.os.PowerManager pm = (android.os.PowerManager)
+                    context.getSystemService(Context.POWER_SERVICE);
+            if (pm != null && !pm.isInteractive()) {
+                TabCastService.collapse();
+                handler.postDelayed(this, WATCHER_MS);
+                return;
+            }
             if (TabCastService.overlayUnavailable()) {
                 overlayMode = false;
                 fallback = true;
