@@ -50,6 +50,10 @@ final class AppDrawerView extends FrameLayout {
     private final AppsAdapter adapter;
     private final ArrayList<AppCatalog.AppEntry> all = new ArrayList<>();
     private final ArrayList<AppCatalog.AppEntry> visible = new ArrayList<>();
+    private static final String[] CATEGORIES = {"All", "Games", "Social", "Media", "Work", "Other"};
+    private int selectedCategory;
+    private LinearLayout categoryRow;
+    private final java.util.HashMap<String, Integer> categoryCache = new java.util.HashMap<>();
     private boolean searchEnabled = true;
     private boolean dragging;
     private boolean swipeDownTracking;
@@ -78,12 +82,12 @@ final class AppDrawerView extends FrameLayout {
 
         search = new EditText(context);
         search.setSingleLine(true);
-        search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         search.setTextColor(NovaTheme.TEXT);
         search.setHintTextColor(NovaTheme.DIM);
-        search.setHint("SEARCH APPS");
-        search.setLetterSpacing(0.12f);
-        search.setCompoundDrawablePadding(NovaTheme.dp(context, 10));
+        search.setHint("Search apps");
+        search.setLetterSpacing(0f);
+        search.setCompoundDrawablePadding(NovaTheme.dp(context, 8));
         android.graphics.drawable.Drawable glass = context.getResources()
                 .getDrawable(R.drawable.ic_search, context.getTheme()).mutate();
         glass.setTint(NovaTheme.DIM);
@@ -91,13 +95,14 @@ final class AppDrawerView extends FrameLayout {
         search.setCompoundDrawables(glass, null, null, null);
         search.setPadding(NovaTheme.dp(context, 16), 0, NovaTheme.dp(context, 16), 0);
         GradientDrawable searchBg = new GradientDrawable();
-        searchBg.setColor(0xFF14161A);
-        searchBg.setCornerRadius(NovaTheme.dp(context, 6));
+        searchBg.setColor(0xFF171A1F);
+        searchBg.setCornerRadius(NovaTheme.dp(context, 18));
         search.setBackground(searchBg);
         LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, NovaTheme.dp(context, 42));
-        searchLp.bottomMargin = NovaTheme.dp(context, 4);
+                LayoutParams.MATCH_PARENT, NovaTheme.dp(context, 40));
+        searchLp.bottomMargin = NovaTheme.dp(context, 8);
         content.addView(search, searchLp);
+        buildCategoryChips(context);
         pendingFilter = () -> filter(search.getText());
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
@@ -159,8 +164,98 @@ final class AppDrawerView extends FrameLayout {
         setSearchEnabled(true);
     }
 
+    private void buildCategoryChips(Context context) {
+        HorizontalScrollView scroll = new HorizontalScrollView(context);
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.setOverScrollMode(OVER_SCROLL_NEVER);
+        categoryRow = new LinearLayout(context);
+        categoryRow.setOrientation(LinearLayout.HORIZONTAL);
+        scroll.addView(categoryRow, new HorizontalScrollView.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        for (int i = 0; i < CATEGORIES.length; i++) {
+            final int category = i;
+            TextView chip = new TextView(context);
+            chip.setText(CATEGORIES[i]);
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            chip.setTypeface(NovaType.medium());
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(NovaTheme.dp(context, 14), 0, NovaTheme.dp(context, 14), 0);
+            chip.setClickable(true);
+            chip.setContentDescription("Filter apps: " + CATEGORIES[i]);
+            chip.setOnClickListener(v -> {
+                selectedCategory = category;
+                styleCategoryChips();
+                lastFilterSig = "";
+                filter(search.getText());
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, NovaTheme.dp(context, 30));
+            lp.rightMargin = NovaTheme.dp(context, 6);
+            categoryRow.addView(chip, lp);
+        }
+        styleCategoryChips();
+        LinearLayout.LayoutParams categoryLp = new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        categoryLp.bottomMargin = NovaTheme.dp(context, 8);
+        content.addView(scroll, categoryLp);
+    }
+
+    private void styleCategoryChips() {
+        for (int i = 0; i < categoryRow.getChildCount(); i++) {
+            TextView chip = (TextView) categoryRow.getChildAt(i);
+            boolean active = i == selectedCategory;
+            GradientDrawable fill = new GradientDrawable();
+            fill.setColor(active ? NovaTheme.ACCENT : 0xFF1D2025);
+            fill.setCornerRadius(NovaTheme.dp(getContext(), 15));
+            chip.setBackground(fill);
+            chip.setTextColor(active ? NovaTheme.BG : NovaTheme.DIM);
+            Motion.applyPressSoft(chip);
+        }
+    }
+
+    /** App metadata first; package-name fallback keeps OEM apps grouped
+     *  even when their ApplicationInfo category is unset. */
+    private int categoryOf(AppCatalog.AppEntry entry) {
+        Integer cached = categoryCache.get(entry.packageName);
+        if (cached != null) return cached;
+        int result = 5;
+        try {
+            int c = getContext().getPackageManager()
+                    .getApplicationInfo(entry.packageName, 0).category;
+            switch (c) {
+                case android.content.pm.ApplicationInfo.CATEGORY_GAME: result = 1; break;
+                case android.content.pm.ApplicationInfo.CATEGORY_SOCIAL: result = 2; break;
+                case android.content.pm.ApplicationInfo.CATEGORY_AUDIO:
+                case android.content.pm.ApplicationInfo.CATEGORY_VIDEO:
+                case android.content.pm.ApplicationInfo.CATEGORY_IMAGE:
+                case android.content.pm.ApplicationInfo.CATEGORY_NEWS: result = 3; break;
+                case android.content.pm.ApplicationInfo.CATEGORY_PRODUCTIVITY: result = 4; break;
+                default: result = fallbackCategory(entry);
+            }
+        } catch (android.content.pm.PackageManager.NameNotFoundException | RuntimeException ignored) {
+            result = fallbackCategory(entry);
+        }
+        categoryCache.put(entry.packageName, result);
+        return result;
+    }
+
+    private int fallbackCategory(AppCatalog.AppEntry entry) {
+        String s = (entry.packageName + " " + entry.normalizedLabel).toLowerCase(Locale.ROOT);
+        if (containsAny(s, "game", "play games", "roblox", "minecraft", "pubg", "mobile legends")) return 1;
+        if (containsAny(s, "social", "facebook", "instagram", "whatsapp", "telegram", "messenger", "discord", "tiktok", "reddit", "snapchat")) return 2;
+        if (containsAny(s, "music", "audio", "video", "youtube", "spotify", "netflix", "gallery", "camera", "photos", "movie")) return 3;
+        if (containsAny(s, "office", "docs", "sheets", "drive", "email", "calendar", "teams", "slack", "notes", "word", "excel")) return 4;
+        return 5;
+    }
+
+    private static boolean containsAny(String text, String... words) {
+        for (String word : words) if (text.contains(word)) return true;
+        return false;
+    }
+
     void setApps(List<AppCatalog.AppEntry> apps) {
         all.clear();
+        categoryCache.clear();
         if (apps != null) all.addAll(apps);
         applyLayoutMode();
         filter(search.getText());
@@ -229,12 +324,13 @@ final class AppDrawerView extends FrameLayout {
 
     private void filter(CharSequence value) {
         String query = value == null ? "" : value.toString().trim().toLowerCase(Locale.ROOT);
-        String sig = query + "|" + all.size() + "|"
+        String sig = query + "|" + selectedCategory + "|" + all.size() + "|"
                 + (all.isEmpty() ? "" : all.get(0).packageName + ">" + all.get(all.size() - 1).packageName);
         if (sig.equals(lastFilterSig)) return;
         lastFilterSig = sig;
         visible.clear();
         for (AppCatalog.AppEntry entry : all) {
+            if (selectedCategory != 0 && categoryOf(entry) != selectedCategory) continue;
             if (query.isEmpty() || entry.normalizedLabel.contains(query)) visible.add(entry);
         }
         buildRows(query.isEmpty());
