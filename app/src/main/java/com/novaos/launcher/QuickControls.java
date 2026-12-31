@@ -480,7 +480,8 @@ final class QuickControls {
         TouchFx.attach(t, NovaTheme.ACCENT);
         t.setOnClickListener(v -> runTile(id));
         t.setOnLongClickListener(v -> {
-            if (!editing) toggleEdit();
+            if (editing) { toggleEdit(); return true; }
+            showTileDetailFor(id);
             return true;
         });
         return t;
@@ -1433,12 +1434,27 @@ final class QuickControls {
         }
     }
 
+    private void showTileDetailFor(String id) {
+        IslandOverlayService.showTileDetail(activity, id, titleOf(id), iconOf(id),
+                () -> tileSub(id),
+                () -> T_TABCAST.equals(id)
+                        ? (TabCastService.isRunning() ? "Disconnect" : "Turn on")
+                        : (tileActive(id) ? "Turn off" : "Turn on"),
+                () -> {
+                    runTile(id);
+                    refresh();
+                    if (T_TABCAST.equals(id) && TabCastService.isRunning()) {
+                        IslandOverlayService.showTabCastDetail(activity);
+                    }
+                });
+    }
+
     private void toggleTabCast() {
         if (TabCastService.isRunning()) {
-            activity.startService(new android.content.Intent(activity, TabCastService.class)
-                    .setAction(TabCastService.ACTION_STOP));
+            TabCastService.stopNow(activity);
         } else {
             TabCastService.ensure(activity);
+            IslandOverlayService.showTabCastDetail(activity);
         }
         main.postDelayed(this::refresh, 600L);
     }

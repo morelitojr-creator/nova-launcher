@@ -15,6 +15,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 
 /**
@@ -91,8 +92,22 @@ final class NovaTabCastPane extends NovaToolPane {
                         || "peerjs.min.js".equals(name)) mime = "text/javascript";
                 else return notFound();
                 try {
-                    return new WebResourceResponse(mime, "utf-8",
-                            context.getAssets().open("tabcast/" + name));
+                    java.io.InputStream in = context.getAssets().open("tabcast/" + name);
+                    if ("config.js".equals(name)) {
+                        String lan = TabCastService.lanHost(context);
+                        if (lan != null) {
+                            byte[] pre = ("window.NOVA_LAN={\"host\":\"" + lan + "\",\"port\":"
+                                    + TabCastSignalServer.PORT + "};\n")
+                                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                            byte[] body = readAll(in);
+                            byte[] both = new byte[pre.length + body.length];
+                            System.arraycopy(pre, 0, both, 0, pre.length);
+                            System.arraycopy(body, 0, both, pre.length, body.length);
+                            return new WebResourceResponse(mime, "utf-8",
+                                    new ByteArrayInputStream(both));
+                        }
+                    }
+                    return new WebResourceResponse(mime, "utf-8", in);
                 } catch (IOException e) {
                     return notFound();
                 }
@@ -112,6 +127,15 @@ final class NovaTabCastPane extends NovaToolPane {
      *  and the page stays super-zoomed after the window grows. */
     static void loadReceiverPage(WebView view) {
         view.loadUrl("https://" + HOST + "/index.html");
+    }
+
+    private static byte[] readAll(java.io.InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        int n;
+        while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+        in.close();
+        return out.toByteArray();
     }
 
     private static WebResourceResponse notFound() {

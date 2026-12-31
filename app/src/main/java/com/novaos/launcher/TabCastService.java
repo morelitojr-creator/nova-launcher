@@ -57,6 +57,9 @@ public final class TabCastService extends Service {
     static volatile boolean explicitlyStopped;
     static String stateText = "Ready";
     static boolean wantLive;
+    static volatile String tabcastCode = "";
+    static volatile String tabcastStats = "";
+    private TabCastSignalServer signalServer;
 
     private WindowManager wm;
     private WindowManager.LayoutParams lp;
@@ -169,6 +172,34 @@ public final class TabCastService extends Service {
         return START_STICKY;
     }
 
+    private void startSignalServer() {
+        if (signalServer != null) signalServer.stop();
+        signalServer = new TabCastSignalServer();
+        signalServer.start();
+    }
+
+    private void stopSignalServer() {
+        TabCastSignalServer s = signalServer;
+        signalServer = null;
+        if (s != null) s.stop();
+    }
+
+    static String lanHost(Context c) {
+        TabCastService s = instance;
+        return s != null && s.signalServer != null ? s.signalServer.hostIp(c) : null;
+    }
+
+    static String lanEndpoint(Context c) {
+        TabCastService s = instance;
+        return s != null && s.signalServer != null ? s.signalServer.endpoint(c) : null;
+    }
+
+    static void stopNow(Context c) {
+        try {
+            c.startService(new Intent(c, TabCastService.class).setAction(ACTION_STOP));
+        } catch (RuntimeException ignored) { }
+    }
+
     private boolean ensureView() {
         if (heldView != null && heldView.getParent() != null) return true;
         if (heldView != null) {
@@ -192,6 +223,7 @@ public final class TabCastService extends Service {
             lp.x = OFFSCREEN_X;
             lp.y = 0;
         }
+        startSignalServer();
         WebView view;
         try {
             view = NovaTabCastPane.createReceiverWebView(
@@ -259,6 +291,7 @@ public final class TabCastService extends Service {
                 .putBoolean(KEY_WANT_LIVE, live).apply();
         switch (state) {
             case "ready":
+                if (detail != null && !detail.isEmpty()) tabcastCode = detail;
                 stateText = detail == null || detail.isEmpty()
                         ? "Ready" : "Ready - code " + detail;
                 releaseWakeLock();
@@ -295,6 +328,7 @@ public final class TabCastService extends Service {
             default:
                 break;
         }
+        IslandOverlayService.pokeTabCast();
         refreshNotification();
     }
 
@@ -331,6 +365,17 @@ public final class TabCastService extends Service {
         String pc = p[4];
         boolean hasStream = p.length > 5 && "1".equals(p[5]);
         boolean audioPaused = p.length > 6 && "1".equals(p[6]);
+        if (p.length > 7) {
+            String[] st = p[7].split(",", -1);
+            String next = "";
+            if (st.length >= 5 && !"0".equals(st[0]) && !"0".equals(st[1])) {
+                next = st[0] + "x" + st[1] + " \u00B7 " + st[2] + "fps \u00B7 " + st[3] + " Mbps";
+            }
+            if (!next.equals(tabcastStats)) {
+                tabcastStats = next;
+                IslandOverlayService.pokeTabCast();
+            }
+        }
 
         // Keep the Java-side armed flag in step with the page (page reloads
         // after a sticky restart restore it from localStorage).
@@ -462,6 +507,7 @@ public final class TabCastService extends Service {
     private void teardown(boolean explicit) {
         handler.removeCallbacks(watchdog);
         releaseWakeLock();
+        stopSignalServer();
         if (explicit) explicitlyStopped = true;
         wantLive = false;
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
@@ -477,6 +523,7 @@ public final class TabCastService extends Service {
     public void onDestroy() {
         handler.removeCallbacks(watchdog);
         releaseWakeLock();
+        stopSignalServer();
         if (heldView != null) {
             WebView view = heldView;
             heldView = null;

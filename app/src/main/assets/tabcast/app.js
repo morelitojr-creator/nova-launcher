@@ -8,6 +8,13 @@ let peer, conn, call, controlOn = false, videoOn = false, accepted = false, loca
 // in localStorage so a page reload / service restart re-arms it.
 let wantLive = false, trustedPeer = null, autoAcceptNext = false, explicitStop = false;
 const AUTO = !!window.NovaTabCast;
+// LAN signaling (TabCastService injects window.NOVA_LAN into config.js):
+// when present, peers talk to the phone's own signaling server instead of
+// the PeerJS cloud, which hangs unreachable from some networks.
+const LAN = window.NOVA_LAN || null;
+function peerOpts() {
+  return LAN ? { host: LAN.host, port: LAN.port, path: '/', secure: false } : TABCAST_PEER_OPTIONS;
+}
 let npeer, nslot = 0, nretry;
 let pcState = 'new', peerRetryDelay = 2000, mediaDeadTimer = null;
 
@@ -205,7 +212,7 @@ function listen() {
   store.set('code', code);
   $('code').textContent = code;
   status('', wantLive ? 'Reconnecting to signaling…' : 'Connecting to signaling server…');
-  const p = (peer = new Peer('tabcast-' + code, TABCAST_PEER_OPTIONS));
+  const p = (peer = new Peer('tabcast-' + code, peerOpts()));
   p.on('open', () => {
     if (peer !== p) return;
     peerRetryDelay = 2000; clearTimeout(retry);
@@ -246,6 +253,15 @@ function listen() {
   });
   p.on('connection', (c) => onConn(c, false));
   p.on('call', onCall);
+  // A stalled signaling socket (cloud unreachable) never fires open or
+  // error: destroy and retry instead of saying "connecting" forever.
+  setTimeout(() => {
+    if (peer !== p || p.open || p.destroyed) return;
+    status('error', 'Signaling server not responding. Retrying\u2026');
+    bridge(wantLive ? 'lost' : 'waiting', '', wantLive);
+    try { p.destroy(); } catch {}
+    listen();
+  }, 9000);
 }
 
 // Nearby rendezvous peer: lets the extension find this phone with no code and
@@ -256,7 +272,7 @@ async function listenNear() {
   try { npeer?.destroy(); } catch {}
   let ids;
   try { ids = await tabcastNearIds(); } catch { nretry = setTimeout(listenNear, 10000); return; }
-  const p = (npeer = new Peer(ids[nslot % ids.length], TABCAST_PEER_OPTIONS));
+  const p = (npeer = new Peer(ids[nslot % ids.length], peerOpts()));
   p.on('connection', (c) => onConn(c, true));
   p.on('call', onCall);
   p.on('disconnected', () => {
@@ -269,6 +285,12 @@ async function listenNear() {
     clearTimeout(nretry);
     nretry = setTimeout(listenNear, e.type === 'unavailable-id' ? 400 : 8000);
   });
+  setTimeout(() => {
+    if (npeer !== p || p.open || p.destroyed) return;
+    nslot++;
+    try { p.destroy(); } catch {}
+    listenNear();
+  }, 9000);
 }
 
 $('accept').onclick = () => { if (conn) doAccept(conn, false); };
@@ -385,6 +407,29 @@ window.addEventListener('offline', () => {
 // Hooks for the Java watchdog in TabCastService: Chromium may throttle this
 // page's timers while backgrounded, but evaluateJavascript still runs, so
 // the service polls health and calls recover when signaling/media look dead.
+// Video stats sampler for the Java watchdog / island: getStats is async,
+// so sample on a timer and let __tabcastHealth report the snapshot as
+// w,h,fps,mbps,packetsLost appended after the classic health fields.
+let tcStats = '', tcStatsT = 0, tcLastFrames = null, tcLastBytes = null;
+setInterval(async () => {
+  try {
+    const pc = call?.peerConnection;
+    if (!pc || pc.connectionState !== 'connected') { tcStats = ''; tcLastFrames = tcLastBytes = null; return; }
+    const report = await pc.getStats();
+    let v = null;
+    report.forEach((r) => { if (r.type === 'inbound-rtp' && r.kind === 'video') v = r; });
+    if (!v) { tcStats = ''; return; }
+    const now = performance.now();
+    const dt = tcStatsT ? (now - tcStatsT) / 1000 : 0;
+    const fps = dt > 0 && v.framesDecoded != null && tcLastFrames != null
+      ? Math.max(0, Math.round((v.framesDecoded - tcLastFrames) / dt)) : 0;
+    const mbps = dt > 0 && v.bytesReceived != null && tcLastBytes != null
+      ? (((v.bytesReceived - tcLastBytes) * 8) / dt / 1e6).toFixed(1) : '0';
+    tcStatsT = now; tcLastFrames = v.framesDecoded; tcLastBytes = v.bytesReceived;
+    tcStats = [v.frameWidth || 0, v.frameHeight || 0, fps, mbps, v.packetsLost || 0].join(',');
+  } catch {}
+}, 2000);
+
 window.__tabcastHealth = () => {
   const pc = call?.peerConnection;
   return [
@@ -394,7 +439,8 @@ window.__tabcastHealth = () => {
     wantLive ? 1 : 0,
     pc ? pc.connectionState : 'none',
     audio.srcObject ? 1 : 0,
-    audio.paused ? 1 : 0
+    audio.paused ? 1 : 0,
+    tcStats
   ].join('|');
 };
 window.__tabCastRecover = () => {

@@ -8,7 +8,10 @@ async function tabcastNearIds() {
   let ip = '';
   for (const u of ['https://api.ipify.org?format=json', 'https://api64.ipify.org?format=json']) {
     try {
-      const r = await fetch(u, { cache: 'no-store' });
+      const ac = new AbortController();
+      const kill = setTimeout(() => ac.abort(), 6000);
+      const r = await fetch(u, { cache: 'no-store', signal: ac.signal })
+        .finally(() => clearTimeout(kill));
       ip = (await r.json()).ip || '';
       if (ip) break;
     } catch {}

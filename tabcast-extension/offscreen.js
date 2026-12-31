@@ -120,7 +120,16 @@ async function dial(me) {
   try { me.target = await resolveTarget(me); }
   catch { if (s === me && me.want) { report('connecting', 'Looking for a nearby NOVA…'); me.retryTimer = setTimeout(() => dial(me), 3000); } return; }
   if (s !== me || !me.want) return;
-  const peer = (me.peer = new Peer(TABCAST_PEER_OPTIONS));
+  const opts = me.lan ? { host: me.lan.host, port: me.lan.port || 8931, path: '/', secure: false } : TABCAST_PEER_OPTIONS;
+  const peer = (me.peer = new Peer(opts));
+  // A signaling socket that never opens (server down) must not hang:
+  // destroy and redial instead of waiting forever.
+  setTimeout(() => {
+    if (s !== me || me.peer !== peer || peer.open || peer.destroyed || me.everLive) return;
+    if (me.auto) me.slot = (me.slot || 0) + 1;
+    try { peer.destroy(); } catch {}
+    redial(me);
+  }, 8000);
   peer.on('disconnected', () => { if (s === me && me.peer === peer) redial(me); });
   peer.on('error', (e) => {
     if (s !== me || me.peer !== peer) return;
@@ -200,9 +209,9 @@ async function dial(me) {
   });
 }
 
-async function start({ streamId, code, local, video, source, title, auto }) {
+async function start({ streamId, code, lan, local, video, source, title, auto }) {
   const me = (s = { local, title, video: !!video, source: source || 'tab', videoError: '',
-    want: true, code, auto: !!auto, slot: 0, startedAt: Date.now(), retryDelay: 2000, everLive: false });
+    want: true, code, lan: lan || null, auto: !!auto, slot: 0, startedAt: Date.now(), retryDelay: 2000, everLive: false });
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: streamId } },

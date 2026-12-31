@@ -93,6 +93,15 @@ public final class IslandOverlayService extends Service {
     private SeekBar islandSeek;
     private LinearLayout islandCustomRow;
     private LinearLayout islandRecRow;
+    private LinearLayout islandTabRow;
+    private TextView tabStateView;
+    private TextView tabCodeView;
+    private TextView tabStatsView;
+    private LinearLayout islandTileRow;
+    private TextView tileTitleView;
+    private TextView tileDetailView;
+    private TextView tileActionView;
+    private TextView tileSettingsView;
     private TextView islandRecTimer;
     private ImageView islandRecDot;
     private ImageView islandRecPause;
@@ -317,6 +326,15 @@ public final class IslandOverlayService extends Service {
     private int islandCycle;
     private boolean islandCycleDirty;
     private String islandKind = "battery";
+    private String forcedKind;
+    private long forcedKindUntilMs;
+    private static volatile String pendingTileTitle = "";
+    private static volatile String pendingTileId = "";
+    private static volatile int pendingTileIcon;
+    private static volatile java.util.function.Supplier<String> pendingTileDetail;
+    private static volatile java.util.function.Supplier<String> pendingTileActionLabel;
+    private static volatile Runnable pendingTileAction;
+    private static volatile long pendingTileUntilMs;
     private String islandPackage;
     private boolean receiversRegistered;
     private boolean keyboardShown;
@@ -1215,6 +1233,56 @@ public final class IslandOverlayService extends Service {
         }));
         island.addView(islandRecRow);
 
+        islandTabRow = new LinearLayout(this);
+        islandTabRow.setOrientation(LinearLayout.VERTICAL);
+        islandTabRow.setPadding(dp(4), dp(8), dp(4), 0);
+        islandTabRow.setVisibility(View.GONE);
+        tabStateView = islandLabel(15f, true);
+        islandTabRow.addView(tabStateView);
+        tabCodeView = islandLabel(12f, false);
+        islandTabRow.addView(tabCodeView);
+        tabStatsView = islandLabel(12f, false);
+        islandTabRow.addView(tabStatsView);
+        LinearLayout tabBtns = new LinearLayout(this);
+        tabBtns.setOrientation(LinearLayout.HORIZONTAL);
+        tabBtns.setGravity(Gravity.CENTER);
+        tabBtns.setPadding(0, dp(6), 0, 0);
+        tabBtns.addView(islandTextButton("Disconnect", () -> {
+            TabCastService.stopNow(this);
+            restartIslandCollapse();
+            render();
+        }));
+        tabBtns.addView(islandTextButton("Open TabCast", this::openTabCastTool));
+        islandTabRow.addView(tabBtns);
+        island.addView(islandTabRow);
+
+        islandTileRow = new LinearLayout(this);
+        islandTileRow.setOrientation(LinearLayout.VERTICAL);
+        islandTileRow.setPadding(dp(4), dp(8), dp(4), 0);
+        islandTileRow.setVisibility(View.GONE);
+        tileTitleView = islandLabel(15f, true);
+        islandTileRow.addView(tileTitleView);
+        tileDetailView = islandLabel(12f, false);
+        islandTileRow.addView(tileDetailView);
+        LinearLayout tileBtns = new LinearLayout(this);
+        tileBtns.setOrientation(LinearLayout.HORIZONTAL);
+        tileBtns.setGravity(Gravity.CENTER);
+        tileBtns.setPadding(0, dp(6), 0, 0);
+        tileActionView = islandTextButton("", () -> {
+            Runnable a = pendingTileAction;
+            if (a != null) a.run();
+            restartIslandCollapse();
+            render();
+        });
+        tileBtns.addView(tileActionView);
+        tileSettingsView = islandTextButton("Settings", () -> {
+            if (!pendingTileId.isEmpty()) qcTileOptions(pendingTileId);
+            restartIslandCollapse();
+        });
+        tileBtns.addView(tileSettingsView);
+        islandTileRow.addView(tileBtns);
+        island.addView(islandTileRow);
+
         islandCustomRow = new LinearLayout(this);
         islandCustomRow.setOrientation(LinearLayout.HORIZONTAL);
         islandCustomRow.setGravity(Gravity.CENTER);
@@ -1857,6 +1925,66 @@ public final class IslandOverlayService extends Service {
                 && nav.getBoolean(NavService.KEY_BAR_HIDDEN, false);
     }
 
+    /** Forces the island open on the TabCast panel (QC tile on / tile hold). */
+    static void showTabCastDetail(Context c) {
+        IslandOverlayService s = instance;
+        if (s == null) {
+            if (c != null && c.getSharedPreferences(PREFS, MODE_PRIVATE)
+                    .getBoolean(KEY_OVERLAY_ON, false)) {
+                start(c);
+                new Handler(Looper.getMainLooper()).postDelayed(() -> showTabCastDetail(c), 700L);
+            }
+            return;
+        }
+        s.handler.post(() -> s.forceKind("tabcast", 25000L));
+    }
+
+    /** Forces the island open on the generic tile-detail panel (tile hold). */
+    static void showTileDetail(Context c, String tileId, String title, int iconRes,
+            java.util.function.Supplier<String> detail,
+            java.util.function.Supplier<String> actionLabel, Runnable action) {
+        pendingTileId = tileId == null ? "" : tileId;
+        pendingTileTitle = title == null ? "" : title;
+        pendingTileIcon = iconRes;
+        pendingTileDetail = detail;
+        pendingTileActionLabel = actionLabel;
+        pendingTileAction = action;
+        pendingTileUntilMs = System.currentTimeMillis() + 25000L;
+        IslandOverlayService s = instance;
+        if (s == null) {
+            if (c != null && c.getSharedPreferences(PREFS, MODE_PRIVATE)
+                    .getBoolean(KEY_OVERLAY_ON, false)) {
+                start(c);
+                new Handler(Looper.getMainLooper()).postDelayed(() -> forceKindNow("tile"), 700L);
+            }
+            return;
+        }
+        s.handler.post(() -> s.forceKind("tile", 25000L));
+    }
+
+    private static void forceKindNow(String kind) {
+        IslandOverlayService s = instance;
+        if (s != null) s.handler.post(() -> s.forceKind(kind, 25000L));
+    }
+
+    /** Re-renders the TabCast panel when service state/stats change. */
+    static void pokeTabCast() {
+        IslandOverlayService s = instance;
+        if (s != null && "tabcast".equals(s.islandKind)) {
+            s.handler.post(() -> { if (s.island != null) s.render(); });
+        }
+    }
+
+    private void forceKind(String kind, long ms) {
+        forcedKind = kind;
+        forcedKindUntilMs = System.currentTimeMillis() + ms;
+        islandKind = kind;
+        islandCycleDirty = false;
+        if (islandMerged) setIslandMerged(false);
+        setIslandExpanded(true);
+        render();
+    }
+
     /** Expands the floating island in place; it stays open while used, collapsing after 10s idle. */
     private void setIslandExpanded(boolean expanded) {
         islandExpanded = expanded;
@@ -2154,7 +2282,7 @@ public final class IslandOverlayService extends Service {
         tile.setOnClickListener(v -> qcRunTile(id));
         tile.setOnLongClickListener(v -> {
             TouchFx.tick(v, true);
-            qcTileOptions(id);
+            showTileDetailFor(id);
             return true;
         });
 
@@ -2355,6 +2483,7 @@ public final class IslandOverlayService extends Service {
             case "auto_brightness": return qcAutoBrightnessOn();
             case "flashlight": return qcTorchOn;
             case "record": return ScreenRecordService.isRecording();
+            case "tabcast": return TabCastService.isRunning();
             case "island": return !isIslandHidden();
             default: return false;
         }
@@ -2391,6 +2520,7 @@ public final class IslandOverlayService extends Service {
                         : "";
             case "power": return qcNavReady() ? "" : "Needs nav";
             case "notifications": return qcNavReady() ? "" : "Needs nav";
+            case "tabcast": return TabCastService.isRunning() ? "On" : "Off";
             case "island": return isIslandHidden() ? "Hidden" : "Visible";
             case "settings": return Lite.ON ? "Setup" : "Launcher";
             case "optimizer": return "Open";
@@ -2445,6 +2575,105 @@ public final class IslandOverlayService extends Service {
             restyleQcTile(e.getKey(), e.getValue());
         }
         if (before != View.VISIBLE) fadeInRow(islandFavRow, before);
+    }
+
+    private TextView islandLabel(float sp, boolean strong) {
+        TextView t = new TextView(this);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        t.setTextColor(strong ? 0xFFF2F3F5 : 0xFF9A9FA8);
+        t.setTypeface(strong ? NovaType.strong() : Typeface.DEFAULT);
+        t.setMaxLines(2);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        return t;
+    }
+
+    private TextView islandTextButton(String label, Runnable action) {
+        TextView b = new TextView(this);
+        b.setText(label);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        b.setTypeface(NovaType.strong());
+        b.setTextColor(0xFFFFFFFF);
+        b.setGravity(Gravity.CENTER);
+        b.setMinHeight(dp(38));
+        b.setPadding(dp(14), dp(8), dp(14), dp(8));
+        b.setBackground(NovaTheme.pill(this, 19, 0xFF23262C, 0x1FFFFFFF));
+        b.setClickable(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = dp(4);
+        lp.rightMargin = dp(4);
+        b.setLayoutParams(lp);
+        Motion.applyPressSoft(b);
+        TouchFx.attach(b, NovaTheme.ACCENT);
+        if (action != null) b.setOnClickListener(v -> action.run());
+        return b;
+    }
+
+    private void openTabCastTool() {
+        try {
+            Intent i = new Intent(this, NovaAppActivity.class);
+            i.putExtra(NovaAppActivity.EXTRA_TOOL, "tabcast");
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (RuntimeException ignored) { }
+        restartIslandCollapse();
+    }
+
+    private void updateTabCastRow() {
+        if (islandTabRow == null) return;
+        setTextIfChanged(tabStateView, TabCastService.stateText);
+        String code = TabCastService.tabcastCode;
+        String lan = TabCastService.lanEndpoint(this);
+        String line = "";
+        if (code != null && !code.isEmpty()) line = "Code " + code;
+        if (lan != null) line += (line.isEmpty() ? "" : " \u00B7 ") + lan;
+        if (line.isEmpty()) line = "Signaling: PeerJS cloud";
+        setTextIfChanged(tabCodeView, line);
+        String stats = TabCastService.tabcastStats;
+        setTextIfChanged(tabStatsView, stats == null ? "" : stats);
+    }
+
+    private void updateTileRow() {
+        if (islandTileRow == null) return;
+        setTextIfChanged(tileTitleView, pendingTileTitle);
+        String d = pendingTileDetail != null ? pendingTileDetail.get() : "";
+        setTextIfChanged(tileDetailView, d == null ? "" : d);
+        String label = pendingTileActionLabel != null ? pendingTileActionLabel.get() : "";
+        if (tileActionView != null) setTextIfChanged(tileActionView, label == null ? "" : label);
+        if (tileSettingsView != null) {
+            tileSettingsView.setVisibility(
+                    qcSettingsActionFor(pendingTileId) != null ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private String qcSettingsActionFor(String id) {
+        switch (id) {
+            case "wifi": return Settings.ACTION_WIFI_SETTINGS;
+            case "bluetooth": return Settings.ACTION_BLUETOOTH_SETTINGS;
+            case "data": return Settings.ACTION_DATA_ROAMING_SETTINGS;
+            case "airplane": return Settings.ACTION_AIRPLANE_MODE_SETTINGS;
+            case "dark": case "rotate": case "auto_brightness":
+                return Settings.ACTION_DISPLAY_SETTINGS;
+            case "dnd": return Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS;
+            case "battery": return Settings.ACTION_BATTERY_SAVER_SETTINGS;
+            default: return null;
+        }
+    }
+
+    /** Long-press a tile: island expands downward with its live state + working actions. */
+    private void showTileDetailFor(String id) {
+        showTileDetail(this, id, qcTitleOf(id), qcIconOf(id),
+                () -> qcTileSub(id),
+                () -> "tabcast".equals(id)
+                        ? (TabCastService.isRunning() ? "Disconnect" : "Turn on")
+                        : (qcTileActive(id) ? "Turn off" : "Turn on"),
+                () -> {
+                    qcRunTile(id);
+                    qcRefreshLater();
+                    if ("tabcast".equals(id) && TabCastService.isRunning()) {
+                        showTabCastDetail(this);
+                    }
+                });
     }
 
     /** Long-press a tile: jump to that feature's own system settings page. */
@@ -2684,6 +2913,15 @@ public final class IslandOverlayService extends Service {
             case "clock":
                 qcStartSettings(Settings.ACTION_DATE_SETTINGS);
                 break;
+            case "tabcast":
+                if (TabCastService.isRunning()) {
+                    TabCastService.stopNow(this);
+                } else {
+                    TabCastService.ensure(this);
+                    showTabCastDetail(this);
+                }
+                qcRefreshLater();
+                break;
             default:
                 break;
         }
@@ -2739,6 +2977,8 @@ public final class IslandOverlayService extends Service {
     private ArrayList<String> islandKindOptions(DynamicIslandService.Snapshot state) {
         ArrayList<String> options = new ArrayList<>();
         if (!TextUtils.isEmpty(state.timerLabel)) options.add("timer");
+        if (TabCastService.isRunning()) options.add("tabcast");
+        if (System.currentTimeMillis() < pendingTileUntilMs) options.add("tile");
         if (!TextUtils.isEmpty(state.musicTitle)) options.add("music");
         if (charging) options.add("charging");
         if (!QuickControls.dnd(this) && !TextUtils.isEmpty(state.notificationTitle)) options.add("notification");
@@ -2748,6 +2988,11 @@ public final class IslandOverlayService extends Service {
 
     private String resolveIslandKind(DynamicIslandService.Snapshot state) {
         ArrayList<String> options = islandKindOptions(state);
+        if (forcedKind != null && System.currentTimeMillis() < forcedKindUntilMs
+                && options.contains(forcedKind)) {
+            islandKind = forcedKind;
+            return islandKind;
+        }
         if (islandCycleDirty || !(islandExpanded && options.contains(islandKind))) {
             islandKind = options.get(islandCycle % options.size());
             islandCycleDirty = false;
@@ -2792,6 +3037,16 @@ public final class IslandOverlayService extends Service {
         }
         if (islandSeekRow != null) islandSeekRow.setVisibility(expanded && musicSeek ? View.VISIBLE : View.GONE);
         if (islandCustomWrap != null) islandCustomWrap.setVisibility(expanded && showCustom ? View.VISIBLE : View.GONE);
+        if (islandTabRow != null) {
+            int tabBefore = islandTabRow.getVisibility();
+            islandTabRow.setVisibility(expanded && "tabcast".equals(kind) ? View.VISIBLE : View.GONE);
+            if (expanded && tabBefore != View.VISIBLE) fadeInRow(islandTabRow, tabBefore);
+        }
+        if (islandTileRow != null) {
+            int tileBefore = islandTileRow.getVisibility();
+            islandTileRow.setVisibility(expanded && "tile".equals(kind) ? View.VISIBLE : View.GONE);
+            if (expanded && tileBefore != View.VISIBLE) fadeInRow(islandTileRow, tileBefore);
+        }
         // Stacked expanded cards: the charging wave shows whenever expanded
         // and plugged in, under the primary card (music etc.); it only
         // replaces the main row when charging itself is the primary kind.
@@ -2816,7 +3071,11 @@ public final class IslandOverlayService extends Service {
                 || (islandNavRow != null
                         && (islandNavRow.getVisibility() == View.VISIBLE) != navSurfaceHidden())
                 || (islandSeekRow != null && (islandSeekRow.getVisibility() == View.VISIBLE) != seek)
-                || (islandCustomWrap != null && (islandCustomWrap.getVisibility() == View.VISIBLE) != custom);
+                || (islandCustomWrap != null && (islandCustomWrap.getVisibility() == View.VISIBLE) != custom)
+                || (islandTabRow != null && (islandTabRow.getVisibility() == View.VISIBLE)
+                        != ("tabcast".equals(kind) && TabCastService.isRunning()))
+                || (islandTileRow != null && (islandTileRow.getVisibility() == View.VISIBLE)
+                        != ("tile".equals(kind) && System.currentTimeMillis() < pendingTileUntilMs));
     }
 
     /** Fades a row in after it was newly made visible. */
@@ -2862,6 +3121,8 @@ public final class IslandOverlayService extends Service {
         int visMusic = islandMusicRow == null ? View.GONE : islandMusicRow.getVisibility();
         int visSeek = islandSeekRow == null ? View.GONE : islandSeekRow.getVisibility();
         int visCustom = islandCustomWrap == null ? View.GONE : islandCustomWrap.getVisibility();
+        int visTab = islandTabRow == null ? View.GONE : islandTabRow.getVisibility();
+        int visTile = islandTileRow == null ? View.GONE : islandTileRow.getVisibility();
         applyExpandedRows(expanded);
 
         int screenWidth = getResources().getDisplayMetrics().widthPixels;
@@ -2917,6 +3178,8 @@ public final class IslandOverlayService extends Service {
             if (islandMusicRow != null) islandMusicRow.setVisibility(visMusic);
             if (islandSeekRow != null) islandSeekRow.setVisibility(visSeek);
             if (islandCustomWrap != null) islandCustomWrap.setVisibility(visCustom);
+            if (islandTabRow != null) islandTabRow.setVisibility(visTab);
+            if (islandTileRow != null) islandTileRow.setVisibility(visTile);
         }
 
         if (startWidth <= 0 || startHeight <= 0 || endWidth <= 0 || endHeight <= 0) {
@@ -3538,6 +3801,19 @@ public final class IslandOverlayService extends Service {
                 setTextWithFade(islandHeroLine, heroLine);
                 setTextWithFade(islandHeroNext, state.musicNextLyrics);
             }
+        } else if ("tabcast".equals(islandKind)) {
+            setIconIfChanged(islandIcon, R.drawable.ic_radio);
+            islandIcon.setColorFilter(0xFFFFB224);
+            setTextIfChanged(islandTitle, "TabCast");
+            setTextIfChanged(islandDetail, TabCastService.stateText);
+            updateTabCastRow();
+        } else if ("tile".equals(islandKind)) {
+            if (pendingTileIcon != 0) setIconIfChanged(islandIcon, pendingTileIcon);
+            islandIcon.setColorFilter(0xFFFFB224);
+            setTextIfChanged(islandTitle, pendingTileTitle);
+            String tileDetail = pendingTileDetail != null ? pendingTileDetail.get() : "";
+            setTextIfChanged(islandDetail, tileDetail == null ? "" : tileDetail);
+            updateTileRow();
         } else if ("charging".equals(islandKind)) {
             setIconIfChanged(islandIcon, R.drawable.ic_bolt);
             islandIcon.setColorFilter(0xFF6FD39B);

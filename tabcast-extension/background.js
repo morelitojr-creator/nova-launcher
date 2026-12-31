@@ -73,14 +73,14 @@ const setState = (state) => {
   chrome.action.setBadgeText({ text: badge });
 };
 
-async function start({ tabId, code, local, video, source, title, auto }) {
+async function start({ tabId, code, lan, local, video, source, title, auto }) {
   await ensureOffscreen();
   await chrome.runtime.sendMessage({ to: 'offscreen', cmd: 'stop', silent: true });
   if (await getCtl()) await setControl(false);
   await chrome.storage.session.set({ tabId });
   setState({ status: 'connecting', detail: 'Starting capture…', title });
   const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId });
-  await chrome.runtime.sendMessage({ to: 'offscreen', cmd: 'start', streamId, code, local, video, source, title, auto });
+  await chrome.runtime.sendMessage({ to: 'offscreen', cmd: 'start', streamId, code, lan, local, video, source, title, auto });
 }
 
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
