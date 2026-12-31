@@ -74,6 +74,8 @@ final class GlassSurface extends Drawable {
         canvas.drawRoundRect(box, radius, radius, rim);
     }
 
+    GlassSurface tint(int argb) { tint.setColor(argb); return this; }
+
     @Override public void setAlpha(int alpha) { }
     @Override public void setColorFilter(ColorFilter cf) { }
     @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }

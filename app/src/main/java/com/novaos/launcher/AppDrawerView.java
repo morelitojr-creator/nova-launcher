@@ -67,7 +67,7 @@ final class AppDrawerView extends FrameLayout {
         catalog = appCatalog;
         listener = callbacks;
         dragSlop = android.view.ViewConfiguration.get(context).getScaledTouchSlop();
-        setBackgroundColor(0xFF0E1013);
+        setBackground(new GlassSurface(this, 0).tint(0x73000000));
         setClipToPadding(false);
 
         content = new LinearLayout(context);
@@ -78,26 +78,23 @@ final class AppDrawerView extends FrameLayout {
 
         search = new EditText(context);
         search.setSingleLine(true);
-        search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        search.setTextColor(NovaTheme.TEXT);
-        search.setHintTextColor(NovaTheme.DIM);
-        search.setHint("SEARCH APPS");
-        search.setLetterSpacing(0.12f);
-        search.setCompoundDrawablePadding(NovaTheme.dp(context, 10));
+        search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        search.setTextColor(0xFFFFFFFF);
+        search.setHintTextColor(0xB3FFFFFF);
+        search.setHint("Search");
+        search.setCompoundDrawablePadding(NovaTheme.dp(context, 8));
         android.graphics.drawable.Drawable glass = context.getResources()
                 .getDrawable(R.drawable.ic_search, context.getTheme()).mutate();
-        glass.setTint(NovaTheme.DIM);
-        glass.setBounds(0, 0, NovaTheme.dp(context, 18), NovaTheme.dp(context, 18));
+        glass.setTint(0xCCFFFFFF);
+        glass.setBounds(0, 0, NovaTheme.dp(context, 16), NovaTheme.dp(context, 16));
         search.setCompoundDrawables(glass, null, null, null);
-        search.setPadding(NovaTheme.dp(context, 16), 0, NovaTheme.dp(context, 16), 0);
-        GradientDrawable searchBg = new GradientDrawable();
-        searchBg.setColor(0xFF14161A);
-        searchBg.setCornerRadius(NovaTheme.dp(context, 6));
-        search.setBackground(searchBg);
+        search.setPadding(NovaTheme.dp(context, 14), 0, NovaTheme.dp(context, 14), 0);
+        search.setBackground(new GlassSurface(search, 18).tint(0x2EFFFFFF));
         LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, NovaTheme.dp(context, 42));
-        searchLp.bottomMargin = NovaTheme.dp(context, 4);
+                LayoutParams.MATCH_PARENT, NovaTheme.dp(context, 36));
+        searchLp.bottomMargin = NovaTheme.dp(context, 8);
         content.addView(search, searchLp);
+        buildChips(context);
         pendingFilter = () -> filter(search.getText());
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
@@ -139,7 +136,7 @@ final class AppDrawerView extends FrameLayout {
             t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
             t.setTypeface(NovaType.medium());
             t.setGravity(Gravity.CENTER);
-            t.setTextColor(NovaTheme.DIM);
+            t.setTextColor(0xB3FFFFFF);
             rail.addView(t, new LinearLayout.LayoutParams(NovaTheme.dp(context, 18), 0, 1f));
         }
         body.addView(rail, new LinearLayout.LayoutParams(NovaTheme.dp(context, 20),
@@ -157,6 +154,75 @@ final class AppDrawerView extends FrameLayout {
         content.addView(pageScroll, new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, 0, 1f));
         setSearchEnabled(true);
+    }
+
+    private static final String[] CATS = {"All", "Games", "Social", "Media", "Work", "Tools"};
+    private int category = 0;
+    private LinearLayout chipRow;
+    private final java.util.HashMap<String, Integer> catCache = new java.util.HashMap<>();
+
+    private void buildChips(Context context) {
+        HorizontalScrollView hs = new HorizontalScrollView(context);
+        hs.setHorizontalScrollBarEnabled(false);
+        chipRow = new LinearLayout(context);
+        chipRow.setOrientation(LinearLayout.HORIZONTAL);
+        hs.addView(chipRow, new HorizontalScrollView.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        for (int i = 0; i < CATS.length; i++) {
+            final int index = i;
+            TextView chip = new TextView(context);
+            chip.setText(CATS[i]);
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            chip.setTypeface(NovaType.medium());
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(NovaTheme.dp(context, 14), 0, NovaTheme.dp(context, 14), 0);
+            chip.setClickable(true);
+            chip.setOnClickListener(v -> { category = index; styleChips(); lastFilterSig = ""; filter(search.getText()); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, NovaTheme.dp(context, 28));
+            lp.rightMargin = NovaTheme.dp(context, 6);
+            chipRow.addView(chip, lp);
+        }
+        styleChips();
+        content.addView(hs, new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        ((LinearLayout.LayoutParams) hs.getLayoutParams()).bottomMargin = NovaTheme.dp(context, 6);
+    }
+
+    private void styleChips() {
+        Context c = getContext();
+        for (int i = 0; i < chipRow.getChildCount(); i++) {
+            TextView chip = (TextView) chipRow.getChildAt(i);
+            boolean on = i == category;
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(NovaTheme.dp(c, 14));
+            bg.setColor(on ? 0xE6FFFFFF : 0x2EFFFFFF);
+            if (!on) bg.setStroke(NovaTheme.dp(c, 1), 0x33FFFFFF);
+            chip.setBackground(bg);
+            chip.setTextColor(on ? 0xFF111318 : 0xFFFFFFFF);
+        }
+    }
+
+    /** 1 Games, 2 Social, 3 Media, 4 Work, 5 Tools (system utilities and everything else). */
+    private int categoryOf(AppCatalog.AppEntry e) {
+        Integer cached = catCache.get(e.packageName);
+        if (cached != null) return cached;
+        int result = 5;
+        try {
+            int cat = getContext().getPackageManager().getApplicationInfo(e.packageName, 0).category;
+            switch (cat) {
+                case android.content.pm.ApplicationInfo.CATEGORY_GAME: result = 1; break;
+                case android.content.pm.ApplicationInfo.CATEGORY_SOCIAL: result = 2; break;
+                case android.content.pm.ApplicationInfo.CATEGORY_AUDIO:
+                case android.content.pm.ApplicationInfo.CATEGORY_VIDEO:
+                case android.content.pm.ApplicationInfo.CATEGORY_IMAGE:
+                case android.content.pm.ApplicationInfo.CATEGORY_NEWS: result = 3; break;
+                case android.content.pm.ApplicationInfo.CATEGORY_PRODUCTIVITY: result = 4; break;
+                default: result = 5;
+            }
+        } catch (Exception ignored) { }
+        catCache.put(e.packageName, result);
+        return result;
     }
 
     void setApps(List<AppCatalog.AppEntry> apps) {
@@ -229,12 +295,13 @@ final class AppDrawerView extends FrameLayout {
 
     private void filter(CharSequence value) {
         String query = value == null ? "" : value.toString().trim().toLowerCase(Locale.ROOT);
-        String sig = query + "|" + all.size() + "|"
+        String sig = query + "|" + category + "|" + all.size() + "|"
                 + (all.isEmpty() ? "" : all.get(0).packageName + ">" + all.get(all.size() - 1).packageName);
         if (sig.equals(lastFilterSig)) return;
         lastFilterSig = sig;
         visible.clear();
         for (AppCatalog.AppEntry entry : all) {
+            if (category != 0 && categoryOf(entry) != category) continue;
             if (query.isEmpty() || entry.normalizedLabel.contains(query)) visible.add(entry);
         }
         buildRows(query.isEmpty());
@@ -388,7 +455,7 @@ final class AppDrawerView extends FrameLayout {
         for (int i = 0; i < rail.getChildCount(); i++) {
             TextView t = (TextView) rail.getChildAt(i);
             boolean has = letters.containsKey(RAIL.charAt(i));
-            t.setTextColor(has ? NovaTheme.TEXT : 0x55FFFFFF);
+            t.setTextColor(has ? 0xFFFFFFFF : 0x55FFFFFF);
         }
         rail.setVisibility(sections ? View.VISIBLE : View.INVISIBLE);
     }
@@ -495,7 +562,8 @@ final class AppDrawerView extends FrameLayout {
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
             addView(icon, new LinearLayout.LayoutParams(NovaTheme.dp(context, 50), NovaTheme.dp(context, 50)));
             name = new TextView(context);
-            name.setTextColor(NovaTheme.TEXT);
+            name.setTextColor(0xFFFFFFFF);
+            name.setShadowLayer(NovaTheme.dp(context, 2), 0f, NovaTheme.dp(context, 1), 0x99000000);
             name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             name.setTypeface(NovaType.medium());
             name.setSingleLine(true);
