@@ -97,7 +97,12 @@ final class NovaTabCastPane extends NovaToolPane {
                         String lan = TabCastService.lanHost(context);
                         if (lan != null) {
                             String near = TabCastService.nearIdsJson();
-                            byte[] pre = ("window.NOVA_LAN={\"host\":\"" + lan + "\",\"port\":"
+                            // The page runs on this phone: dial loopback, not the
+                            // wifi IP. Cleartext ws:// to a LAN IP is blocked by
+                            // Android WebView (ERR_CLEARTEXT_NOT_PERMITTED,
+                            // verified via DevTools); 127.0.0.1 is exempt. The
+                            // extension still uses the wifi IP from the PC.
+                            byte[] pre = ("window.NOVA_LAN={\"host\":\"127.0.0.1\",\"port\":"
                                     + TabCastSignalServer.PORT + "};\n"
                                     + (near != null ? "window.NOVA_NEAR=" + near + ";\n" : ""))
                                     .getBytes(java.nio.charset.StandardCharsets.UTF_8);
