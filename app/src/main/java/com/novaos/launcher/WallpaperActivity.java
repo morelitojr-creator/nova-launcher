@@ -58,6 +58,12 @@ public final class WallpaperActivity extends Activity {
             });
         }
 
+        section("NOVA");
+        row("NOVA Ember", "", "nova".equals(WallpaperStore.mode(this)), () -> {
+            WallpaperStore.setNova(this);
+            build();
+        });
+
         section("SOLID COLOUR");
         LinearLayout swatches = new LinearLayout(this);
         swatches.setGravity(Gravity.CENTER_VERTICAL);

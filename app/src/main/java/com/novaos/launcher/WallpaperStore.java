@@ -63,13 +63,15 @@ final class WallpaperStore {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    static String mode(Context context) { return prefs(context).getString(MODE, "gradient"); }
+    static String mode(Context context) { return prefs(context).getString(MODE, "nova"); }
     static int solidColor(Context context) { return prefs(context).getInt(SOLID, SOLIDS[0]); }
     static int gradientIndex(Context context) { return Math.max(0, Math.min(GRADIENTS.length - 1,
             prefs(context).getInt(GRADIENT, 0))); }
     static int dim(Context context) { return Math.max(0, Math.min(75, prefs(context).getInt(DIM, 12))); }
     static boolean blurDrawer(Context context) { return prefs(context).getBoolean(BLUR, true); }
     static boolean parallax(Context context) { return prefs(context).getBoolean(PARALLAX, true); }
+
+    static void setNova(Context context) { prefs(context).edit().putString(MODE, "nova").apply(); }
 
     static void setSolid(Context context, int color) {
         prefs(context).edit().putString(MODE, "solid").putInt(SOLID, color).apply();
@@ -85,13 +87,62 @@ final class WallpaperStore {
     static void setParallax(Context context, boolean enabled) { prefs(context).edit().putBoolean(PARALLAX, enabled).apply(); }
 
     static Drawable background(Context context) {
-        if ("solid".equals(mode(context))) {
+        String mode = mode(context);
+        if ("solid".equals(mode)) {
             GradientDrawable solid = new GradientDrawable();
             solid.setColor(solidColor(context));
             return solid;
         }
+        if ("nova".equals(mode)) return new NovaBackdrop();
         int[] colors = GRADIENTS[gradientIndex(context)];
         return new GradientDrawable(GradientDrawable.Orientation.TL_BR, colors);
+    }
+
+    /** NOVA's native wallpaper: graphite base with restrained amber and
+     *  steel-blue light. Static, no bitmap allocation, no outline. */
+    private static final class NovaBackdrop extends android.graphics.drawable.Drawable {
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private int cachedW = -1, cachedH = -1;
+        private android.graphics.Shader amber, blue, lower;
+
+        @Override public void draw(android.graphics.Canvas canvas) {
+            android.graphics.Rect b = getBounds();
+            int w = b.width(), h = b.height();
+            if (w <= 0 || h <= 0) return;
+            canvas.save();
+            canvas.translate(b.left, b.top);
+            canvas.drawColor(0xFF090D12);
+            if (w != cachedW || h != cachedH) {
+                float side = Math.max(w, h);
+                amber = new android.graphics.RadialGradient(w * 0.18f, h * 0.88f, side * 0.78f,
+                        new int[]{0x35FFB224, 0x18C97731, 0x00090D12},
+                        new float[]{0f, 0.48f, 1f}, android.graphics.Shader.TileMode.CLAMP);
+                blue = new android.graphics.RadialGradient(w * 0.92f, h * 0.16f, side * 0.72f,
+                        new int[]{0x263A72A0, 0x123A72A0, 0x00090D12},
+                        new float[]{0f, 0.55f, 1f}, android.graphics.Shader.TileMode.CLAMP);
+                lower = new android.graphics.LinearGradient(0, h * 0.55f, w, h,
+                        new int[]{0x00090D12, 0x17090D12, 0x66090D12}, null,
+                        android.graphics.Shader.TileMode.CLAMP);
+                cachedW = w;
+                cachedH = h;
+            }
+            paint.setShader(amber);
+            canvas.drawRect(0, 0, w, h, paint);
+            paint.setShader(blue);
+            canvas.drawRect(0, 0, w, h, paint);
+            paint.setShader(lower);
+            canvas.drawRect(0, 0, w, h, paint);
+            paint.setShader(null);
+            canvas.restore();
+        }
+
+        @Override protected void onBoundsChange(android.graphics.Rect b) {
+            super.onBoundsChange(b);
+            cachedW = cachedH = -1;
+        }
+        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); invalidateSelf(); }
+        @Override public void setColorFilter(android.graphics.ColorFilter filter) { paint.setColorFilter(filter); invalidateSelf(); }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.OPAQUE; }
     }
 
     static boolean hasImage(Context context) {
