@@ -74,6 +74,7 @@ public final class LiteActivity extends Activity {
         scroll.addView(list, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         setContentView(scroll);
+        BootSplash.show(this);
         NovaShizuku.init(this);
     }
 
@@ -96,6 +97,7 @@ public final class LiteActivity extends Activity {
         build();
         tempHandler.removeCallbacks(tempLoop);
         tempHandler.post(tempLoop);
+        BootSplash.finish(this);
     }
 
     @Override

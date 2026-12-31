@@ -303,6 +303,8 @@ public final class LauncherActivity extends Activity implements
         root.addView(drawer, drawerLp);
         buildDragGhost();
         setContentView(root);
+        BootSplash.show(this);
+        getWindow().getDecorView().postDelayed(() -> BootSplash.finish(this), 900L);
     }
 
     private void registerPackageReceiver() {
