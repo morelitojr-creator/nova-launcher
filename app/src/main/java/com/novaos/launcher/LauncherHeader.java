@@ -26,7 +26,7 @@ final class LauncherHeader {
         clock.setFormat12Hour("h:mm");
         clock.setFormat24Hour("HH:mm");
         clock.setTextColor(NovaTheme.TEXT);
-        clock.setTextSize(landscape ? 30 : 38);
+        clock.setTextSize(landscape ? 42 : 62);
         clock.setTypeface(NovaType.display());
         clock.setGravity(Gravity.CENTER);
         clockBlock.addView(clock, new LinearLayout.LayoutParams(
@@ -35,7 +35,7 @@ final class LauncherHeader {
         date.setFormat12Hour("EEEE, d MMMM");
         date.setFormat24Hour("EEEE, d MMMM");
         date.setTextColor(NovaTheme.DIM);
-        date.setTextSize(landscape ? 11 : 13);
+        date.setTextSize(landscape ? 12 : 14);
         date.setTypeface(NovaType.medium());
         date.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams dateLp = new LinearLayout.LayoutParams(
