@@ -430,11 +430,18 @@ public class NavService extends AccessibilityService {
                 sf.addAction(Intent.ACTION_SHUTDOWN);
                 sf.addAction(Intent.ACTION_USER_PRESENT);
                 sf.addAction(Intent.ACTION_POWER_CONNECTED);
-                sf.addAction(Intent.ACTION_PACKAGE_ADDED);
-                sf.addAction(Intent.ACTION_PACKAGE_REMOVED);
-                sf.addDataScheme("package");
                 registerReceiver(statsReceiver, sf);
                 statsReceiverRegistered = true;
+            } catch (RuntimeException ignored) { }
+        }
+        if (!packageReceiverRegistered) {
+            try {
+                IntentFilter pf = new IntentFilter();
+                pf.addAction(Intent.ACTION_PACKAGE_ADDED);
+                pf.addAction(Intent.ACTION_PACKAGE_REMOVED);
+                pf.addDataScheme("package");
+                registerReceiver(packageReceiver, pf);
+                packageReceiverRegistered = true;
             } catch (RuntimeException ignored) { }
         }
         registerStepSensorIfEnabled();
@@ -2375,6 +2382,10 @@ public class NavService extends AccessibilityService {
             try { unregisterReceiver(statsReceiver); } catch (RuntimeException ignored) { }
             statsReceiverRegistered = false;
         }
+        if (packageReceiverRegistered) {
+            try { unregisterReceiver(packageReceiver); } catch (RuntimeException ignored) { }
+            packageReceiverRegistered = false;
+        }
         unregisterStepSensor();
         StatsStore.flush(this);
         if (navigationPrefs != null) navigationPrefs.unregisterOnSharedPreferenceChangeListener(navigationStyleListener);
@@ -2385,6 +2396,8 @@ public class NavService extends AccessibilityService {
         return super.onUnbind(intent);
     }
     @Override public void onDestroy() {
+        if (live == this) live = null;
+        publishNavState(KEY_SERVICE_READY, false);
         if (commandReceiverRegistered) {
             try { unregisterReceiver(navCommandReceiver); } catch (RuntimeException ignored) { }
             commandReceiverRegistered = false;
@@ -2392,6 +2405,10 @@ public class NavService extends AccessibilityService {
         if (statsReceiverRegistered) {
             try { unregisterReceiver(statsReceiver); } catch (RuntimeException ignored) { }
             statsReceiverRegistered = false;
+        }
+        if (packageReceiverRegistered) {
+            try { unregisterReceiver(packageReceiver); } catch (RuntimeException ignored) { }
+            packageReceiverRegistered = false;
         }
         unregisterStepSensor();
         StatsStore.flush(this);
@@ -2706,6 +2723,7 @@ public class NavService extends AccessibilityService {
     private String statsFgPkg;
     private long statsFgSince;
     private boolean statsReceiverRegistered;
+    private boolean packageReceiverRegistered;
     private int statsTickCount;
     private android.hardware.SensorManager stepSensorManager;
     private long lastStepCount = -1L;
@@ -2748,12 +2766,16 @@ public class NavService extends AccessibilityService {
                 ReminderStore.onUnlocked(context);
             }
             else if (Intent.ACTION_POWER_CONNECTED.equals(a)) StatsStore.recordPlug(context, now);
-            else if (Intent.ACTION_PACKAGE_ADDED.equals(a) || Intent.ACTION_PACKAGE_REMOVED.equals(a)) {
-                String pkg = intent.getData() == null ? "" : intent.getData().getSchemeSpecificPart();
-                if (!pkg.isEmpty()) {
-                    StatsStore.recordInstall(context, pkg,
-                            Intent.ACTION_PACKAGE_ADDED.equals(a), now);
-                }
+        }
+    };
+    private final BroadcastReceiver packageReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (intent == null || intent.getAction() == null || intent.getData() == null) return;
+            String pkg = intent.getData().getSchemeSpecificPart();
+            if (pkg != null && !pkg.isEmpty()) {
+                StatsStore.recordInstall(context, pkg,
+                        Intent.ACTION_PACKAGE_ADDED.equals(intent.getAction()),
+                        System.currentTimeMillis());
             }
         }
     };
@@ -3034,8 +3056,16 @@ public class NavService extends AccessibilityService {
                 .remove("float_target_time").apply();
     }
     @Override public void onInterrupt() {
-        handler.removeCallbacks(hideBar);
-        handler.removeCallbacks(reapplyImmersive);
+        handler.post(() -> {
+            if (wm == null || navigationPrefs == null) return;
+            boolean missing = isGestureNavigation()
+                    ? !attached(gestureBottomZone) || !attached(gestureLeftEdge) || !attached(gestureRightEdge)
+                    : barMissing();
+            if (missing) rebuildNavigationUi();
+            else scheduleImmersiveReapply();
+            handler.removeCallbacks(navWatchdog);
+            handler.postDelayed(navWatchdog, 1000L);
+        });
     }
 }
 
