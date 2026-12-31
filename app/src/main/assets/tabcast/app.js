@@ -127,6 +127,9 @@ function reset(text = 'Ready. Waiting for the extension…', keep = false) {
 function doAccept(c, reconnect) {
   accepted = true; wantLive = true; autoAcceptNext = false; trustedPeer = c.peer;
   saveTrust();
+  // The sender only places its media call after this (it was lost in the
+  // 9f96bb4 rewrite; a271ed2 sent it from the Accept button).
+  try { c.send({ type: 'accept' }); } catch {}
   primeAudio();
   audio.play().catch(() => {});
   show('controls'); status('wait', reconnect ? 'Reconnecting…' : 'Connecting audio…'); wake();
