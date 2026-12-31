@@ -72,9 +72,10 @@ public final class DynamicIslandService extends NotificationListenerService {
         @Override public void run() {
             if (!connected) return;
             publish();
-            // The NOVA battery-saver profile halves the polling rate.
-            handler.postDelayed(this, QuickControls.batterySaver(DynamicIslandService.this)
-                    ? 6000L : 3000L);
+            // The NOVA battery-saver profile halves the polling rate; potato quarters it.
+            long delay = Motion.potatoOn(DynamicIslandService.this) ? 12000L
+                    : QuickControls.batterySaver(DynamicIslandService.this) ? 6000L : 3000L;
+            handler.postDelayed(this, delay);
         }
     };
 
@@ -157,6 +158,28 @@ public final class DynamicIslandService extends NotificationListenerService {
         }
     }
 
+    /** Remembered notifications, newest first: {key, title, detail, package}. */
+    public static java.util.List<String[]> noticeList() {
+        java.util.List<String[]> out = new ArrayList<>();
+        DynamicIslandService service = instance;
+        if (service == null || QuickControls.dnd(service)) return out;
+        try {
+            for (Notice n : service.notices.values()) {
+                out.add(0, new String[]{n.key, n.title, n.detail, n.packageName});
+            }
+        } catch (RuntimeException ignored) { }
+        return out;
+    }
+
+    /** Removes one notification from the shade (and from the island's memory). */
+    public static void dismissNotice(String key) {
+        DynamicIslandService service = instance;
+        if (service == null || key == null) return;
+        try { service.cancelNotification(key); } catch (RuntimeException ignored) { }
+        service.notices.remove(key);
+        service.publish();
+    }
+
     /** Dismisses the currently shown notification from the shade. */
     public static boolean dismissLatestNotification() {
         DynamicIslandService listener = instance;
@@ -177,6 +200,13 @@ public final class DynamicIslandService extends NotificationListenerService {
         DynamicIslandService service = instance;
         if (service == null || service.notices.size() < 2
                 || QuickControls.dnd(service)) return false;
+        // At the first/last notice in the swipe direction, refuse so the
+        // caller falls through to cycling island tabs (no notification trap).
+        java.util.List<String> currentKeys = new ArrayList<>(service.notices.keySet());
+        int currentIndex = currentKeys.indexOf(service.selectedNoticeKey);
+        if (currentIndex < 0) currentIndex = currentKeys.size() - 1;
+        if (delta > 0 && currentIndex >= currentKeys.size() - 1) return false;
+        if (delta < 0 && currentIndex <= 0) return false;
         service.handler.post(() -> {
             java.util.List<String> keys = new ArrayList<>(service.notices.keySet());
             if (keys.size() < 2) return;
@@ -339,6 +369,17 @@ public final class DynamicIslandService extends NotificationListenerService {
                 : String.format("%d:%02d", minutes, seconds);
     }
 
+    private static String formatCountdown(long ms) {
+        if (ms <= 0) return "";
+        long totalSeconds = (ms + 999) / 1000;
+        long hours = totalSeconds / 3600;
+        long minutes = (totalSeconds % 3600) / 60;
+        long seconds = totalSeconds % 60;
+        return hours > 0
+                ? String.format("%d:%02d:%02d", hours, minutes, seconds)
+                : String.format("%d:%02d", minutes, seconds);
+    }
+
     /** Handles a running timer crossing zero: advances Pomodoro phases or clears a plain timer. */
     private String finishTimerIfDue() {
         SharedPreferences prefs = timerPrefs(this);
@@ -406,6 +447,7 @@ public final class DynamicIslandService extends NotificationListenerService {
     public void onNotificationPosted(StatusBarNotification sbn) {
         if (sbn == null || getPackageName().equals(sbn.getPackageName())) return;
         remember(sbn);
+        StatsStore.addNotificationsFor(this, sbn.getPackageName(), System.currentTimeMillis());
         publish();
     }
 
@@ -518,6 +560,9 @@ public final class DynamicIslandService extends NotificationListenerService {
         mediaListenerRegistered = false;
     }
 
+    private long lastPlayMs;
+    private boolean wasPlaying;
+
     private void publish() {
         MediaInfo media = findMedia();
         ensureIslandLyrics(media);
@@ -535,6 +580,13 @@ public final class DynamicIslandService extends NotificationListenerService {
         finishTimerIfDue();
         String timerText = timerLabel(this);
         String pomoText = pomodoroLabel(this);
+        boolean timerIsRunning = timerRunning(this);
+        if (timerText.isEmpty() && pomoText.isEmpty() && FocusLock.active(this)) {
+            // Focus lock-in in progress: the island timer kind carries its
+            // remaining time (only when no real timer/pomodoro is running).
+            timerText = formatCountdown(FocusLock.remainingMs(this));
+            timerIsRunning = FocusLock.counting();
+        }
         java.util.List<String> customLabels = new ArrayList<>();
         if (media.customActions != null) {
             for (PlaybackState.CustomAction action : media.customActions) {
@@ -543,6 +595,13 @@ public final class DynamicIslandService extends NotificationListenerService {
                 }
             }
         }
+        long nowMs = System.currentTimeMillis();
+        if (media.playing && wasPlaying && lastPlayMs > 0) {
+            long delta = Math.min(nowMs - lastPlayMs, 10000L);
+            if (delta > 0) StatsStore.addMusicSec(this, nowMs, delta / 1000L);
+        }
+        wasPlaying = media.playing;
+        lastPlayMs = media.playing ? nowMs : 0L;
         Snapshot next = new Snapshot(
                 media.title, media.detail, media.packageName, media.playing, media.albumArt,
                 notice == null ? "" : notice.title,
@@ -551,7 +610,7 @@ public final class DynamicIslandService extends NotificationListenerService {
                 notice == null ? 0 : notices.size(),
                 notice != null && notice.replyAction != null,
                 timerText,
-                timerRunning(this),
+                timerIsRunning,
                 pomoText,
                 media.seekFraction,
                 customLabels,

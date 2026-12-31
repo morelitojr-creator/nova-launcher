@@ -191,6 +191,7 @@ final class NovaHelpPane extends NovaToolPane {
         }
         if (scrollTo && scroll != null) {
             View card = sectionCards.get(index);
+            springPop(card);
             scroll.post(() -> scroll.scrollTo(0, Math.max(0, card.getTop() - dp(6))));
         }
     }

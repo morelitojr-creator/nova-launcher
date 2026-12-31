@@ -12,7 +12,7 @@
   #status{margin-top:12px;color:#9aa8b5;line-height:1.4}
 </style>
 <h1>TabCast Audio</h1>
-<label for="code">Code shown on your phone</label>
+<label for="code">Code (optional)</label>
 <input type="text" id="code" maxlength="8" autocomplete="off" spellcheck="false">
 <label class="row"><input type="checkbox" id="local"> Also play on this computer</label>
 <label class="row"><input type="checkbox" id="video"> Show screen on phone</label>
@@ -20,6 +20,6 @@
   <select id="source"><option value="tab">This tab</option><option value="screen">Entire screen</option></select>
 </label>
 <label class="row"><input type="checkbox" id="control" disabled> Allow control from phone (this tab)</label>
-<button id="btn">Stream this tab</button>
+<button id="btn">Stream this tab to nearest NOVA</button>
 <div id="status">Not streaming</div>
 <script src="popup.js"></script>

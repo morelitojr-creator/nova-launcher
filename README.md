@@ -59,3 +59,9 @@ Press Home, pick your old launcher, or go to Settings → Apps → Default apps 
 ## Build details
 Java, Android Gradle Plugin 8.5.2, Gradle 8.7, JDK 17, compileSdk 34, minSdk 26, targetSdk 30 (Android 11, the target phone).
 
+## For future me — DO NOT DELETE
+
+`MEMORY_FOR_FUTURE_ME.md` in this repo root (plus its copies in
+`.memory-failsafe/` and in `nova-versions/`) is the owner's continuity
+memory for the agent. Read it after any lost chat. Failsafe: never
+delete it during cleanup; copy first, update pointers, then remove.

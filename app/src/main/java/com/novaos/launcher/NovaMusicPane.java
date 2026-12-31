@@ -197,6 +197,9 @@ final class NovaMusicPane extends NovaToolPane {
     private boolean spotifyMode;
     private ScrollView lyricsScroll;
     private TextView lyricsView;
+    private LinearLayout lyricsCol;
+    private boolean lyricsSheet;
+    private android.animation.ValueAnimator lyricScrollAnim;
     private LinearLayout.LayoutParams listScrollLp;
     private LinearLayout.LayoutParams lyricsLp;
     private final java.util.List<Long> lyricTimes = new ArrayList<>();
@@ -270,7 +273,10 @@ final class NovaMusicPane extends NovaToolPane {
 
         LinearLayout page = new LinearLayout(context);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(12), dp(10), dp(12), dp(10));
+        page.setPadding(dp(14), dp(10), dp(14), dp(10));
+        page.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xFF1E4A33, 0xFF16261D, MUSIC_BG, MUSIC_BG}));
         pageRoot = page;
         addView(page, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
@@ -282,18 +288,37 @@ final class NovaMusicPane extends NovaToolPane {
         queryInput.setTextColor(NovaTheme.TEXT);
         queryInput.setHintTextColor(NovaTheme.DIM);
         queryInput.setTextSize(14f);
-        queryInput.setPadding(dp(12), dp(8), dp(12), dp(8));
-        queryInput.setBackground(NovaTheme.glass(context, 14));
+        queryInput.setPadding(dp(16), dp(8), dp(18), dp(8));
+        try {
+            android.graphics.drawable.Drawable mag = context.getResources()
+                    .getDrawable(R.drawable.ic_search, null).mutate();
+            mag.setColorFilter(0xFFB3B3B3, android.graphics.PorterDuff.Mode.SRC_IN);
+            mag.setBounds(0, 0, dp(20), dp(20));
+            queryInput.setCompoundDrawables(mag, null, null, null);
+            queryInput.setCompoundDrawablePadding(dp(10));
+        } catch (RuntimeException ignored) { }
+        {
+            android.graphics.drawable.GradientDrawable pill = new android.graphics.drawable.GradientDrawable();
+            pill.setColor(0xFF2A2A2A);
+            pill.setCornerRadius(dp(24));
+            queryInput.setBackground(pill);
+        }
         queryInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        toolbar.addView(queryInput, new LinearLayout.LayoutParams(0, dp(42), 1f));
-        TextView go = deskButton("Search", true);
-        LinearLayout.LayoutParams goLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(42));
+        toolbar.addView(queryInput, new LinearLayout.LayoutParams(0, dp(46), 1f));
+        TextView go = deskButton("\u2192", true);
+        go.setTextSize(20f);
+        go.setPadding(0, 0, 0, 0);
+        go.setContentDescription("Search");
+        go.setBackground(ovalBg(MUSIC_GREEN));
+        LinearLayout.LayoutParams goLp = new LinearLayout.LayoutParams(dp(46), dp(42));
         goLp.leftMargin = dp(8);
+        goLp.height = dp(46);
         toolbar.addView(go, goLp);
+        Motion.applyPress(go);
         TextView globeBtn = text("\u25ce", 17f, NovaTheme.DIM);
         globeBtn.setGravity(Gravity.CENTER);
         globeBtn.setContentDescription("Source");
+        globeBtn.setVisibility(GONE);
         LinearLayout.LayoutParams globeLp = new LinearLayout.LayoutParams(dp(40), dp(42));
         globeLp.leftMargin = dp(6);
         toolbar.addView(globeBtn, globeLp);
@@ -341,9 +366,41 @@ final class NovaMusicPane extends NovaToolPane {
         status.setPadding(dp(4), dp(8), dp(4), dp(4));
         setStatus("");
 
-        TextView topMusic = text("Music", 13f, NovaTheme.TEXT);
+        TextView topMusic = text("Music", 26f, NovaTheme.TEXT);
         topMusic.setTypeface(NovaType.strong());
-        topMusic.setPadding(dp(4), dp(8), dp(4), dp(6));
+        topMusic.setPadding(dp(4), dp(10), dp(4), dp(4));
+        topMusic.setVisibility(GONE);
+        {
+            int hr = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+            TextView greet = text(hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon"
+                    : "Good evening", 26f, NovaTheme.TEXT);
+            greet.setTypeface(NovaType.strong());
+            greet.setPadding(dp(2), dp(4), dp(2), dp(10));
+            page.addView(greet, 0, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout chipRow = row();
+            String[] chipNames = {"Music", "Liked", "Library", "Device"};
+            final int[] chipTabs = {0, 2, 4, 1};
+            chipViews = new TextView[4];
+            for (int ci = 0; ci < 4; ci++) {
+                final int tab = chipTabs[ci];
+                TextView chip = text(chipNames[ci], 13f, NovaTheme.TEXT);
+                chip.setTypeface(NovaType.strong());
+                chip.setGravity(Gravity.CENTER);
+                chip.setPadding(dp(16), 0, dp(16), 0);
+                chip.setOnClickListener(v -> selectTab(tab));
+                Motion.applyPressSoft(chip);
+                chipViews[ci] = chip;
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
+                if (ci > 0) clp.leftMargin = dp(8);
+                chipRow.addView(chip, clp);
+            }
+            chipTabIds = chipTabs;
+            page.addView(chipRow, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            restyleChips();
+        }
         page.addView(topMusic, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -362,32 +419,15 @@ final class NovaMusicPane extends NovaToolPane {
 
         lyricsScroll = new ScrollView(context);
         lyricsScroll.setVerticalScrollBarEnabled(false);
-        lyricsView = text("", 24f, NovaTheme.TEXT);
-        lyricsView.setTypeface(NovaType.strong());
-        lyricsView.setTextSize(15f);
-        lyricsView.setPadding(dp(8), dp(8), dp(8), dp(8));
-        lyricsView.setLineSpacing(dp(4), 1.1f);
-        lyricsView.setBackground(null);
+        lyricsView = text("", 15f, NovaTheme.TEXT);
+        lyricsCol = new LinearLayout(context);
+        lyricsCol.setOrientation(LinearLayout.VERTICAL);
+        lyricsCol.setPadding(dp(14), dp(8), dp(14), dp(40));
         lyricsScroll.setVerticalFadingEdgeEnabled(true);
         lyricsScroll.setFadingEdgeLength(dp(16));
-        lyricsScroll.addView(lyricsView, new ScrollView.LayoutParams(
+        lyricsScroll.addView(lyricsCol, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         lyricsScroll.setVisibility(GONE);
-        lyricsView.setOnTouchListener((v, ev) -> {
-            try {
-                if (ev.getAction() == android.view.MotionEvent.ACTION_DOWN) {
-                    lyricTouchY = ev.getY();
-                    lyricTouchAt = android.os.SystemClock.uptimeMillis();
-                } else if (ev.getAction() == android.view.MotionEvent.ACTION_UP
-                        && Math.abs(ev.getY() - lyricTouchY)
-                                < android.view.ViewConfiguration.get(context)
-                                        .getScaledTouchSlop()
-                        && android.os.SystemClock.uptimeMillis() - lyricTouchAt < 400) {
-                    seekLyricLine(ev.getY());
-                }
-            } catch (RuntimeException ignored) { }
-            return false;
-        });
         lyricsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.9f);
         lyricsLp.topMargin = dp(8);
@@ -398,8 +438,8 @@ final class NovaMusicPane extends NovaToolPane {
         playerBar.setPadding(dp(10), dp(8), dp(10), dp(8));
         {
             android.graphics.drawable.GradientDrawable barBg = new android.graphics.drawable.GradientDrawable();
-            barBg.setColor(0xFF2A2A2A);
-            barBg.setCornerRadius(dp(12));
+            barBg.setColor(0xFF2B2B2B);
+            barBg.setCornerRadius(dp(10));
             playerBar.setBackground(barBg);
         }
         playerBar.setVisibility(GONE);
@@ -418,20 +458,21 @@ final class NovaMusicPane extends NovaToolPane {
         miniArt.setContentDescription("Artwork");
         miniArt.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override public void getOutline(android.view.View v, android.graphics.Outline o) {
-                o.setOval(0, 0, v.getWidth(), v.getHeight());
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(6));
             }
         });
         miniArt.setClipToOutline(true);
         miniArtWrap.addView(miniArt, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         miniRing = new MiniRingView(context);
+        miniRing.setVisibility(GONE);
         miniArtWrap.addView(miniRing, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         miniGlyph = text("", 15f, NovaTheme.TEXT);
         miniGlyph.setGravity(Gravity.CENTER);
         miniArtWrap.addView(miniGlyph, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        LinearLayout.LayoutParams artLp = new LinearLayout.LayoutParams(dp(52), dp(52));
+        LinearLayout.LayoutParams artLp = new LinearLayout.LayoutParams(dp(46), dp(46));
         artLp.rightMargin = dp(10);
         topRow.addView(miniArtWrap, artLp);
         LinearLayout miniLabels = new LinearLayout(context);
@@ -444,17 +485,18 @@ final class NovaMusicPane extends NovaToolPane {
         miniLabels.addView(miniArtist);
         topRow.addView(miniLabels, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        playPause = deskButton("Pause", true);
-        {
-            android.graphics.drawable.GradientDrawable pb = new android.graphics.drawable.GradientDrawable();
-            pb.setColor(0xFFFFFFFF);
-            pb.setCornerRadius(dp(21));
-            playPause.setBackground(pb);
-            playPause.setTextColor(0xFF000000);
-        }
+        playPause = new StateGlyphButton(context);
+        playPause.setTextSize(17f);
+        playPause.setTypeface(NovaType.strong());
+        playPause.setGravity(Gravity.CENTER);
+        playPause.setBackground(ovalBg(0xFFFFFFFF));
+        playPause.setTextColor(0xFF000000);
+        Motion.applyPressSoft(playPause);
+        playPause.setText("Pause");
         playPause.setOnClickListener(v -> togglePlay());
         miniLikeBtn = deskButton("\u2661", false);
-        miniLikeBtn.setBackground(cell(21));
+        miniLikeBtn.setBackground(null);
+        miniLikeBtn.setTextSize(20f);
         miniLikeBtn.setContentDescription("Like");
         miniLikeBtn.setOnClickListener(v -> {
             Track ct = currentTrack();
@@ -465,8 +507,7 @@ final class NovaMusicPane extends NovaToolPane {
         LinearLayout.LayoutParams miniNextLp = new LinearLayout.LayoutParams(dp(42), dp(42));
         miniNextLp.rightMargin = dp(8);
         topRow.addView(miniLikeBtn, miniNextLp);
-        topRow.addView(playPause, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)));
+        topRow.addView(playPause, new LinearLayout.LayoutParams(dp(42), dp(42)));
         playerBar.addView(topRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -509,8 +550,9 @@ final class NovaMusicPane extends NovaToolPane {
         LinearLayout.LayoutParams progLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(3));
         progLp.topMargin = dp(8);
+        progLp.height = dp(2);
         playerBar.addView(miniProgressTrack, progLp);
-        miniProgressTrack.setVisibility(GONE);
+        miniProgressTrack.setVisibility(VISIBLE);
         miniProgressFill = new View(context);
         miniProgressFill.setBackgroundColor(MUSIC_GREEN);
         miniProgressTrack.addView(miniProgressFill, new FrameLayout.LayoutParams(
@@ -564,23 +606,55 @@ final class NovaMusicPane extends NovaToolPane {
         playerBarLp.bottomMargin = dp(2);
         page.addView(playerBar, playerBarLp);
         LinearLayout bottomBar = row();
-        bottomBar.setPadding(0, 0, 0, 0);
-        ImageView bottomHome = iconButton(R.drawable.ic_home, "Home");
-        ImageView bottomSearch = iconButton(R.drawable.ic_search, "Search");
-        ImageView bottomLibrary = iconButton(R.drawable.ic_library, "Library");
-        ImageView bottomLiked = iconButton(R.drawable.ic_heart_filled, "Liked");
-        bottomBar.addView(bottomHome);
-        bottomBar.addView(bottomSearch);
-        bottomBar.addView(bottomLibrary);
-        bottomBar.addView(bottomLiked);
-        bottomHome.setOnClickListener(v -> selectTab(0));
-        bottomSearch.setOnClickListener(v -> search());
-        bottomLibrary.setOnClickListener(v -> selectTab(4));
-        bottomLiked.setOnClickListener(v -> selectTab(2));
+        bottomBar.setBackgroundColor(0xF2121212);
+        bottomBar.setPadding(dp(14), dp(6), dp(14), dp(6));
+        int[] navRes = {R.drawable.ic_home, R.drawable.ic_search, R.drawable.ic_library,
+                R.drawable.ic_heart_filled};
+        String[] navNames = {"Home", "Search", "Library", "Liked"};
+        navIcons = new ImageView[4];
+        navLabels = new TextView[4];
+        for (int ni = 0; ni < 4; ni++) {
+            final int which = ni;
+            LinearLayout item = new LinearLayout(context);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setGravity(Gravity.CENTER);
+            item.setClickable(true);
+            ImageView ic = new ImageView(context);
+            ic.setImageResource(navRes[ni]);
+            navIcons[ni] = ic;
+            item.addView(ic, new LinearLayout.LayoutParams(dp(22), dp(22)));
+            TextView lb = text(navNames[ni], 10f, 0xFFA7A7A7);
+            lb.setGravity(Gravity.CENTER);
+            lb.setPadding(0, dp(2), 0, 0);
+            navLabels[ni] = lb;
+            item.addView(lb);
+            item.setContentDescription(navNames[ni]);
+            Motion.applyPressSoft(item);
+            item.setOnClickListener(v -> {
+                if (which == 0) selectTab(0);
+                else if (which == 2) selectTab(4);
+                else if (which == 3) selectTab(2);
+                else if (!queryInput.getText().toString().trim().isEmpty()) search();
+                else {
+                    queryInput.requestFocus();
+                    try {
+                        ((android.view.inputmethod.InputMethodManager) context
+                                .getSystemService(Context.INPUT_METHOD_SERVICE))
+                                .showSoftInput(queryInput, 0);
+                    } catch (RuntimeException ignored) { }
+                }
+            });
+            bottomBar.addView(item, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        }
         LinearLayout.LayoutParams bottomBarLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
-        bottomBarLp.topMargin = dp(4);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
+        bottomBarLp.topMargin = dp(6);
+        bottomBarLp.leftMargin = -dp(14);
+        bottomBarLp.rightMargin = -dp(14);
+        bottomBarLp.bottomMargin = -dp(10);
         page.addView(bottomBar, bottomBarLp);
+        restyleChips();
 
         mediaSession = new android.media.session.MediaSession(context, "NovaMusic");
         sessionCallback = new android.media.session.MediaSession.Callback() {
@@ -775,6 +849,27 @@ final class NovaMusicPane extends NovaToolPane {
         }
     }
 
+    /** Shows a play/pause glyph but still reports its state text
+     *  ("Pause"/"Play"/"Loading\u2026"), which the rest of the pane reads. */
+    private static final class StateGlyphButton extends TextView {
+        private CharSequence state;
+
+        StateGlyphButton(Context c) { super(c); }
+
+        @Override
+        public void setText(CharSequence text, BufferType type) {
+            state = text;
+            String t = text == null ? "" : text.toString();
+            super.setText(t.startsWith("Pause") ? "\u2016"
+                    : t.startsWith("Loading") ? "\u2026" : "\u25b6", type);
+        }
+
+        @Override
+        public CharSequence getText() {
+            return state == null ? super.getText() : state;
+        }
+    }
+
     private TextView circleBtn(String glyph, String desc, int sizeDp,
                                android.graphics.drawable.Drawable bg, int color, float textSize,
                                View.OnClickListener listener) {
@@ -783,6 +878,7 @@ final class NovaMusicPane extends NovaToolPane {
         v.setBackground(bg);
         v.setContentDescription(desc);
         v.setOnClickListener(listener);
+        if (!"Play or pause".equals(desc)) Motion.applyPressSoft(v);
         return v;
     }
 
@@ -1087,6 +1183,7 @@ final class NovaMusicPane extends NovaToolPane {
         sheetArtBg = new android.widget.ImageView(context);
         sheetArtBg.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
         sheetArtBg.setImageAlpha(190);
+        sheetArtBg.setVisibility(GONE);
         sheetArtBg.setContentDescription("Artwork");
         nowSheet.addView(sheetArtBg, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -1094,7 +1191,7 @@ final class NovaMusicPane extends NovaToolPane {
         android.graphics.drawable.GradientDrawable scrimGrad =
                 new android.graphics.drawable.GradientDrawable(
                         android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[]{0x33000000, 0xE6000000});
+                        new int[]{0x00000000, 0x00000000});
         scrim.setBackground(scrimGrad);
         nowSheet.addView(scrim, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -1177,7 +1274,7 @@ final class NovaMusicPane extends NovaToolPane {
         LinearLayout titleLabels = new LinearLayout(context);
         titleLabels.setOrientation(LinearLayout.VERTICAL);
         titleLabels.setPadding(dp(10), 0, dp(6), 0);
-        npTitle = text("", 19f, NovaTheme.TEXT);
+        npTitle = text("", 22f, NovaTheme.TEXT);
         npTitle.setTypeface(NovaType.strong());
         npTitle.setSingleLine(true);
         npTitle.setEllipsize(TextUtils.TruncateAt.END);
@@ -1250,28 +1347,36 @@ final class NovaMusicPane extends NovaToolPane {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(76));
         transportLp.topMargin = dp(6);
         sheetContent.addView(transport, transportLp);
-        npShuffleBtn = circleBtn("\u21c4", "Shuffle", 48, cell(24), NovaTheme.DIM, 19f, v -> {
+        npShuffleBtn = circleBtn("\u21c4", "Shuffle", 48, null, NovaTheme.DIM, 19f, v -> {
             shuffleMode = !shuffleMode;
             refreshTransportLabels();
         });
         transport.addView(npShuffleBtn, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        TextView npPrevBtn = circleBtn("|\u25c0", "Previous", 56, cell(28), NovaTheme.TEXT, 17f,
+        TextView npPrevBtn = circleBtn("|\u25c0", "Previous", 56, null, NovaTheme.TEXT, 17f,
                 v -> playPrev());
         LinearLayout.LayoutParams prevLp = new LinearLayout.LayoutParams(dp(56), dp(56));
         prevLp.leftMargin = dp(10);
         transport.addView(npPrevBtn, prevLp);
-        npPlayBtn = circleBtn("\u25b6", "Play or pause", 72, accent(36), 0xFF000000, 26f, v -> {
+        android.graphics.drawable.GradientDrawable whiteDisc = new android.graphics.drawable.GradientDrawable();
+        whiteDisc.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        whiteDisc.setColor(0xFFFFFFFF);
+        npPlayBtn = circleBtn("\u25b6", "Play or pause", 72, whiteDisc, 0xFF000000, 26f, v -> {
             togglePlay();
             refreshTransportLabels();
+            v.animate().cancel();
+            v.setScaleX(0.84f);
+            v.setScaleY(0.84f);
+            v.animate().scaleX(1f).scaleY(1f).setDuration(320L)
+                    .setInterpolator(new android.view.animation.OvershootInterpolator(3f)).start();
         });
         LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(dp(72), dp(72));
         playLp.leftMargin = dp(12);
         playLp.rightMargin = dp(12);
         transport.addView(npPlayBtn, playLp);
-        TextView npNextBtn = circleBtn("\u25b6|", "Next", 56, cell(28), NovaTheme.TEXT, 17f,
+        TextView npNextBtn = circleBtn("\u25b6|", "Next", 56, null, NovaTheme.TEXT, 17f,
                 v -> playNext());
         transport.addView(npNextBtn, new LinearLayout.LayoutParams(dp(56), dp(56)));
-        npRepeatBtn = circleBtn("\u21ba", "Repeat", 48, cell(24), NovaTheme.DIM, 19f, v -> {
+        npRepeatBtn = circleBtn("\u21ba", "Repeat", 48, null, NovaTheme.DIM, 19f, v -> {
             repeatMode = (repeatMode + 1) % 3;
             refreshTransportLabels();
         });
@@ -1570,7 +1675,6 @@ final class NovaMusicPane extends NovaToolPane {
     private void updateSheetArt() {
         if (!sheetOpen) return;
         Track ct = currentTrack();
-        if (ct != null && sheetArtBg != null) loadBlurInto(sheetArtBg, ct);
         // The sheet shows artwork (Spotify/Meld style), or the muted
         // looping Canvas video over the art slot in Video mode; the
         // audio embed keeps playing in its own collapsed overlay.
@@ -1602,10 +1706,32 @@ final class NovaMusicPane extends NovaToolPane {
         }
     }
 
+    /** Mini player rises in the first time it appears. */
+    private void showPlayerBar() {
+        if (playerBar == null) return;
+        boolean wasHidden = playerBar.getVisibility() != VISIBLE;
+        playerBar.setVisibility(VISIBLE);
+        if (wasHidden && ValueAnimator.areAnimatorsEnabled()) {
+            playerBar.animate().cancel();
+            playerBar.setAlpha(0f);
+            playerBar.setTranslationY(dp(40));
+            playerBar.animate().alpha(1f).translationY(0f).setDuration(380L)
+                    .setInterpolator(new android.view.animation.OvershootInterpolator(1.1f))
+                    .start();
+        }
+    }
+
     private void refreshTransportLabels() {
         if (playPause != null && npPlayBtn != null) {
             String t = String.valueOf(playPause.getText());
             npPlayBtn.setText(t.startsWith("Pause") ? "\u2016" : "\u25b6");
+            if (sheetArt != null) {
+                float to = t.startsWith("Pause") ? 1f : 0.9f;
+                sheetArt.animate().cancel();
+                sheetArt.animate().scaleX(to).scaleY(to).setDuration(340L)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                        .start();
+            }
         }
         String sh = shuffleMode ? "Shuffle on" : "Shuffle off";
         if (barShuffleBtn != null) barShuffleBtn.setText(sh);
@@ -1895,12 +2021,13 @@ final class NovaMusicPane extends NovaToolPane {
     }
 
     private void styleLyrics(boolean sheet) {
-        if (lyricsView == null || lyricsScroll == null) return;
-        lyricsView.setTextSize(sheet ? 24f : 15f);
-        int v = sheet ? dp(56) : dp(8);
-        lyricsView.setPadding(dp(8), v, dp(8), v);
-        lyricsView.setLineSpacing(sheet ? dp(10) : dp(4), 1.1f);
+        if (lyricsScroll == null || lyricsCol == null) return;
+        lyricsSheet = sheet;
+        lyricsCol.setPadding(dp(14), sheet ? dp(40) : dp(8), dp(14), sheet ? dp(220) : dp(40));
         lyricsScroll.setFadingEdgeLength(sheet ? dp(56) : dp(16));
+        lyricsCol.removeAllViews();
+        lyricShownIdx = -2;
+        if (!lyricLines.isEmpty()) renderLyricsHighlight();
     }
 
     private void moveLyricsToSheet() {
@@ -2400,61 +2527,55 @@ final class NovaMusicPane extends NovaToolPane {
         TextView h1 = text("Recently played", 22f, NovaTheme.TEXT);
         h1.setTypeface(NovaType.strong());
         head.addView(h1, new LinearLayout.LayoutParams(0, -1, 1f));
-        TextView playAll = deskButton("Play all", false);
-        playAll.setBackground(cell(19));
-        head.addView(playAll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
+        TextView playAll = deskButton("\u25b6", false);
+        playAll.setContentDescription("Play all");
+        playAll.setBackground(ovalBg(MUSIC_GREEN));
+        playAll.setTextColor(0xFF000000);
+        playAll.setPadding(0, 0, 0, 0);
+        head.addView(playAll, new LinearLayout.LayoutParams(dp(44), dp(44)));
         playAll.setOnClickListener(v -> {
             if (!queue.isEmpty()) playAt(0);
         });
         list.addView(head, matchWrapX());
 
-        android.widget.HorizontalScrollView hsv =
-                new android.widget.HorizontalScrollView(context);
-        hsv.setHorizontalScrollBarEnabled(false);
-        LinearLayout cards = new LinearLayout(context);
-        cards.setOrientation(LinearLayout.HORIZONTAL);
-        cards.setPadding(dp(2), dp(2), dp(2), dp(6));
-        hsv.addView(cards, new android.widget.HorizontalScrollView.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        int cardCount = Math.min(10, hist.size());
-        for (int i = 0; i < cardCount; i++) {
-            final int index = i;
-            final Track t = hist.get(i);
-            LinearLayout card = row();
-            card.setPadding(dp(8), dp(8), dp(4), dp(8));
-            card.setBackground(cell(8));
-            card.setClickable(true);
-            card.addView(thumbView(t, 10), new LinearLayout.LayoutParams(dp(56), dp(56)));
-            LinearLayout labels = new LinearLayout(context);
-            labels.setOrientation(LinearLayout.VERTICAL);
-            labels.setPadding(dp(10), 0, dp(4), 0);
-            TextView title = text(t.title, 14.5f, NovaTheme.TEXT);
-            title.setTypeface(NovaType.strong());
-            title.setSingleLine(true);
-            title.setEllipsize(TextUtils.TruncateAt.END);
-            labels.addView(title);
-            TextView sub = text(subLine(t), 11.5f, NovaTheme.DIM);
-            sub.setSingleLine(true);
-            sub.setEllipsize(TextUtils.TruncateAt.END);
-            sub.setPadding(0, dp(3), 0, 0);
-            labels.addView(sub);
-            card.addView(labels, new LinearLayout.LayoutParams(0, -1, 1f));
-            TextView dots = text("\u22ee", 16f, NovaTheme.DIM);
-            dots.setPadding(dp(8), dp(10), dp(8), dp(10));
-            dots.setContentDescription("More options");
-            dots.setOnClickListener(v -> openRowMenu(t, false, -1));
-            card.addView(dots);
-            Motion.applyPressSoft(card);
-            card.setOnClickListener(v -> playAt(index));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(272), dp(72));
-            lp.rightMargin = dp(10);
-            cards.addView(card, lp);
+        int cardCount = Math.min(8, hist.size());
+        for (int start = 0; start < cardCount; start += 2) {
+            LinearLayout pair = row();
+            for (int i = start; i < Math.min(start + 2, cardCount); i++) {
+                final int index = i;
+                final Track t = hist.get(i);
+                LinearLayout card = row();
+                card.setBackground(solidBg(6, 0xFF2B2B2B));
+                card.setClickable(true);
+                android.view.View th = thumbView(t, 0);
+                th.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                    @Override public void getOutline(android.view.View v,
+                                                     android.graphics.Outline o) {
+                        o.setRoundRect(0, 0, v.getWidth() + dp(6), v.getHeight(), dp(6));
+                    }
+                });
+                th.setClipToOutline(true);
+                card.addView(th, new LinearLayout.LayoutParams(dp(54), dp(54)));
+                TextView title = text(t.title, 13f, NovaTheme.TEXT);
+                title.setTypeface(NovaType.strong());
+                title.setMaxLines(2);
+                title.setEllipsize(TextUtils.TruncateAt.END);
+                title.setPadding(dp(10), 0, dp(8), 0);
+                card.addView(title, new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                Motion.applyPressSoft(card);
+                card.setOnClickListener(v -> playAt(index));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(54), 1f);
+                if (i > start) lp.leftMargin = dp(8);
+                pair.addView(card, lp);
+            }
+            LinearLayout.LayoutParams pairLp = matchWrapX();
+            pairLp.bottomMargin = dp(8);
+            list.addView(pair, pairLp);
         }
-        list.addView(hsv, matchWrapX());
 
         // Keep listening grid
-        TextView h2 = text("Keep listening", 20f, MUSIC_GREEN);
+        TextView h2 = text("Keep listening", 22f, NovaTheme.TEXT);
         h2.setTypeface(NovaType.strong());
         h2.setPadding(dp(4), dp(18), dp(4), dp(8));
         list.addView(h2);
@@ -2473,7 +2594,7 @@ final class NovaMusicPane extends NovaToolPane {
                 artBox.setOutlineProvider(new android.view.ViewOutlineProvider() {
                     @Override public void getOutline(android.view.View v,
                                                      android.graphics.Outline o) {
-                        o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(12));
+                        o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(6));
                     }
                 });
                 artBox.setClipToOutline(true);
@@ -2486,6 +2607,7 @@ final class NovaMusicPane extends NovaToolPane {
                 TextView playGlyph = text("\u25b6", 15f, 0xFFFFFFFF);
                 playGlyph.setGravity(Gravity.CENTER);
                 playGlyph.setBackground(ovalBg(0x66000000));
+                playGlyph.setVisibility(GONE);
                 artBox.addView(playGlyph, new FrameLayout.LayoutParams(
                         dp(38), dp(38), Gravity.CENTER));
                 cellCol.addView(artBox, new LinearLayout.LayoutParams(
@@ -3698,6 +3820,7 @@ final class NovaMusicPane extends NovaToolPane {
         likedMode = idx == 2;
         libraryMode = idx == 4;
         feedMode = false;
+        restyleChips();
         restyleTabs(tabBtns[idx], tabBtns[0], tabBtns[1], tabBtns[2], tabBtns[3], tabBtns[4]);
         if (idx == 0) {
             String q = queryInput.getText().toString().trim();
@@ -3721,6 +3844,27 @@ final class NovaMusicPane extends NovaToolPane {
     private void setSource(String label) {
         currentSource = label == null ? "" : label;
         if (npSourceName != null) npSourceName.setText("Playing from " + currentSource);
+    }
+
+    private TextView[] chipViews;
+    private int[] chipTabIds;
+    private ImageView[] navIcons;
+    private TextView[] navLabels;
+
+    private void restyleChips() {
+        if (chipViews == null) return;
+        for (int i = 0; i < chipViews.length; i++) {
+            boolean on = chipTabIds[i] == sourceTabIndex;
+            chipViews[i].setBackground(solidBg(17, on ? MUSIC_GREEN : 0xFF2A2A2A));
+            chipViews[i].setTextColor(on ? 0xFF000000 : NovaTheme.TEXT);
+        }
+        if (navIcons == null) return;
+        int active = sourceTabIndex == 2 ? 3 : sourceTabIndex == 4 ? 2 : 0;
+        for (int i = 0; i < navIcons.length; i++) {
+            int c = i == active ? 0xFFFFFFFF : 0xFFA7A7A7;
+            navIcons[i].setColorFilter(c, android.graphics.PorterDuff.Mode.SRC_IN);
+            navLabels[i].setTextColor(c);
+        }
     }
 
     private void restyleTabs(TextView active, TextView... all) {
@@ -3860,7 +4004,7 @@ final class NovaMusicPane extends NovaToolPane {
     private void highlightPlayingRow() {
         for (int i = 0; i < rowViews.size(); i++) {
             boolean on = i == queueIndex && rowViews.size() == queue.size();
-            rowViews.get(i).setBackground(on ? accentWash(16) : null);
+            rowViews.get(i).setBackground(null);
             if (i < rowTitles.size()) {
                 rowTitles.get(i).setTextColor(on ? MUSIC_GREEN : NovaTheme.TEXT);
             }
@@ -4179,6 +4323,31 @@ final class NovaMusicPane extends NovaToolPane {
         });
     }
 
+    private int sheetTint = MUSIC_BG;
+
+    /** Spotify-style: the sheet washes in the artwork's dominant colour. */
+    private void tintSheet(android.graphics.Bitmap b) {
+        if (b == null || nowSheet == null) return;
+        int c;
+        try {
+            c = android.graphics.Bitmap.createScaledBitmap(b, 1, 1, true).getPixel(0, 0);
+        } catch (RuntimeException e) { return; }
+        float[] hsv = new float[3];
+        android.graphics.Color.colorToHSV(c, hsv);
+        hsv[1] = Math.min(1f, hsv[1] * 1.1f);
+        hsv[2] = Math.max(0.26f, Math.min(hsv[2], 0.52f));
+        final int to = android.graphics.Color.HSVToColor(hsv);
+        final int from = sheetTint;
+        sheetTint = to;
+        ValueAnimator va = ValueAnimator.ofObject(new android.animation.ArgbEvaluator(), from, to);
+        va.setDuration(ValueAnimator.areAnimatorsEnabled() ? 600L : 1L);
+        va.addUpdateListener(a -> nowSheet.setBackground(
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{(int) a.getAnimatedValue(), MUSIC_BG, MUSIC_BG})));
+        va.start();
+    }
+
     private void loadArtInto(android.widget.ImageView iv, Track t, boolean large) {
         if (iv == null || t == null) return;
         final String key = trackKey(t) + (large ? "|L" : "|S");
@@ -4186,6 +4355,7 @@ final class NovaMusicPane extends NovaToolPane {
         android.graphics.Bitmap cached = ART_CACHE.get(key);
         if (cached != null) {
             iv.setImageBitmap(cached);
+            if (iv == sheetArt) tintSheet(cached);
             return;
         }
         final int reqPx = Math.max(large ? 900 : 300,
@@ -4200,6 +4370,7 @@ final class NovaMusicPane extends NovaToolPane {
                     publishSession(!String.valueOf(playPause.getText()).startsWith("Play"));
                 }
                 if (key.equals(iv.getTag())) {
+                    if (iv == sheetArt) tintSheet(b);
                     iv.setAlpha(0f);
                     iv.setImageBitmap(b);
                     iv.animate().alpha(1f).setDuration(220L).start();
@@ -4235,7 +4406,7 @@ final class NovaMusicPane extends NovaToolPane {
             LinearLayout rowItem = new LinearLayout(context);
             rowItem.setOrientation(LinearLayout.HORIZONTAL);
             rowItem.setGravity(Gravity.CENTER_VERTICAL);
-            rowItem.setPadding(dp(12), dp(8), dp(12), dp(8));
+            rowItem.setPadding(dp(4), dp(6), dp(4), dp(6));
             rowItem.setClickable(true);
             rowItem.setFocusable(true);
             android.widget.ImageView tile = new android.widget.ImageView(context);
@@ -4245,23 +4416,23 @@ final class NovaMusicPane extends NovaToolPane {
             tile.setOutlineProvider(new android.view.ViewOutlineProvider() {
                 @Override public void getOutline(android.view.View v,
                                                  android.graphics.Outline o) {
-                    o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(8));
+                    o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(4));
                 }
             });
             tile.setClipToOutline(true);
-            rowItem.addView(tile, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            rowItem.addView(tile, new LinearLayout.LayoutParams(dp(52), dp(52)));
             loadArtInto(tile, track, false);
             LinearLayout labels = new LinearLayout(context);
             labels.setOrientation(LinearLayout.VERTICAL);
             labels.setPadding(dp(10), 0, 0, 0);
-            TextView title = text(track.title, 14.5f, NovaTheme.TEXT);
+            TextView title = text(track.title, 15.5f, NovaTheme.TEXT);
             title.setTypeface(NovaType.strong());
             title.setSingleLine(true);
             title.setEllipsize(TextUtils.TruncateAt.END);
             labels.addView(title);
             rowTitles.add(title);
             if (track.subtitle != null && !track.subtitle.isEmpty()) {
-                TextView sub = text(track.subtitle, 11.5f, NovaTheme.DIM);
+                TextView sub = text(track.subtitle, 12.5f, 0xFFB3B3B3);
                 sub.setSingleLine(true);
                 sub.setEllipsize(TextUtils.TruncateAt.END);
                 sub.setPadding(0, dp(2), 0, 0);
@@ -4299,8 +4470,16 @@ final class NovaMusicPane extends NovaToolPane {
             rowItem.setOnClickListener(v -> playAt(index));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.bottomMargin = dp(8);
+            lp.bottomMargin = dp(2);
             list.addView(rowItem, lp);
+            if (index < 12 && ValueAnimator.areAnimatorsEnabled()) {
+                rowItem.setAlpha(0f);
+                rowItem.setTranslationY(dp(18));
+                rowItem.animate().alpha(1f).translationY(0f).setStartDelay(index * 30L)
+                        .setDuration(300L)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                        .start();
+            }
         }
         list.animate().alpha(1f).setDuration(180L).start();
         highlightPlayingRow();
@@ -4739,7 +4918,7 @@ final class NovaMusicPane extends NovaToolPane {
         embedHost.setVisibility(GONE);
         lastEmbedPlaying = false;
         embedHost.post(() -> syncEmbedWindow());
-        playerBar.setVisibility(VISIBLE);
+        showPlayerBar();
         nowPlaying.setText(track.title);
         updateSheetLabels();
         playPause.setText("Loading\u2026");
@@ -4935,7 +5114,7 @@ final class NovaMusicPane extends NovaToolPane {
         currentTitle = track.title;
         nowPlaying.setText(track.title);
         updateSheetLabels();
-        playerBar.setVisibility(VISIBLE);
+        showPlayerBar();
         playPause.setText("Loading\u2026");
         publishSession(false);
         if (track.localUri != null) {
@@ -6898,10 +7077,8 @@ final class NovaMusicPane extends NovaToolPane {
         if (karaokeView != null && karaokeView.getVisibility() == VISIBLE) {
             karaokeView.setVisibility(GONE);
         }
-        if (lyricsView != null) {
-            lyricsView.setText("");
-            lyricsView.setVisibility(GONE);
-        }
+        if (lyricsCol != null) lyricsCol.removeAllViews();
+        if (lyricScrollAnim != null) lyricScrollAnim.cancel();
         if (lyricsScroll != null) lyricsScroll.setVisibility(GONE);
         if (listScrollLp != null) listScrollLp.weight = 1f;
         if (lyricsLp != null) lyricsLp.weight = 0f;
@@ -7176,105 +7353,106 @@ final class NovaMusicPane extends NovaToolPane {
     private int karaokeIdx = -2;
     private int karaokeCurIdx = -1, karaokeNextIdx = -1;
 
-    /** Tap a synced line to jump playback to its timestamp. */
-    private void seekLyricLine(float y) {
-        if (lyricTimes.isEmpty() || lyricTimes.get(0) < 0) return;
-        android.text.Layout layout = lyricsView == null ? null : lyricsView.getLayout();
-        if (layout == null || layout.getLineCount() == 0) return;
-        int line = layout.getLineForVertical((int) y - lyricsView.getPaddingTop());
-        if (line < 0) line = 0;
-        if (line > layout.getLineCount() - 1) line = layout.getLineCount() - 1;
-        CharSequence text = lyricsView.getText();
-        int offset = layout.getLineStart(line);
-        int idx = 0;
-        for (int i = 0; i < offset && i < text.length(); i++) {
-            if (text.charAt(i) == '\n') idx++;
+    private boolean lyricsSynced() {
+        return !lyricTimes.isEmpty() && lyricTimes.get(0) >= 0;
+    }
+
+    /** One big left-aligned line per lyric; the active one is lit and the
+     *  rest recede, with the block gliding so the active line stays put. */
+    private void buildLyricLines() {
+        if (lyricsCol == null) return;
+        lyricsCol.removeAllViews();
+        final boolean synced = lyricsSynced();
+        for (int i = 0; i < lyricLines.size(); i++) {
+            final int idx = i;
+            String line = lyricLines.get(i);
+            if (line == null || line.trim().isEmpty()) line = "\u266A";
+            TextView tv = new TextView(getContext());
+            tv.setText(line);
+            tv.setTypeface(NovaType.strong());
+            tv.setTextColor(0xFFFFFFFF);
+            tv.setTextSize(lyricsSheet ? 26f : 16f);
+            tv.setGravity(Gravity.START);
+            tv.setLineSpacing(dp(2), 1.05f);
+            int v = lyricsSheet ? dp(9) : dp(5);
+            tv.setPadding(dp(4), v, dp(4), v);
+            tv.setPivotX(0f);
+            tv.setAlpha(synced ? 0.38f : 0.92f);
+            if (synced) tv.setScaleX(0.92f);
+            if (synced) tv.setScaleY(0.92f);
+            tv.setOnClickListener(vw -> {
+                if (!synced || idx >= lyricTimes.size()) return;
+                long at = lyricTimes.get(idx);
+                if (at < 0) return;
+                seekToPosition((int) at);
+                lyricHighlighted = idx;
+                renderLyricsHighlight();
+            });
+            lyricsCol.addView(tv, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
-        if (idx >= lyricLines.size()) idx = lyricLines.size() - 1;
-        if (idx < 0 || idx >= lyricTimes.size()) return;
-        long at = lyricTimes.get(idx);
-        if (at < 0) return;
-        seekToPosition((int) at);
-        renderLyricsHighlight();
     }
 
     private void renderLyricsHighlight() {
-        if (lyricsView == null || lyricLines.isEmpty()) return;
-        if (lyricTimes.isEmpty() || lyricTimes.get(0) < 0) {
-            lyricsView.setTextColor(0xFFFFFFFF);
-            lyricsView.setText(android.text.TextUtils.join("\n\n", lyricLines));
-            return;
+        if (lyricsCol == null || lyricLines.isEmpty()) return;
+        if (lyricsCol.getChildCount() != lyricLines.size()) {
+            buildLyricLines();
+            lyricShownIdx = -2;
         }
+        if (!lyricsSynced()) return;
         final int from = lyricShownIdx;
         final int to = lyricHighlighted;
-        if (from == to && lyricsView.length() > 0) return;
+        if (from == to) return;
         lyricShownIdx = to;
-        if (lyricFade != null) lyricFade.cancel();
-        if (from == -2 || !ValueAnimator.areAnimatorsEnabled()) {
-            paintLyrics(from, to, 1f);
-        } else {
-            lyricFade = android.animation.ValueAnimator.ofFloat(0f, 1f);
-            lyricFade.setDuration(260L);
-            lyricFade.addUpdateListener(a -> paintLyrics(from, to, (float) a.getAnimatedValue()));
-            lyricFade.start();
+        final boolean instant = from == -2 || !ValueAnimator.areAnimatorsEnabled();
+        for (int i = 0; i < lyricsCol.getChildCount(); i++) {
+            View tv = lyricsCol.getChildAt(i);
+            float a = i == to ? 1f : (Math.abs(i - to) == 1 && to >= 0 ? 0.5f : 0.34f);
+            float sc = i == to ? 1f : 0.92f;
+            boolean near = (from >= 0 && Math.abs(i - from) <= 1)
+                    || (to >= 0 && Math.abs(i - to) <= 1);
+            tv.animate().cancel();
+            if (instant || !near) {
+                tv.setAlpha(a);
+                tv.setScaleX(sc);
+                tv.setScaleY(sc);
+            } else {
+                tv.animate().alpha(a).scaleX(sc).scaleY(sc).setDuration(320L)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                        .start();
+            }
         }
-        if (to >= 0) {
-            scheduleLyricsScroll(to, 0);
-        }
+        if (to >= 0) scheduleLyricsScroll(to, 0, instant);
     }
 
-    /** Scrolls the lyric block so line {@code idx} sits a third down. Waits
-     *  for a layout (re-applying/reparenting lyrics invalidates it, and the
-     *  old getLayout() gate silently dropped the jump — the sheet stayed
-     *  at the top after reopening the pane). Big jumps land instantly
-     *  instead of travelling through the whole block. */
-    private void scheduleLyricsScroll(int idx, int attempt) {
-        if (lyricsScroll == null || lyricsView == null) return;
-        lyricsScroll.post(() -> {
-            if (lyricsScroll == null || lyricsView == null) return;
-            android.text.Layout layout = lyricsView.getLayout();
-            if (layout == null || layout.getLineCount() == 0) {
+    /** Glides the block so line {@code idx} sits a third down. Waits for
+     *  layout (re-parenting invalidates it); big jumps land instantly. */
+    private void scheduleLyricsScroll(int idx, int attempt, boolean instant) {
+        if (lyricsScroll == null || lyricsCol == null) return;
+        lyricsScroll.postDelayed(() -> {
+            if (lyricsScroll == null || lyricsCol == null
+                    || idx >= lyricsCol.getChildCount()) return;
+            View line = lyricsCol.getChildAt(idx);
+            if (line.getHeight() == 0 || lyricsScroll.getHeight() == 0) {
                 if (attempt < 90 && isAttachedToWindow()) {
-                    scheduleLyricsScroll(idx, attempt + 1);
+                    scheduleLyricsScroll(idx, attempt + 1, instant);
                 }
                 return;
             }
-            // Map the lyric index to a layout line via its char offset, so
-            // wrapped lines above it don't skew the target.
-            int offset = 0;
-            for (int i = 0; i < idx && i < lyricLines.size(); i++) {
-                offset += lyricLines.get(i).length() + 1;
-            }
-            if (offset > lyricsView.length()) offset = lyricsView.length();
-            int top = layout.getLineTop(layout.getLineForOffset(offset));
-            int target = Math.max(0, top - lyricsScroll.getHeight() / 3);
-            if (Math.abs(target - lyricsScroll.getScrollY())
-                    > Math.max(1, lyricsScroll.getHeight())) {
+            int target = Math.max(0, line.getTop() - lyricsScroll.getHeight() / 3);
+            int cur = lyricsScroll.getScrollY();
+            if (lyricScrollAnim != null) lyricScrollAnim.cancel();
+            if (instant || Math.abs(target - cur) > lyricsScroll.getHeight() * 1.5f) {
                 lyricsScroll.scrollTo(0, target);
-            } else {
-                lyricsScroll.smoothScrollTo(0, target);
+                return;
             }
-        });
-    }
-
-    private static int mixAlpha(int a0, int a1, float t) {
-        return (int) (a0 + (a1 - a0) * t);
-    }
-
-    private void paintLyrics(int from, int to, float t) {
-        final int dim = 0x66, lit = 0xFF;
-        android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder();
-        for (int i = 0; i < lyricLines.size(); i++) {
-            int start = b.length();
-            b.append(lyricLines.get(i)).append("\n");
-            int a;
-            if (i == to) a = mixAlpha(from == to ? lit : dim, lit, t);
-            else if (i == from) a = mixAlpha(lit, dim, t);
-            else a = dim;
-            b.setSpan(new android.text.style.ForegroundColorSpan((a << 24) | 0xFFFFFF),
-                    start, b.length(), android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-        }
-        lyricsView.setText(b);
+            lyricScrollAnim = ValueAnimator.ofInt(cur, target);
+            lyricScrollAnim.setDuration(460L);
+            lyricScrollAnim.setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f));
+            lyricScrollAnim.addUpdateListener(a ->
+                    lyricsScroll.scrollTo(0, (int) a.getAnimatedValue()));
+            lyricScrollAnim.start();
+        }, attempt == 0 ? 0L : 16L);
     }
 
 

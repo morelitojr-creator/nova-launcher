@@ -82,8 +82,7 @@ public final class FloatToolsService extends Service {
     private boolean ensureFloating() {
         if (floating && ws != null) return true;
         if (wm == null) return false;
-        Context ctx = HomeActivity.currentActivity;
-        if (ctx == null) ctx = this;
+        Context ctx = new android.view.ContextThemeWrapper(this, R.style.Theme_Nova);
         final Context viewContext = ctx;
         ws = new NovaWorkspace(viewContext, v -> NovaTheme.dp(viewContext, v));
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
@@ -164,12 +163,12 @@ public final class FloatToolsService extends Service {
         setSurfaceFocusable(false);
         boolean anyInvalid = false;
         if (!floating || ws == null || wm == null) return;
-        Map<String, Rect> rects = ws.floatTouchRects();
-        if (rects.isEmpty()) {
+        if (!ws.hasWindows()) {
             removeAllTouchViews();
             if (hadWindows) unfloat();
             return;
         }
+        Map<String, Rect> rects = ws.floatTouchRects();
         hadWindows = true;
         for (String key : new ArrayList<>(touchViews.keySet())) {
             if (!rects.containsKey(key)) {

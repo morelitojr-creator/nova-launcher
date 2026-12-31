@@ -7,11 +7,17 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <intent><action android:name="org.adw.launcher.THEMES" /></intent>
+        <intent><action android:name="com.novalauncher.THEME" /></intent>
+        <intent><action android:name="com.gau.go.launcherex.theme" /></intent>
+        <intent><action android:name="org.adw.launcher.icons.ACTION_PICK_ICON" /></intent>
         <!-- Optional privileged helper; NOVA only looks for it, it is never bundled. -->
         <package android:name="moe.shizuku.privileged.api" />
     </queries>
 
-    <!-- No internet, storage, camera or account access. Wi-Fi and Bluetooth state are read-only.
+    <!-- Permissions match the shipped tools: network for TabCast signaling and the
+         web/music panes, storage read for the Files pane, mic only for keyboard voice
+         typing (asked at runtime). Wi-Fi and Bluetooth state are read-only.
          WRITE_SETTINGS is used only for the brightness slider and auto-rotate tile.
          Dynamic Island notification access is separately granted by the user in Android settings. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -23,6 +29,8 @@
          reboot, and the battery-optimization exemption the user can allow from NOVA Settings. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Quiet foreground service that keeps navigation and the island from being reaped. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -30,11 +38,9 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- WebRTC in the TabCast tool needs to see the active network. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Self-update: downloaded APK is handed to the system installer after
-         the user's tap; Android asks for the unknown-apps grant separately. -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <!-- Quick Controls volume slider (normal permission). -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -43,43 +49,58 @@
     <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
     <!-- NOVA Keys voice typing (in-keyboard speech recognition); asked at runtime. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <!-- Only NOVA's own signed components may ask NavService for Back/Home/Recents. -->
     <permission
-        android:name="com.novaos.launcher.permission.NAV_COMMAND"
+        android:name="com.novaos.lite.permission.NAV_COMMAND"
         android:protectionLevel="signature" />
-    <uses-permission android:name="com.novaos.launcher.permission.NAV_COMMAND" />
-    <application
+    <uses-permission android:name="com.novaos.lite.permission.NAV_COMMAND" />
+    <application android:requestLegacyExternalStorage="true"
         android:name=".NovaApp"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/Theme.Nova">
 
-        <provider
-            android:name=".UpdateApkProvider"
-            android:authorities="com.novaos.launcher.updates"
-            android:exported="true"
-            android:grantUriPermissions="true" />
-
         <activity
-            android:name=".HomeActivity"
+            android:name=".LiteActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:resizeableActivity="true"
-            android:stateNotNeeded="true"
-            android:windowSoftInputMode="adjustResize|stateHidden">
-            <!-- Lets Android offer NOVA Launcher as a home app. -->
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.HOME" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-            <!-- Lets you also open it like a normal app from your current launcher. -->
+            android:theme="@style/Theme.Nova">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- NOVA Home: the lightweight default launcher. LiteActivity remains the setup entry. -->
+        <activity
+            android:name=".LauncherActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:alwaysRetainTaskState="true"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustResize|stateAlwaysHidden"
+            android:theme="@style/Theme.Nova">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".HomeSettingsActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Nova" />
+        <activity
+            android:name=".WallpaperActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Nova" />
 
         <!-- Optional: the NOVA navigation bar. Does nothing until you enable it in Settings > Accessibility. -->
         <service
@@ -116,6 +137,19 @@
             android:name=".FloatToolsService"
             android:exported="false" />
         <service
+            android:name=".TouchLockService"
+            android:exported="false" />
+        <!-- System-wide ad blocker: local VPN carrying DNS traffic only.
+             Runs only after the user grants the VPN consent dialog. -->
+        <service
+            android:name=".AdBlockVpnService"
+            android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
+        <service
             android:name=".MusicPlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
@@ -132,9 +166,27 @@
         <receiver
             android:name=".TimerDoneReceiver"
             android:exported="false" />
+        <receiver
+            android:name=".FocusScheduleReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".ReminderReceiver"
+            android:exported="false" />
         <activity
             android:name=".AlarmActivity"
             android:exported="false"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true" />
+        <activity
+            android:name=".FocusTaskActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true" />
+        <activity
+            android:name=".TextLockActivity"
+            android:exported="true"
             android:excludeFromRecents="true"
             android:showWhenLocked="true"
             android:turnScreenOn="true" />
@@ -145,9 +197,14 @@
         <!-- Nova mini-apps opened fullscreen, like real Android apps. -->
         <activity
             android:name=".NovaAppActivity"
-            android:exported="false" />
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|uiMode"
+            android:theme="@style/Theme.Nova" />
 
         <!-- Microphone-permission trampoline for in-keyboard voice typing. -->
+        <activity android:name=".UpdateInstallActivity" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true" />
         <activity
             android:name=".VoiceActivity"
             android:exported="false"
@@ -166,18 +223,7 @@
         <!-- NOVA Keys: the docked glass keyboard. Suggestions come from a bundled
              English+Taglish word list plus words learned on-device; password fields
              are never learned from. Voice typing uses the system recognizer. -->
-        <service
-            android:name=".NovaImeService"
-            android:label="@string/ime_label"
-            android:permission="android.permission.BIND_INPUT_METHOD"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.view.InputMethod" />
-            </intent-filter>
-            <meta-data
-                android:name="android.view.im"
-                android:resource="@xml/method" />
-        </service>
+        
 
         <!-- Auto-starts the over-apps island after reboot when its toggle is on. On Vivo this
              also needs NOVA allowed under Auto-start in i Manager, or Funtouch blocks it. -->
@@ -195,6 +241,19 @@
             android:name=".IslandKeepAliveJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <service
+            android:name=".NovaImeService"
+            android:label="@string/ime_label"
+            android:permission="android.permission.BIND_INPUT_METHOD"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/method" />
+        </service>
 
         <!-- Silent foreground service: keeps the process (and therefore the accessibility
              navigation overlays and the over-apps island) alive on aggressive OEM builds. -->

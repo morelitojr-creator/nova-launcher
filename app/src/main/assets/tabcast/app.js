@@ -7,6 +7,8 @@ let peer, conn, call, controlOn = false, videoOn = false, accepted = false, loca
 // accepted automatically, even with NOVA in the background. Trust persists
 // in localStorage so a page reload / service restart re-arms it.
 let wantLive = false, trustedPeer = null, autoAcceptNext = false, explicitStop = false;
+const AUTO = !!window.NovaTabCast;
+let npeer, nslot = 0, nretry;
 let pcState = 'new', peerRetryDelay = 2000, mediaDeadTimer = null;
 
 const store = {
@@ -117,52 +119,8 @@ function doAccept(c, reconnect) {
   bridge('waiting', $('from').textContent || '', true);
 }
 
-function listen() {
-  clearTimeout(retry);
-  peer?.destroy();
-  store.set('code', code);
-  $('code').textContent = code;
-  status('', wantLive ? 'Reconnecting to signaling…' : 'Connecting to signaling server…');
-  const p = (peer = new Peer('tabcast-' + code, TABCAST_PEER_OPTIONS));
-  p.on('open', () => {
-    if (peer !== p) return;
-    peerRetryDelay = 2000; clearTimeout(retry);
-    if (wantLive) {
-      status('wait', 'Connection lost. Waiting for TabCast to reconnect…');
-      bridge('lost', '', true);
-    } else if (!accepted) {
-      status('wait', 'Ready. Waiting for the extension…');
-      bridge('ready', code, false);
-    }
-  });
-  p.on('disconnected', () => {
-    if (peer !== p || p.destroyed) return;
-    status('wait', 'Signaling disconnected. Reconnecting…');
-    bridge(wantLive ? 'lost' : 'waiting', '', wantLive);
-    clearTimeout(retry);
-    retry = setTimeout(() => {
-      if (peer !== p || p.destroyed) return;
-      if (p.disconnected) {
-        try { p.reconnect(); } catch {}
-        clearTimeout(retry);
-        retry = setTimeout(() => { if (peer === p && p.disconnected) listen(); }, 6000);
-      }
-    }, 1500);
-  });
-  p.on('error', (e) => {
-    if (peer !== p) return;
-    status('error', e.type === 'unavailable-id' ? 'Code is in use (another tab open?). Retrying…' : 'Connection problem (' + e.type + '). Retrying…');
-    bridge(wantLive ? 'lost' : 'waiting', '', wantLive);
-    clearTimeout(retry);
-    const delay = peerRetryDelay;
-    peerRetryDelay = Math.min(peerRetryDelay * 2, 30000);
-    retry = setTimeout(() => {
-      if (peer !== p) return;
-      if (p.destroyed || !p.open) listen();
-      else if (p.disconnected) { try { p.reconnect(); } catch {} }
-    }, delay);
-  });
-  p.on('connection', (c) => {
+function onConn(c, near) {
+  c.__near = near;
     if (conn) { c.on('open', () => { c.send({ type: 'reject' }); setTimeout(() => c.close(), 300); }); return; }
     conn = c;
     c.on('close', () => {
@@ -177,6 +135,8 @@ function listen() {
         $('from').textContent = d.title || 'a Chrome tab';
         if (wantLive && (c.peer === trustedPeer || autoAcceptNext)) {
           doAccept(c, true);
+        } else if (AUTO && c.__near && d.auto) {
+          doAccept(c, false);
         } else {
           show('ask'); status('wait', 'Connection request');
           bridge('request', d.title || 'a Chrome tab', false);
@@ -187,8 +147,9 @@ function listen() {
       if (d.type === 'control') renderControl(!!d.on);
       if (d.type === 'bye') reset('Stream ended. Ready for another.');
     });
-  });
-  p.on('call', (m) => {
+  }
+
+function onCall(m) {
     if (!accepted || !conn || m.peer !== conn.peer || call) return m.close();
     call = m;
     m.on('stream', (stream) => {
@@ -236,6 +197,77 @@ function listen() {
         reset('Connection failed. Waiting for TabCast to reconnect…', true);
       }
     });
+  }
+
+function listen() {
+  clearTimeout(retry);
+  peer?.destroy();
+  store.set('code', code);
+  $('code').textContent = code;
+  status('', wantLive ? 'Reconnecting to signaling…' : 'Connecting to signaling server…');
+  const p = (peer = new Peer('tabcast-' + code, TABCAST_PEER_OPTIONS));
+  p.on('open', () => {
+    if (peer !== p) return;
+    peerRetryDelay = 2000; clearTimeout(retry);
+    if (wantLive) {
+      status('wait', 'Connection lost. Waiting for TabCast to reconnect…');
+      bridge('lost', '', true);
+    } else if (!accepted) {
+      status('wait', 'Ready. Waiting for the extension…');
+      bridge('ready', code, false);
+    }
+  });
+  p.on('disconnected', () => {
+    if (peer !== p || p.destroyed) return;
+    status('wait', 'Signaling disconnected. Reconnecting…');
+    bridge(wantLive ? 'lost' : 'waiting', '', wantLive);
+    clearTimeout(retry);
+    retry = setTimeout(() => {
+      if (peer !== p || p.destroyed) return;
+      if (p.disconnected) {
+        try { p.reconnect(); } catch {}
+        clearTimeout(retry);
+        retry = setTimeout(() => { if (peer === p && p.disconnected) listen(); }, 6000);
+      }
+    }, 1500);
+  });
+  p.on('error', (e) => {
+    if (peer !== p) return;
+    status('error', e.type === 'unavailable-id' ? 'Code is in use (another tab open?). Retrying…' : 'Connection problem (' + e.type + '). Retrying…');
+    bridge(wantLive ? 'lost' : 'waiting', '', wantLive);
+    clearTimeout(retry);
+    const delay = peerRetryDelay;
+    peerRetryDelay = Math.min(peerRetryDelay * 2, 30000);
+    retry = setTimeout(() => {
+      if (peer !== p) return;
+      if (p.destroyed || !p.open) listen();
+      else if (p.disconnected) { try { p.reconnect(); } catch {} }
+    }, delay);
+  });
+  p.on('connection', (c) => onConn(c, false));
+  p.on('call', onCall);
+}
+
+// Nearby rendezvous peer: lets the extension find this phone with no code and
+// connect without a prompt. Only runs when hosted by the TabCast service.
+async function listenNear() {
+  clearTimeout(nretry);
+  if (!AUTO) return;
+  try { npeer?.destroy(); } catch {}
+  let ids;
+  try { ids = await tabcastNearIds(); } catch { nretry = setTimeout(listenNear, 10000); return; }
+  const p = (npeer = new Peer(ids[nslot % ids.length], TABCAST_PEER_OPTIONS));
+  p.on('connection', (c) => onConn(c, true));
+  p.on('call', onCall);
+  p.on('disconnected', () => {
+    if (npeer !== p || p.destroyed) return;
+    try { p.reconnect(); } catch {}
+  });
+  p.on('error', (e) => {
+    if (npeer !== p) return;
+    if (e.type === 'unavailable-id') nslot++;
+    clearTimeout(nretry);
+    nretry = setTimeout(listenNear, e.type === 'unavailable-id' ? 400 : 8000);
   });
 }
 
@@ -337,6 +369,7 @@ document.addEventListener('visibilitychange', () => {
   if (accepted && audio.srcObject && audio.paused) audio.play().catch(() => {});
 });
 window.addEventListener('online', () => {
+  try { if (AUTO && !npeer?.open) listenNear(); } catch {}
   try {
     if (!peer || peer.destroyed || !peer.open) listen();
     else if (peer.disconnected) peer.reconnect();
@@ -365,6 +398,7 @@ window.__tabcastHealth = () => {
   ].join('|');
 };
 window.__tabCastRecover = () => {
+  try { if (AUTO && (!npeer || npeer.destroyed || (!npeer.open && !npeer.disconnected))) listenNear(); } catch {}
   try {
     if (!peer || peer.destroyed || (!peer.open && !peer.disconnected)) listen();
     else if (peer.disconnected) peer.reconnect();
@@ -381,3 +415,4 @@ window.__tabCastRecover = () => {
 };
 window.__tabCastBye = () => { try { conn?.send({ type: 'bye' }); } catch {} };
 listen();
+listenNear();

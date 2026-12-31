@@ -10,9 +10,18 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.hardware.SensorManager;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorEvent;
+import android.hardware.Sensor;
 import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Handler;
@@ -34,6 +43,15 @@ import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.net.Uri;
+import android.widget.ProgressBar;
+import android.media.AudioManager;
+import android.hardware.camera2.CameraManager;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraAccessException;
+import android.content.res.Configuration;
+import android.net.wifi.WifiManager;
+import android.bluetooth.BluetoothAdapter;
 
 import java.util.ArrayList;
 
@@ -58,6 +76,9 @@ public final class IslandOverlayService extends Service {
     private FrameLayout.LayoutParams islandChildLp;
     private LinearLayout island;
     private ImageView islandIcon;
+    private LinearLayout islandFavRow;
+    private final java.util.LinkedHashMap<String, LinearLayout> qcFavRoots = new java.util.LinkedHashMap<>();
+    private String qcFavKey = "";
     private LinearLayout islandLabels;
     private TextView islandTitle, islandDetail;
     private ImageView islandArt;
@@ -71,15 +92,46 @@ public final class IslandOverlayService extends Service {
     private LinearLayout islandSeekRow;
     private SeekBar islandSeek;
     private LinearLayout islandCustomRow;
+    private LinearLayout islandRecRow;
+    private TextView islandRecTimer;
+    private ImageView islandRecDot;
+    private ImageView islandRecPause;
+    private android.widget.ScrollView qcSection;
+    private LinearLayout qcTilesBox;
+    private SeekBar qcBrightnessBar;
+    private LinearLayout qcVolumeRow;
+    private SeekBar qcVolumeBar;
+    private TextView qcMoreBtn;
+    private boolean qcInlineMore;
+    private boolean qcInlineShown;
+    private boolean qcSliderDragging;
+    private String qcOrderKey;
+    private final java.util.Map<String, LinearLayout> qcTileRoots = new java.util.HashMap<>();
+    private final java.util.Set<String> qcBusy = new java.util.LinkedHashSet<>();
+    private CameraManager qcCam;
+    private String qcTorchId;
+    private volatile boolean qcTorchOn;
+    private final CameraManager.TorchCallback qcTorchCb = new CameraManager.TorchCallback() {
+        @Override public void onTorchModeChanged(String id, boolean enabled) {
+            if (id != null && id.equals(qcTorchId)) {
+                qcTorchOn = enabled;
+                if (islandExpanded) refreshQcTiles();
+            }
+        }
+    };
     private android.widget.HorizontalScrollView islandCustomScroll;
     private android.widget.FrameLayout islandCustomWrap;
-    private View islandCustomFadeL;
     private LinearLayout islandMusicRow;
+    private LinearLayout islandMainRow;
+    private ChargingWaveView chargingWave;
+    private ChargingWaterDrawable chargingWater;
     private ImageView islandHeroArt, islandHeroIcon;
     private TextView islandHeroTitle, islandHeroLine;
     private TextView islandHeroPrev, islandHeroNext;
     private View islandHeroDot;
     private GradientDrawable adaptiveTint;
+    private ChargeRingDrawable chargingGlow;
+    private ValueAnimator chargingPulse;
     private ValueAnimator adaptiveAnimator;
     private int adaptiveTop;
     private int adaptiveBottom;
@@ -123,6 +175,7 @@ public final class IslandOverlayService extends Service {
     private boolean qcOpenPhase;
     private boolean qcRevealed;
     private boolean qcCardShown;
+    private volatile boolean qcActivityOpen;
     private boolean qcScrubbing;
     private float qcScrubProgress;
     private boolean qcDragTouch;
@@ -140,12 +193,26 @@ public final class IslandOverlayService extends Service {
     private Runnable qcOpenTimeout;
 
     /** Called by QuickControlsActivity when it goes away without a morph close. */
+    static void notifyQcActivityOpened() {
+        IslandOverlayService s = instance;
+        if (s != null) {
+            s.qcActivityOpen = true;
+            s.handler.post(s.syncTouch);
+            s.render();
+        }
+    }
+
     static void notifyQcActivityClosed() {
         IslandOverlayService s = instance;
         if (s != null) s.onQcActivityGone();
     }
 
     private void onQcActivityGone() {
+        qcActivityOpen = false;
+        // Plain (non-morph) QC close lands here: re-render immediately or the
+        // island stays GONE until the next broadcast/touch happens to render.
+        handler.post(syncTouch);
+        handler.post(this::render);
         if (!qcMorphActive) return;
         qcPhaseGen++;
         qcSpringbackPending = false;
@@ -182,6 +249,10 @@ public final class IslandOverlayService extends Service {
         }
         qcSheet.set(rect);
         qcSheetTopMargin = rect.top;
+        // Card already shown: the island stays hidden and simply tracks
+        // QC's current size (expand/retract) so the close morph starts
+        // from the right rect. No morph restart, no re-crossfade.
+        if (qcCardShown) return;
         int curW = islandChildLp != null && islandChildLp.width > 0
                 ? islandChildLp.width : (island != null ? island.getWidth() : 0);
         int curH = islandChildLp != null && islandChildLp.height > 0
@@ -220,7 +291,29 @@ public final class IslandOverlayService extends Service {
     private View islandRestore;
     private final Runnable collapseIsland = () -> setIslandExpanded(false);
     private int batteryPercent = -1;
+    private int batteryVoltageMv = -1;
+    private int batteryTempTenths = Integer.MIN_VALUE;
+    private int batteryCurrentMa;
     private boolean charging;
+    private boolean chargeSeen;
+
+    /** Plugging in: a ring of green particles bursts off the island, the water splashes, one tick. */
+    private void onPlugIn() {
+        if (island == null || Motion.isPowerSaver()) return;
+        handler.post(() -> {
+            // come out of the bezel, then ripple the screen from the island
+            TouchFx.tick(island, true);
+            if (chargingWater != null) chargingWater.splash();
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            final float iy = restingTop(true) + mergedIslandSize() / 2f;
+            RippleWave.playOverlay(IslandOverlayService.this, dm.widthPixels / 2f, dm.heightPixels / 2f, 0xFF2FBE6B,
+                    () -> ChargeOrb.show(IslandOverlayService.this, iy));
+        });
+    }
+
+    private boolean batteryLow() {
+        return batteryPercent >= 0 && batteryPercent <= 15 && !charging;
+    }
     private int islandCycle;
     private boolean islandCycleDirty;
     private String islandKind = "battery";
@@ -249,20 +342,18 @@ public final class IslandOverlayService extends Service {
     private final BroadcastReceiver batteryReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             updateBattery(i);
-            if (islandMerged && (batteryPercent != mergedBattery || charging != mergedCharging)) {
-                setIslandMerged(false);
-            }
             render();
         }
     };
     private final BroadcastReceiver islandReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
-            if (islandMerged && mergedContentChanged()) setIslandMerged(false);
             render();
         }
     };
 
-    /** Called by HomeActivity so the overlay does not duplicate the home-screen island. */
+    /** Main's HomeActivity calls this so the overlay does not duplicate its
+     *  home-screen island. Lite's home draws no island, so nothing calls it
+     *  here and the overlay island stays up on the home screen. */
     public static void setHomeVisible(boolean visible) {
         homeVisible = visible;
         IslandOverlayService service = instance;
@@ -301,6 +392,9 @@ public final class IslandOverlayService extends Service {
         super.onCreate();
         qcOpenTimeout = () -> {
             if (!qcMorphActive || qcCardShown) return;
+            // Activity is alive and will finish the morph via its draw listener;
+            // only land the island back if the activity never actually opened.
+            if (qcActivityOpen) { handler.postDelayed(qcOpenTimeout, 4500L); return; }
             qcPhaseGen++;
             qcSpringbackPending = false;
             qcMorphActive = false;
@@ -318,7 +412,11 @@ public final class IslandOverlayService extends Service {
         };
         running = true;
         instance = this;
-        Motion.setPowerSaver(QuickControls.batterySaver(this));
+        Motion.sync(this);
+        findQcTorch();
+        if (qcCam != null && qcTorchId != null) {
+            try { qcCam.registerTorchCallback(qcTorchCb, handler); } catch (RuntimeException ignored) { }
+        }
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         updateBattery(registerReceiver(batteryReceiver,
                 new IntentFilter(Intent.ACTION_BATTERY_CHANGED)));
@@ -358,11 +456,18 @@ public final class IslandOverlayService extends Service {
         handler.removeCallbacks(collapseIsland);
         handler.removeCallbacks(mergeIsland);
         if (islandEqAnimator != null) islandEqAnimator.cancel();
+        if (chargingPulse != null) chargingPulse.cancel();
+        if (chargingGlow != null) chargingGlow.setActive(false);
+        if (iconAnim != null) { iconAnim.cancel(); iconAnim = null; }
+        if (chargingWater != null) chargingWater.setActive(false);
         releaseEqVisualizer();
         if (receiversRegistered) {
             try { unregisterReceiver(batteryReceiver); } catch (RuntimeException ignored) { }
             try { unregisterReceiver(islandReceiver); } catch (RuntimeException ignored) { }
             receiversRegistered = false;
+        }
+        if (qcCam != null && qcTorchId != null) {
+            try { qcCam.unregisterTorchCallback(qcTorchCb); } catch (RuntimeException ignored) { }
         }
         removeIsland();
         super.onDestroy();
@@ -384,6 +489,7 @@ public final class IslandOverlayService extends Service {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        lp.x = islandXOffset();
         lp.y = 0;
         islandLp = lp;
         return lp;
@@ -440,9 +546,134 @@ public final class IslandOverlayService extends Service {
         handler.post(syncTouch);
     }
 
+    /** Pulsing green ring + soft green spot-shadow halo while charging. */
+    private String iconAnimKind = "";
+    private android.animation.Animator iconAnim;
+
+    /** Each kind gets its own idle motion on the island icon: the bolt
+     *  pulses, the note sways, the bell rings, the timer swings, the dot blinks. */
+    private void syncIconAnim(String kind) {
+        if (islandIcon == null) return;
+        String k = kind == null ? "" : kind;
+        if (k.equals(iconAnimKind) && iconAnim != null) return;
+        iconAnimKind = k;
+        if (iconAnim != null) { iconAnim.cancel(); iconAnim = null; }
+        islandIcon.setRotation(0f);
+        islandIcon.setScaleX(1f);
+        islandIcon.setScaleY(1f);
+        islandIcon.setTranslationY(0f);
+        if (Motion.isPowerSaver() || !ValueAnimator.areAnimatorsEnabled()) return;
+        android.animation.ObjectAnimator a;
+        android.animation.PropertyValuesHolder sx, sy, rot, ty;
+        switch (k) {
+            case "charging":
+                sx = android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.22f);
+                sy = android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.22f);
+                a = android.animation.ObjectAnimator.ofPropertyValuesHolder(islandIcon, sx, sy);
+                a.setDuration(620L);
+                a.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+                break;
+            case "music":
+                rot = android.animation.PropertyValuesHolder.ofFloat(View.ROTATION, -12f, 12f);
+                ty = android.animation.PropertyValuesHolder.ofFloat(View.TRANSLATION_Y, dp(1), -dp(2));
+                a = android.animation.ObjectAnimator.ofPropertyValuesHolder(islandIcon, rot, ty);
+                a.setDuration(520L);
+                a.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+                break;
+            case "notification": {
+                rot = android.animation.PropertyValuesHolder.ofKeyframe(View.ROTATION,
+                        android.animation.Keyframe.ofFloat(0f, 0f),
+                        android.animation.Keyframe.ofFloat(0.04f, -20f),
+                        android.animation.Keyframe.ofFloat(0.09f, 18f),
+                        android.animation.Keyframe.ofFloat(0.14f, -14f),
+                        android.animation.Keyframe.ofFloat(0.19f, 10f),
+                        android.animation.Keyframe.ofFloat(0.24f, -5f),
+                        android.animation.Keyframe.ofFloat(0.3f, 0f),
+                        android.animation.Keyframe.ofFloat(1f, 0f));
+                a = android.animation.ObjectAnimator.ofPropertyValuesHolder(islandIcon, rot);
+                a.setDuration(3400L);
+                a.setRepeatMode(ValueAnimator.RESTART);
+                a.setInterpolator(new android.view.animation.LinearInterpolator());
+                a.setRepeatCount(ValueAnimator.INFINITE);
+                a.start();
+                iconAnim = a;
+                return;
+            }
+            case "timer":
+                rot = android.animation.PropertyValuesHolder.ofFloat(View.ROTATION, -14f, 14f);
+                a = android.animation.ObjectAnimator.ofPropertyValuesHolder(islandIcon, rot);
+                a.setDuration(900L);
+                a.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+                break;
+            case "battery_low": {
+                rot = android.animation.PropertyValuesHolder.ofKeyframe(View.ROTATION,
+                        android.animation.Keyframe.ofFloat(0f, 0f),
+                        android.animation.Keyframe.ofFloat(0.05f, -14f),
+                        android.animation.Keyframe.ofFloat(0.1f, 14f),
+                        android.animation.Keyframe.ofFloat(0.15f, -10f),
+                        android.animation.Keyframe.ofFloat(0.2f, 10f),
+                        android.animation.Keyframe.ofFloat(0.27f, 0f),
+                        android.animation.Keyframe.ofFloat(1f, 0f));
+                a = android.animation.ObjectAnimator.ofPropertyValuesHolder(islandIcon, rot);
+                a.setDuration(2600L);
+                a.setInterpolator(new android.view.animation.LinearInterpolator());
+                a.setRepeatMode(ValueAnimator.RESTART);
+                a.setRepeatCount(ValueAnimator.INFINITE);
+                a.start();
+                iconAnim = a;
+                return;
+            }
+            case "recording":
+                a = android.animation.ObjectAnimator.ofFloat(islandIcon, View.ALPHA, 1f, 0.35f);
+                a.setDuration(650L);
+                break;
+            default:
+                sx = android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.1f);
+                sy = android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.1f);
+                a = android.animation.ObjectAnimator.ofPropertyValuesHolder(islandIcon, sx, sy);
+                a.setDuration(1700L);
+                a.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+        }
+        a.setRepeatMode(ValueAnimator.REVERSE);
+        a.setRepeatCount(ValueAnimator.INFINITE);
+        a.start();
+        iconAnim = a;
+    }
+
+    private void updateChargingGlow(boolean active) {
+        if (chargingGlow == null) return;
+        if (island != null) {
+            island.setElevation(active ? dp(18) : dp(16));
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                island.setOutlineSpotShadowColor(active ? 0xB32FBE6B : 0xFF000000);
+            }
+        }
+        chargingGlow.setActive(active);
+    }
+
+    private boolean islandExpandUp() {
+        return getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("island_expand_up", true);
+    }
+
+    private boolean islandCircle() {
+        return getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("island_circle", false);
+    }
+
+    /** Horizontal island offset in px: pref island_x -1 (left), 0 (center), 1 (right). */
+    private int islandXOffset() {
+        int step = getSharedPreferences(PREFS, MODE_PRIVATE).getInt("island_x", 0);
+        if (step < -1) step = -1;
+        if (step > 1) step = 1;
+        return dp(step * 72);
+    }
+
+    private int mergedIslandSize() {
+        return dp(islandCircle() ? 38 : 34);
+    }
+
     /** Resting top margin of the island inside its window: below the camera, or up in the bezel. */
     private int restingTop(boolean merged) {
-        return merged ? Math.max(0, (cutoutTop() - dp(44)) / 2) : cutoutTop() + dp(6);
+        return merged ? Math.max(0, (cutoutTop() - mergedIslandSize()) / 2) : cutoutTop() + dp(18);
     }
 
     /**
@@ -467,10 +698,10 @@ public final class IslandOverlayService extends Service {
             }
             return;
         }
-        boolean hiddenMode = isIslandHidden() && !homeVisible && !movieMode;
+        boolean hiddenMode = isIslandHidden() && !homeVisible && !movieMode && !qcActivityOpen;
         // On the home screen this island is GONE (shown=false) and the home
         // island takes the taps; over other apps this touch window is the target.
-        boolean shown = !hiddenMode && !movieMode
+        boolean shown = !hiddenMode && !movieMode && !qcCardShown && !qcActivityOpen
                 && island.getVisibility() == View.VISIBLE
                 && island.getWidth() > 0 && island.getHeight() > 0 && !morphing;
         int w = 1;
@@ -480,27 +711,106 @@ public final class IslandOverlayService extends Service {
         if (hiddenMode) {
             w = dp(96);
             h = dp(30);
-            y = cutoutTop() + dp(6);
+            y = cutoutTop() + dp(18);
             touchable = true;
         } else if (shown && islandChildLp != null) {
             w = island.getWidth();
             h = island.getHeight();
             y = islandChildLp.topMargin;
+            if (islandMerged) {
+                // Generous hit area around the bezel circle: the visible
+                // circle is cropped by the screen top, so an exact-size
+                // window is nearly impossible to grab reliably.
+                w = Math.max(w, dp(84));
+                h = Math.max(h, dp(56));
+                y = Math.max(0, y - dp(9));
+            }
             touchable = true;
         }
         WindowManager.LayoutParams lp = islandTouchLp;
         int flags = touchable
                 ? lp.flags & ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                 : lp.flags | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-        if (lp.width == w && lp.height == h && lp.y == y && lp.flags == flags) return;
+        int x = islandXOffset() - Math.round(recShift);
+        if (lp.width == w && lp.height == h && lp.y == y && lp.x == x && lp.flags == flags) return;
         lp.width = w;
         lp.height = h;
         lp.y = y;
+        lp.x = x;
         lp.flags = flags;
         try { wm.updateViewLayout(islandTouch, lp); } catch (RuntimeException ignored) { }
     }
 
     /** Height of the display cutout so the floating island never covers the camera. */
+    /** On-screen bounds of the island pill, or null while it isn't laid out or is hidden. */
+    /** True when (px,py) is inside the island touch window (pill, expanded
+     *  QC sheet, or the generous merged hit area). Used to keep the
+     *  hold-anywhere menu from firing on island/QC touches. */
+    static boolean pointInIslandTouch(float px, float py) {
+        IslandOverlayService s = instance;
+        if (s == null || s.islandTouchLp == null || s.islandTouch == null
+                || s.islandTouch.getParent() == null) return false;
+        android.view.WindowManager.LayoutParams lp = s.islandTouchLp;
+        if ((lp.flags & android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0) {
+            return false;
+        }
+        float m = NovaTheme.dp(s, 10);
+        // Window gravity is TOP|CENTER_HORIZONTAL: lp.x is an offset from
+        // center, not the absolute left edge.
+        float left = (s.getResources().getDisplayMetrics().widthPixels - lp.width) / 2f + lp.x;
+        return px >= left - m && px <= left + lp.width + m
+                && py >= lp.y - m && py <= lp.y + lp.height + m;
+    }
+
+    static android.graphics.Rect islandBounds() {
+        IslandOverlayService s = instance;
+        if (s == null || s.island == null || s.island.getWidth() == 0
+                || s.island.getParent() == null
+                || s.island.getVisibility() != View.VISIBLE
+                || s.island.getAlpha() < 0.5f || s.qcMorphActive
+                || s.isIslandHidden()) return null;
+        int[] loc = new int[2];
+        s.island.getLocationOnScreen(loc);
+        return new android.graphics.Rect(loc[0], loc[1],
+                loc[0] + s.island.getWidth(), loc[1] + s.island.getHeight());
+    }
+
+    private float recShift;
+    private android.animation.ValueAnimator recShiftAnim;
+
+    /** Slides the island left so it and the recording pill sit centred as a pair. */
+    static void setRecordShift(float px) {
+        IslandOverlayService s = instance;
+        if (s != null) s.animateRecShift(px);
+    }
+
+    private void animateRecShift(float to) {
+        if (island == null || Math.abs(to - recShift) < 1f) return;
+        if (recShiftAnim != null) recShiftAnim.cancel();
+        recShiftAnim = android.animation.ValueAnimator.ofFloat(recShift, to);
+        recShiftAnim.setDuration(android.animation.ValueAnimator.areAnimatorsEnabled() ? 420L : 1L);
+        recShiftAnim.setInterpolator(to > recShift
+                ? new DecelerateInterpolator(1.8f)
+                : new android.view.animation.AccelerateDecelerateInterpolator());
+        recShiftAnim.addUpdateListener(a -> {
+            recShift = (float) a.getAnimatedValue();
+            if (island != null) island.setTranslationX(-recShift);
+        });
+        recShiftAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator animation) {
+                handler.removeCallbacks(syncTouch);
+                handler.post(syncTouch);
+            }
+        });
+        recShiftAnim.start();
+    }
+
+    /** True while the island is showing its expanded rows. */
+    static boolean islandIsExpanded() {
+        IslandOverlayService s = instance;
+        return s != null && s.islandExpanded;
+    }
+
     private int cutoutTop() {
         if (Build.VERSION.SDK_INT >= 30) {
             try {
@@ -514,6 +824,27 @@ public final class IslandOverlayService extends Service {
         return 0;
     }
 
+    private android.graphics.drawable.LayerDrawable islandLayers;
+    private boolean solidApplied;
+
+    /** Solid mode swaps the glass pane for an opaque black pill (no tint, no blur). */
+    private void applyIslandSurface() {
+        if (islandLayers == null) return;
+        boolean solid = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("island_solid", true);
+        if (solid == solidApplied) return;
+        solidApplied = solid;
+        if (solid) {
+            GradientDrawable black = new GradientDrawable();
+            black.setColor(0xFF000000);
+            black.setCornerRadius(dp(26));
+            islandLayers.setDrawable(0, black);
+        } else {
+            islandLayers.setDrawable(0, NovaTheme.panel(this, 26));
+        }
+        adaptiveTint.setAlpha(solid ? 0 : 255);
+        island.invalidate();
+    }
+
     private void buildIsland() {
         island = new LinearLayout(this);
         island.setOrientation(LinearLayout.VERTICAL);
@@ -521,9 +852,13 @@ public final class IslandOverlayService extends Service {
         adaptiveTint = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0, 0});
         adaptiveTint.setCornerRadius(dp(26));
-        island.setBackground(new android.graphics.drawable.LayerDrawable(
+        chargingGlow = new ChargeRingDrawable();
+        islandLayers = new android.graphics.drawable.LayerDrawable(
                 new android.graphics.drawable.Drawable[]{
-                        NovaTheme.panel(this, 26), adaptiveTint}));
+                        NovaTheme.panel(this, 26), adaptiveTint,
+                        chargingWater = new ChargingWaterDrawable(), chargingGlow});
+        island.setBackground(islandLayers);
+        solidApplied = false;
         NovaTheme.elevate(island, this, 16);
         island.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override public void getOutline(android.view.View v,
@@ -535,9 +870,16 @@ public final class IslandOverlayService extends Service {
         island.setContentDescription("NOVA Dynamic Island. Tap to expand controls; long press to hide it.");
 
         LinearLayout row = new LinearLayout(this);
+        islandMainRow = row;
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         island.addView(row);
+        chargingWave = new ChargingWaveView(this);
+        chargingWave.setVisibility(View.GONE);
+        LinearLayout.LayoutParams waveLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(118));
+        waveLp.topMargin = dp(2);
+        island.addView(chargingWave, 1, waveLp);
 
         islandMusicRow = new LinearLayout(this);
         islandMusicRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -670,7 +1012,7 @@ public final class IslandOverlayService extends Service {
         islandIcon.setColorFilter(0xFFFFCB66);
         islandIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         islandIcon.setContentDescription("NOVA status");
-        row.addView(islandIcon, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        row.addView(islandIcon, new LinearLayout.LayoutParams(dp(22), dp(22)));
 
         islandArt = new ImageView(this);
         islandArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -697,8 +1039,8 @@ public final class IslandOverlayService extends Service {
         islandDetail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         islandDetail.setSingleLine(true);
         islandDetail.setEllipsize(TextUtils.TruncateAt.END);
-        labels.addView(islandTitle, new LinearLayout.LayoutParams(dp(206), ViewGroup.LayoutParams.WRAP_CONTENT));
-        labels.addView(islandDetail, new LinearLayout.LayoutParams(dp(206), ViewGroup.LayoutParams.WRAP_CONTENT));
+        labels.addView(islandTitle, new LinearLayout.LayoutParams(dp(150), ViewGroup.LayoutParams.WRAP_CONTENT));
+        labels.addView(islandDetail, new LinearLayout.LayoutParams(dp(150), ViewGroup.LayoutParams.WRAP_CONTENT));
         row.addView(labels);
 
         islandControls = new LinearLayout(this);
@@ -745,7 +1087,7 @@ public final class IslandOverlayService extends Service {
         });
         ((LinearLayout) islandControls).addView(islandOpenBtn);
         islandCycleBtn = islandControlButton(R.drawable.ic_sparkle, "Show next update", () -> {
-            islandCycle++;
+            cycleIslandTab(1);
             restartIslandCollapse();
             render();
         });
@@ -763,7 +1105,6 @@ public final class IslandOverlayService extends Service {
         });
         ((LinearLayout) islandControls).addView(islandReply);
         ((LinearLayout) islandControls).addView(islandDismiss);
-        island.addView(islandControls);
 
         // Compact navigation row, shown only while the docked bottom bar is hidden.
         // The real Back/Home actions run in NavService (accessibility), never here.
@@ -802,7 +1143,7 @@ public final class IslandOverlayService extends Service {
         islandSeekRow.setGravity(Gravity.CENTER_VERTICAL);
         islandSeekRow.setPadding(0, 0, 0, 0);
         islandSeekRow.setVisibility(View.GONE);
-        islandSeek = new SeekBar(this);
+        islandSeek = new WavySeekBar(this);
         islandSeek.setMax(1000);
         try {
             islandSeek.setProgressTintList(
@@ -835,6 +1176,44 @@ public final class IslandOverlayService extends Service {
         islandSeekDur = islandSeekTimeLabel();
         islandSeekRow.addView(islandSeekDur);
         island.addView(islandSeekRow);
+        island.addView(islandControls);
+        qcSection = buildQcSection();
+        island.addView(qcSection);
+        islandFavRow = new LinearLayout(this);
+        islandFavRow.setOrientation(LinearLayout.HORIZONTAL);
+        islandFavRow.setGravity(Gravity.CENTER);
+        islandFavRow.setVisibility(View.GONE);
+        island.addView(islandFavRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // Recording controls live inside the island while it is expanded; the separate
+        // recording pill folds back into it.
+        islandRecRow = new LinearLayout(this);
+        islandRecRow.setOrientation(LinearLayout.HORIZONTAL);
+        islandRecRow.setGravity(Gravity.CENTER_VERTICAL);
+        islandRecRow.setPadding(dp(4), dp(6), dp(4), 0);
+        islandRecRow.setVisibility(View.GONE);
+        islandRecDot = new ImageView(this);
+        islandRecDot.setImageResource(R.drawable.ic_record);
+        islandRecDot.setColorFilter(0xFFFF4D4D);
+        islandRecRow.addView(islandRecDot, new LinearLayout.LayoutParams(dp(14), dp(14)));
+        islandRecTimer = new TextView(this);
+        islandRecTimer.setTextColor(0xFFFFFFFF);
+        islandRecTimer.setTextSize(13f);
+        islandRecTimer.setTypeface(NovaType.strong());
+        LinearLayout.LayoutParams recTimerLp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        recTimerLp.leftMargin = dp(8);
+        islandRecRow.addView(islandRecTimer, recTimerLp);
+        islandRecPause = islandControlButton(R.drawable.ic_pause, "Pause recording", () -> {
+            ScreenRecordService.togglePause(this);
+            restartIslandCollapse();
+        });
+        islandRecRow.addView(islandRecPause);
+        islandRecRow.addView(islandControlButton(R.drawable.ic_win_close, "Stop recording", () -> {
+            ScreenRecordService.stop(this);
+            restartIslandCollapse();
+        }));
+        island.addView(islandRecRow);
 
         islandCustomRow = new LinearLayout(this);
         islandCustomRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -848,21 +1227,13 @@ public final class IslandOverlayService extends Service {
         android.widget.FrameLayout islandCustomWrap = new android.widget.FrameLayout(this);
         islandCustomWrap.addView(islandCustomScroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        View fadeRight = makeCustomFade(true);
-        islandCustomWrap.addView(fadeRight, new FrameLayout.LayoutParams(dp(36),
-                dp(32), Gravity.END | Gravity.CENTER_VERTICAL));
-        islandCustomFadeL = makeCustomFade(false);
-        islandCustomWrap.addView(islandCustomFadeL, new FrameLayout.LayoutParams(dp(36),
-                dp(32), Gravity.START | Gravity.CENTER_VERTICAL));
-        islandCustomFadeL.setAlpha(0f);
-        islandCustomScroll.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) ->
-                islandCustomFadeL.setAlpha(scrollX > 0 ? 1f : 0f));
         this.islandCustomWrap = islandCustomWrap;
         LinearLayout.LayoutParams customWrapLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         island.addView(islandCustomWrap, customWrapLp);
 
         final float[] islandDown = {0f, 0f};
+        final long[] islandDownT = {0L};
         final Runnable[] islandHoldHide = new Runnable[1];
         island.setOnTouchListener((v, event) -> {
             int action = event.getActionMasked();
@@ -870,6 +1241,7 @@ public final class IslandOverlayService extends Service {
             if (action == MotionEvent.ACTION_DOWN) {
                 islandDown[0] = event.getRawX();
                 islandDown[1] = event.getRawY();
+                islandDownT[0] = event.getEventTime();
                 qcSnapshot();
                 // Hide only after a deliberate 3s hold; any movement cancels it so
                 // swiping through notifications is never swallowed.
@@ -920,7 +1292,18 @@ public final class IslandOverlayService extends Service {
                 }
                 if (qcScrubbing) {
                     v.setPressed(false);
-                    if (action == MotionEvent.ACTION_UP && qcScrubProgress > 0.3f) {
+                    float dyEnd = event.getRawY() - islandDown[1];
+                    long dt = Math.max(1L, event.getEventTime() - islandDownT[0]);
+                    float endProgress = Math.max(qcScrubProgress, Math.min(1f, dyEnd / dp(150)));
+                    boolean flick = dyEnd > dp(14) && dyEnd / (float) dt > 0.35f;
+                    float need = qcSavedMerged ? 0.12f : 0.3f;
+                    if (action == MotionEvent.ACTION_CANCEL) {
+                        flick = false;
+                        endProgress = qcScrubProgress;
+                    }
+                    if ((action == MotionEvent.ACTION_UP || qcScrubProgress > 0.5f)
+                            && (endProgress > need || flick)) {
+                        qcScrubProgress = Math.max(qcScrubProgress, endProgress);
                         openQcFromIslandOverlay();
                     } else {
                         qcScrubbing = false;
@@ -954,6 +1337,15 @@ public final class IslandOverlayService extends Service {
             if (islandMerged) {
                 setIslandMerged(false);
                 render();
+            } else if (islandExpanded && NoticeStack.isOpen()) {
+                NoticeStack.close();
+            } else if (islandExpanded && qcSection != null && qcSection.getVisibility() == View.VISIBLE) {
+                setIslandExpanded(false);
+                render();
+            } else if (islandExpanded && !DynamicIslandService.noticeList().isEmpty()) {
+                // Seek mode tapped again: one island per notification springs down.
+                NoticeStack.open(this);
+                handler.removeCallbacks(collapseIsland);
             } else {
                 setIslandExpanded(!islandExpanded);
                 render();
@@ -982,12 +1374,59 @@ public final class IslandOverlayService extends Service {
                     @Override public void onLongPress(MotionEvent e) { setIslandHidden(false); }
                 });
         islandTouch = new FrameLayout(this);
+        final float[] touchDownRaw = {0f, 0f};
+        final boolean[] touchDownExcluded = {false};
         islandTouch.setOnTouchListener((v, event) -> {
             if (isIslandHidden() && !homeVisible && !movieMode) {
                 restoreDetector.onTouchEvent(event);
                 return true;
             }
             if (island == null) return false;
+            int act = event.getActionMasked();
+            if (act == MotionEvent.ACTION_DOWN) {
+                touchDownRaw[0] = event.getRawX();
+                touchDownRaw[1] = event.getRawY();
+                boolean excl = false;
+                android.graphics.Rect sr = screenRectOf(islandSeekRow);
+                if (sr != null && sr.contains((int) event.getRawX(), (int) event.getRawY())) excl = true;
+                android.graphics.Rect cr = screenRectOf(islandCustomWrap);
+                if (!excl && cr != null && cr.contains((int) event.getRawX(), (int) event.getRawY())) excl = true;
+                android.graphics.Rect rr = screenRectOf(islandReplyText);
+                if (!excl && rr != null && rr.contains((int) event.getRawX(), (int) event.getRawY())) excl = true;
+                touchDownExcluded[0] = excl;
+            }
+            if (act == MotionEvent.ACTION_UP) {
+                float dx = event.getRawX() - touchDownRaw[0];
+                float dy = event.getRawY() - touchDownRaw[1];
+                if (!touchDownExcluded[0]) {
+                if (Math.abs(dx) > dp(40) && Math.abs(dx) > Math.abs(dy) * 1.2f) {
+                    // Sideways swipe anywhere on the island — even starting on a
+                    // clickable child (button/hero tile), which would otherwise
+                    // swallow the gesture before the island listener sees UP.
+                    // Cancel the child's press stream and cycle instead.
+                    MotionEvent cancel = MotionEvent.obtain(event);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    int[] cloc = new int[2];
+                    island.getLocationOnScreen(cloc);
+                    cancel.setLocation(event.getRawX() - cloc[0], event.getRawY() - cloc[1]);
+                    island.dispatchTouchEvent(cancel);
+                    cancel.recycle();
+                    cycleIslandBySwipe(dx < 0 ? 1 : -1);
+                    return true;
+                }
+                if (dy < -dp(36) && -dy > Math.abs(dx) * 1.2f && !islandMerged) {
+                    MotionEvent cancel = MotionEvent.obtain(event);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    int[] cloc = new int[2];
+                    island.getLocationOnScreen(cloc);
+                    cancel.setLocation(event.getRawX() - cloc[0], event.getRawY() - cloc[1]);
+                    island.dispatchTouchEvent(cancel);
+                    cancel.recycle();
+                    collapseToBezel();
+                    return true;
+                }
+                }
+            }
             MotionEvent copy = MotionEvent.obtain(event);
             int[] loc = new int[2];
             island.getLocationOnScreen(loc);
@@ -1012,8 +1451,8 @@ public final class IslandOverlayService extends Service {
             return true;
         });
 
-        // Same keyboard rule as HomeActivity: while the IME is up the island collapses
-        // so its controls do not compete with typing; it returns when the IME closes.
+        // Keyboard rule: while the IME is up the island collapses so its controls
+        // do not compete with typing; it returns when the IME closes.
         islandHost.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> {
             if (!morphing) handler.post(syncTouch);
         });
@@ -1256,7 +1695,7 @@ public final class IslandOverlayService extends Service {
 
     private void syncEqualizer(boolean playing) {
         if (islandEqBars == null) return;
-        if (playing && QuickControls.batterySaver(this)) playing = false;
+        if (playing && Motion.isPowerSaver()) playing = false;
         if (playing && !islandEqRunning) {
             islandEqRunning = true;
             if (startEqVisualizer()) {
@@ -1383,27 +1822,20 @@ public final class IslandOverlayService extends Service {
     }
 
     /** Edge fade for the custom-action row: pills dissolve into the glass at the edges. */
-    private View makeCustomFade(boolean rightEdge) {
-        View fade = new View(this);
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                rightEdge ? new int[]{0x00000000, 0x80141E30, 0xF0141E30}
-                        : new int[]{0xF0141E30, 0x80141E30, 0x00000000});
-        fade.setBackground(g);
-        return fade;
-    }
 
     private ImageView islandControlButton(int iconRes, String description, Runnable action) {
         ImageView button = new ImageView(this);
         button.setImageResource(iconRes);
         button.setColorFilter(0xFFFFFFFF);
         button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        button.setPadding(dp(7), dp(7), dp(7), dp(7));
+        button.setPadding(dp(9), dp(9), dp(9), dp(9));
         button.setContentDescription(description);
-        button.setBackground(NovaTheme.pill(this, 16, 0x24FFFFFF, 0x1FFFFFFF));
+        button.setBackground(NovaTheme.pill(this, 16, 0x1AFFFFFF, 0x1FFFFFFF));
         button.setClickable(true);
         Motion.applyPress(button);
+        TouchFx.attach(button, 0xFFFFFFFF);
         button.setOnClickListener(v -> action.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(32), dp(32));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(36), dp(36));
         lp.leftMargin = dp(2);
         lp.rightMargin = dp(2);
         button.setLayoutParams(lp);
@@ -1428,9 +1860,14 @@ public final class IslandOverlayService extends Service {
     /** Expands the floating island in place; it stays open while used, collapsing after 10s idle. */
     private void setIslandExpanded(boolean expanded) {
         islandExpanded = expanded;
+        if (!expanded) NoticeStack.close();
+        if (!expanded) {
+            qcInlineShown = false;
+            qcInlineMore = false;
+        }
         handler.removeCallbacks(collapseIsland);
         if (expanded) {
-            handler.postDelayed(collapseIsland, 10000L);
+            if (!qcInlineShown) handler.postDelayed(collapseIsland, 10000L);
             handler.removeCallbacks(mergeIsland);
             mergePending = false;
         } else {
@@ -1454,6 +1891,801 @@ public final class IslandOverlayService extends Service {
             } else if (islandIcon != null) {
                 Motion.pop(islandIcon, 0.85f, 0L, 260L);
             }
+        }
+    }
+
+    private android.graphics.Rect screenRectOf(View view) {
+        if (view == null || !view.isShown() || view.getWidth() <= 0) return null;
+        int[] loc = new int[2];
+        view.getLocationOnScreen(loc);
+        return new android.graphics.Rect(loc[0], loc[1],
+                loc[0] + view.getWidth(), loc[1] + view.getHeight());
+    }
+
+    // ---- Inline Quick Controls: the whole QC lives in the expanded island ----
+
+    private void ensureHostHeightForIsland() {
+        if (islandLp == null || islandHost == null || islandHost.getParent() == null
+                || wm == null || island == null) return;
+        int need = Math.min(getResources().getDisplayMetrics().heightPixels,
+                island.getBottom() + dp(16));
+        if (need > islandLp.height) {
+            islandLp.height = need;
+            try { wm.updateViewLayout(islandHost, islandLp); } catch (RuntimeException ignored) { }
+        }
+    }
+
+    private void findQcTorch() {
+        qcCam = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
+        if (qcCam == null) return;
+        try {
+            for (String id : qcCam.getCameraIdList()) {
+                CameraCharacteristics cc = qcCam.getCameraCharacteristics(id);
+                Boolean flash = cc.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
+                Integer facing = cc.get(CameraCharacteristics.LENS_FACING);
+                if (Boolean.TRUE.equals(flash) && facing != null
+                        && facing == CameraCharacteristics.LENS_FACING_BACK) {
+                    qcTorchId = id;
+                    break;
+                }
+            }
+        } catch (CameraAccessException | RuntimeException ignored) { }
+    }
+
+    private static final String[][] QC_TILE_META = {
+            {"wifi", "Wi-Fi"}, {"bluetooth", "Bluetooth"}, {"data", "Mobile data"},
+            {"airplane", "Airplane"}, {"dark", "Dark mode"}, {"dnd", "Do not disturb"},
+            {"optimizer", "Optimizer"}, {"battery", "Battery saver"},
+            {"rotate", "Auto-rotate"}, {"auto_brightness", "Auto brightness"},
+            {"flashlight", "Flashlight"}, {"screenshot", "Screenshot"},
+            {"record", "Screen record"}, {"power", "Power menu"},
+            {"notifications", "Notifications"}, {"island", "Dynamic Island"},
+            {"settings", "NOVA settings"}, {"clock", "Date & time"}
+    };
+
+    private static int qcIconOf(String id) {
+        switch (id) {
+            case "wifi": return R.drawable.ic_wifi;
+            case "bluetooth": return R.drawable.ic_bluetooth;
+            case "data": return R.drawable.ic_data;
+            case "airplane": return R.drawable.ic_airplane;
+            case "dark": return R.drawable.ic_moon;
+            case "dnd": return R.drawable.ic_bell;
+            case "optimizer": return R.drawable.ic_app_optimizer;
+            case "battery": return R.drawable.ic_battery;
+            case "rotate": return R.drawable.ic_rotate;
+            case "auto_brightness": return R.drawable.ic_sun;
+            case "flashlight": return R.drawable.ic_flashlight;
+            case "screenshot": return R.drawable.ic_capture;
+            case "record": return R.drawable.ic_record;
+            case "power": return R.drawable.ic_power;
+            case "notifications": return R.drawable.ic_nav_controls;
+            case "island": return R.drawable.ic_sparkle;
+            case "settings": return R.drawable.ic_settings;
+            case "clock": return R.drawable.ic_timer;
+            default: return R.drawable.ic_sparkle;
+        }
+    }
+
+    private static String qcTitleOf(String id) {
+        for (String[] m : QC_TILE_META) if (m[0].equals(id)) return m[1];
+        return id;
+    }
+
+    private java.util.List<String> qcVisibleOrder() {
+        android.content.SharedPreferences prefs =
+                getSharedPreferences(QuickControls.PREFS, MODE_PRIVATE);
+        java.util.List<String> order = new ArrayList<>();
+        String csv = prefs.getString(QuickControls.KEY_ORDER, "");
+        if (csv != null && !csv.isEmpty()) {
+            for (String part : csv.split(",")) {
+                String id = part.trim();
+                if (!id.isEmpty() && !order.contains(id)) order.add(id);
+            }
+        }
+        for (String[] m : QC_TILE_META) if (!order.contains(m[0])) order.add(m[0]);
+        java.util.Set<String> hidden = new java.util.LinkedHashSet<>();
+        String hcsv = prefs.getString(QuickControls.KEY_HIDDEN, "");
+        if (hcsv != null && !hcsv.isEmpty()) {
+            for (String part : hcsv.split(",")) {
+                String id = part.trim();
+                if (!id.isEmpty()) hidden.add(id);
+            }
+        }
+        java.util.List<String> visible = new ArrayList<>();
+        for (String id : order) if (!hidden.contains(id)) visible.add(id);
+        return visible;
+    }
+
+    private boolean qcLandscape() {
+        return getResources().getConfiguration().orientation
+                == Configuration.ORIENTATION_LANDSCAPE;
+    }
+
+    private android.widget.ScrollView buildQcSection() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(4), dp(10), dp(4), dp(2));
+        qcTilesBox = new LinearLayout(this);
+        qcTilesBox.setOrientation(LinearLayout.VERTICAL);
+        box.addView(qcTilesBox);
+
+        LinearLayout briRow = new LinearLayout(this);
+        briRow.setOrientation(LinearLayout.HORIZONTAL);
+        briRow.setGravity(Gravity.CENTER_VERTICAL);
+        briRow.setPadding(dp(3), dp(6), dp(3), 0);
+        TextView briLabel = qcSliderLabel("Brightness");
+        briRow.addView(briLabel, new LinearLayout.LayoutParams(dp(64),
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        qcBrightnessBar = new SeekBar(this);
+        qcBrightnessBar.setMax(245);
+        qcBrightnessBar.setPadding(dp(8), dp(6), dp(8), dp(6));
+        qcBrightnessBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (!fromUser) return;
+                qcDetent(bar, progress, 245);
+                qcSetBrightness(progress + 10, false);
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { qcSliderDragging = true; qcLastDetent = -1; }
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                qcSliderDragging = false;
+                if (!qcSetBrightness(bar.getProgress() + 10, true)) {
+                    syncQcSliders();
+                    qcRequestWriteSettings();
+                }
+            }
+        });
+        briRow.addView(qcBrightnessBar, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        box.addView(briRow);
+
+        qcVolumeRow = new LinearLayout(this);
+        qcVolumeRow.setOrientation(LinearLayout.HORIZONTAL);
+        qcVolumeRow.setGravity(Gravity.CENTER_VERTICAL);
+        qcVolumeRow.setPadding(dp(3), dp(2), dp(3), 0);
+        qcVolumeRow.setVisibility(View.GONE);
+        TextView volLabel = qcSliderLabel("Volume");
+        qcVolumeRow.addView(volLabel, new LinearLayout.LayoutParams(dp(64),
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        qcVolumeBar = new SeekBar(this);
+        qcVolumeBar.setPadding(dp(8), dp(6), dp(8), dp(6));
+        qcVolumeBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (!fromUser) return;
+                qcDetent(bar, progress, Math.max(1, bar.getMax()));
+                AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                try {
+                    if (am != null) am.setStreamVolume(AudioManager.STREAM_MUSIC, progress, 0);
+                } catch (RuntimeException ex) {
+                    qcToast("Can't change volume");
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { qcSliderDragging = true; }
+            @Override public void onStopTrackingTouch(SeekBar bar) { qcSliderDragging = false; }
+        });
+        qcVolumeRow.addView(qcVolumeBar, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        box.addView(qcVolumeRow);
+
+        qcMoreBtn = new TextView(this);
+        qcMoreBtn.setText("More");
+        qcMoreBtn.setTextSize(11f);
+        qcMoreBtn.setGravity(Gravity.CENTER);
+        qcMoreBtn.setPadding(dp(18), dp(7), dp(18), dp(7));
+        GradientDrawable moreBg = new GradientDrawable();
+        moreBg.setCornerRadius(dp(20));
+        moreBg.setColor(0x26FFFFFF);
+        qcMoreBtn.setBackground(moreBg);
+        qcMoreBtn.setTextColor(NovaTheme.TEXT);
+        qcMoreBtn.setClickable(true);
+        Motion.applyPress(qcMoreBtn);
+        qcMoreBtn.setOnClickListener(v -> {
+            qcInlineMore = !qcInlineMore;
+            qcOrderKey = null;
+            refreshQcTiles();
+            animateIslandLayout();
+            island.post(this::ensureHostHeightForIsland);
+        });
+        LinearLayout.LayoutParams moreLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER_HORIZONTAL);
+        moreLp.topMargin = dp(8);
+        box.addView(qcMoreBtn, moreLp);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.setVisibility(View.GONE);
+        scroll.addView(box);
+        return scroll;
+    }
+
+    private TextView qcSliderLabel(String text) {
+        TextView label = new TextView(this);
+        label.setText(text);
+        label.setTextColor(NovaTheme.DIM);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        label.setSingleLine(true);
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        label.setPadding(dp(4), 0, 0, 0);
+        return label;
+    }
+
+    private void buildQcTiles(java.util.List<String> visible) {
+        if (qcTilesBox == null) return;
+        qcTilesBox.removeAllViews();
+        qcTileRoots.clear();
+        int limit = qcInlineMore ? visible.size() : Math.min(8, visible.size());
+        int perRow = qcLandscape() ? 6 : 4;
+        LinearLayout row = null;
+        for (int i = 0; i < limit; i++) {
+            if (i % perRow == 0) {
+                row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                qcTilesBox.addView(row, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+            String id = visible.get(i);
+            LinearLayout tile = makeQcTile(id);
+            qcTileRoots.put(id, tile);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.setMargins(dp(3), dp(3), dp(3), dp(3));
+            row.addView(tile, lp);
+        }
+        if (row != null && limit % perRow != 0) {
+            for (int i = limit % perRow; i < perRow; i++) {
+                row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+            }
+        }
+        if (qcMoreBtn != null) {
+            qcMoreBtn.setVisibility(visible.size() > 8 ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private LinearLayout makeQcTile(final String id) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.CENTER_HORIZONTAL);
+        boolean land = qcLandscape();
+        tile.setPadding(dp(land ? 3 : 4), dp(land ? 6 : 10), dp(land ? 3 : 4), dp(land ? 6 : 8));
+        tile.setMinimumHeight(dp(land ? 50 : 76));
+        int iconSz = dp(land ? 17 : 22);
+        tile.setClickable(true);
+        Motion.applyPress(tile);
+        TouchFx.attach(tile, NovaTheme.ACCENT);
+        tile.setOnClickListener(v -> qcRunTile(id));
+        tile.setOnLongClickListener(v -> {
+            TouchFx.tick(v, true);
+            qcTileOptions(id);
+            return true;
+        });
+
+        FrameLayout iconWrap = new FrameLayout(this);
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(qcIconOf(id));
+        icon.setTag("icon");
+        iconWrap.addView(icon, new FrameLayout.LayoutParams(iconSz, iconSz, Gravity.CENTER));
+        android.widget.ProgressBar spin = new android.widget.ProgressBar(this);
+        spin.setTag("spin");
+        spin.setVisibility(View.GONE);
+        iconWrap.addView(spin, new FrameLayout.LayoutParams(iconSz, iconSz, Gravity.CENTER));
+        tile.addView(iconWrap, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView label = new TextView(this);
+        label.setTag("label");
+        label.setText(qcTitleOf(id));
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, land ? 9.5f : 11f);
+        label.setTypeface(Typeface.DEFAULT_BOLD);
+        label.setGravity(Gravity.CENTER);
+        label.setMaxLines(1);
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        tile.addView(label, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView sub = new TextView(this);
+        sub.setTag("sub");
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, land ? 8f : 9f);
+        sub.setGravity(Gravity.CENTER);
+        sub.setMaxLines(1);
+        sub.setEllipsize(TextUtils.TruncateAt.END);
+        tile.addView(sub, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return tile;
+    }
+
+    private void refreshQcTiles() {
+        if (qcSection == null || qcTilesBox == null) return;
+        java.util.List<String> visible = qcVisibleOrder();
+        String key = TextUtils.join(",", visible) + "|" + qcInlineMore + "|" + qcLandscape();
+        if (!key.equals(qcOrderKey)) {
+            buildQcTiles(visible);
+            qcOrderKey = key;
+        }
+        for (java.util.Map.Entry<String, LinearLayout> e : qcTileRoots.entrySet()) {
+            restyleQcTile(e.getKey(), e.getValue());
+        }
+        if (qcMoreBtn != null) qcMoreBtn.setText(qcInlineMore ? "Less" : "More");
+        if (qcVolumeRow != null) {
+            qcVolumeRow.setVisibility(qcInlineMore ? View.VISIBLE : View.GONE);
+        }
+        if (!qcSliderDragging) syncQcSliders();
+        if (qcSection != null) {
+            ViewGroup.LayoutParams lp = qcSection.getLayoutParams();
+            if (lp != null) {
+                int want = qcLandscape()
+                        ? dp(qcInlineMore ? 228 : 188)
+                        : ViewGroup.LayoutParams.WRAP_CONTENT;
+                if (lp.height != want) {
+                    lp.height = want;
+                    qcSection.setLayoutParams(lp);
+                }
+            }
+        }
+    }
+
+    private void restyleQcTile(String id, LinearLayout root) {
+        boolean active = qcTileActive(id);
+        boolean unavail = qcTileUnavailable(id);
+        boolean busy = qcBusy.contains(id);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(16));
+        bg.setColor(active ? NovaTheme.ACCENT : NovaTheme.TILE);
+        root.setBackground(bg);
+        TouchFx.onActive(root, active, NovaTheme.ACCENT);
+        root.setAlpha(unavail ? 0.45f : 1f);
+        root.setEnabled(!busy);
+        ImageView icon = (ImageView) root.findViewWithTag("icon");
+        android.widget.ProgressBar spin = (android.widget.ProgressBar) root.findViewWithTag("spin");
+        TextView label = (TextView) root.findViewWithTag("label");
+        TextView sub = (TextView) root.findViewWithTag("sub");
+        if (icon != null) {
+            icon.setColorFilter(active ? NovaTheme.BG : NovaTheme.TEXT);
+            icon.setVisibility(busy ? View.GONE : View.VISIBLE);
+        }
+        if (spin != null) {
+            spin.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(
+                    active ? NovaTheme.BG : NovaTheme.TEXT));
+            spin.setVisibility(busy ? View.VISIBLE : View.GONE);
+        }
+        if (label != null) label.setTextColor(active ? NovaTheme.BG : NovaTheme.TEXT);
+        if (sub != null) {
+            sub.setText(qcTileSub(id));
+            sub.setTextColor(active ? 0xCC0B1B3A : NovaTheme.DIM);
+        }
+    }
+
+    private void syncQcSliders() {
+        try {
+            if (qcBrightnessBar != null) {
+                int cur = Settings.System.getInt(getContentResolver(),
+                        Settings.System.SCREEN_BRIGHTNESS, 128);
+                qcBrightnessBar.setProgress(Math.max(0, Math.min(245, cur - 10)));
+            }
+        } catch (RuntimeException ignored) { }
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am != null && qcVolumeBar != null) {
+                int max = Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+                qcVolumeBar.setMax(max);
+                qcVolumeBar.setProgress(am.getStreamVolume(AudioManager.STREAM_MUSIC));
+            }
+        } catch (RuntimeException ignored) { }
+    }
+
+    // ---- QC tile state (mirrors QuickControls) ----
+
+    private boolean qcShizukuReady() { return NovaShizuku.canUse(); }
+
+    private boolean qcNavReady() {
+        return getSharedPreferences(NavService.PREFS, MODE_PRIVATE)
+                .getBoolean(NavService.KEY_SERVICE_READY, false);
+    }
+
+    private boolean qcWifiOn() {
+        try {
+            WifiManager wm = (WifiManager) getApplicationContext()
+                    .getSystemService(Context.WIFI_SERVICE);
+            return wm != null && wm.isWifiEnabled();
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private boolean qcBluetoothOn() {
+        try {
+            BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+            return adapter != null && adapter.isEnabled();
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private boolean qcMobileDataOn() {
+        try {
+            return Settings.Global.getInt(getContentResolver(), "mobile_data", 0) == 1;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private boolean qcAirplaneOn() {
+        try {
+            return Settings.Global.getInt(getContentResolver(),
+                    Settings.Global.AIRPLANE_MODE_ON, 0) == 1;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private boolean qcRotationOn() {
+        try {
+            return Settings.System.getInt(getContentResolver(),
+                    Settings.System.ACCELEROMETER_ROTATION, 0) == 1;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private boolean qcAutoBrightnessOn() {
+        try {
+            return Settings.System.getInt(getContentResolver(),
+                    Settings.System.SCREEN_BRIGHTNESS_MODE,
+                    Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+                    == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private boolean qcDarkOn() {
+        int mode = getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK;
+        return mode == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private boolean qcTileActive(String id) {
+        switch (id) {
+            case "wifi": return qcWifiOn();
+            case "bluetooth": return qcBluetoothOn();
+            case "data": return qcMobileDataOn();
+            case "airplane": return qcAirplaneOn();
+            case "dark": return qcDarkOn();
+            case "dnd": return QuickControls.dnd(this);
+            case "battery": return QuickControls.batterySaver(this);
+            case "rotate": return qcRotationOn();
+            case "auto_brightness": return qcAutoBrightnessOn();
+            case "flashlight": return qcTorchOn;
+            case "record": return ScreenRecordService.isRecording();
+            case "island": return !isIslandHidden();
+            default: return false;
+        }
+    }
+
+    private boolean qcTileUnavailable(String id) {
+        switch (id) {
+            case "flashlight": return qcTorchId == null;
+            case "screenshot":
+            case "power":
+            case "notifications": return !qcNavReady();
+            default: return false;
+        }
+    }
+
+    private String qcTileSub(String id) {
+        if (qcBusy.contains(id)) return "Working\u2026";
+        switch (id) {
+            case "wifi": return !qcShizukuReady() ? "Shortcut" : (qcWifiOn() ? "On" : "Off");
+            case "bluetooth": return qcBluetoothOn() ? "On" : "Off";
+            case "data": return !qcShizukuReady() ? "Shortcut" : (qcMobileDataOn() ? "On" : "Off");
+            case "airplane": return !qcShizukuReady() ? "Shortcut" : (qcAirplaneOn() ? "On" : "Off");
+            case "dark": return !qcShizukuReady() ? "Shortcut" : (qcDarkOn() ? "System on" : "System off");
+            case "dnd": return QuickControls.dnd(this) ? "On \u00B7 NOVA" : "Off \u00B7 NOVA";
+            case "battery": return QuickControls.batterySaver(this) ? "On \u00B7 NOVA" : "Off \u00B7 NOVA";
+            case "rotate": return qcRotationOn() ? "On" : "Portrait";
+            case "auto_brightness": return qcAutoBrightnessOn() ? "On" : "Off";
+            case "flashlight": return qcTorchId == null ? "Unavailable" : (qcTorchOn ? "On" : "Off");
+            case "screenshot": return qcNavReady() ? "" : "Needs nav";
+            case "record":
+                return ScreenRecordService.isRecording()
+                        ? (ScreenRecordService.isPaused() ? "Paused" : ScreenRecordService.elapsedLabel() + " \u00B7 "
+                                + ScreenRecordService.audioLabel(ScreenRecordService.audioMode()))
+                        : "";
+            case "power": return qcNavReady() ? "" : "Needs nav";
+            case "notifications": return qcNavReady() ? "" : "Needs nav";
+            case "island": return isIslandHidden() ? "Hidden" : "Visible";
+            case "settings": return Lite.ON ? "Setup" : "Launcher";
+            case "optimizer": return "Open";
+            case "clock": return "Open";
+            default: return "";
+        }
+    }
+
+    private void qcToast(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+    }
+
+    private int qcLastDetent = -1;
+
+    /** A light tick each time a slider crosses 0 / 25 / 50 / 75 / 100 percent. */
+    private void qcDetent(View bar, int progress, int max) {
+        int d = Math.round(progress * 4f / Math.max(1, max));
+        if (d != qcLastDetent) {
+            if (qcLastDetent != -1) TouchFx.tick(bar, d == 0 || d == 4);
+            qcLastDetent = d;
+        }
+    }
+
+    /** The first three tiles in your Quick Controls order, one tap away in the expanded island. */
+    private void refreshFavs(boolean show) {
+        if (islandFavRow == null) return;
+        int before = islandFavRow.getVisibility();
+        islandFavRow.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (!show) return;
+        java.util.List<String> all = qcVisibleOrder();
+        java.util.List<String> favs = new java.util.ArrayList<>();
+        for (String id : all) {
+            if (favs.size() >= 3) break;
+            if ("settings".equals(id) || "clock".equals(id)) continue;
+            favs.add(id);
+        }
+        String key = TextUtils.join(",", favs) + "|" + qcLandscape();
+        if (!key.equals(qcFavKey)) {
+            qcFavKey = key;
+            islandFavRow.removeAllViews();
+            qcFavRoots.clear();
+            for (String id : favs) {
+                LinearLayout tile = makeQcTile(id);
+                qcFavRoots.put(id, tile);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                lp.setMargins(dp(3), dp(6), dp(3), dp(2));
+                islandFavRow.addView(tile, lp);
+            }
+        }
+        for (java.util.Map.Entry<String, LinearLayout> e : qcFavRoots.entrySet()) {
+            restyleQcTile(e.getKey(), e.getValue());
+        }
+        if (before != View.VISIBLE) fadeInRow(islandFavRow, before);
+    }
+
+    /** Long-press a tile: jump to that feature's own system settings page. */
+    private void qcTileOptions(String id) {
+        String action;
+        switch (id) {
+            case "wifi": action = Settings.ACTION_WIFI_SETTINGS; break;
+            case "bluetooth": action = Settings.ACTION_BLUETOOTH_SETTINGS; break;
+            case "data": action = Settings.ACTION_DATA_ROAMING_SETTINGS; break;
+            case "airplane": action = Settings.ACTION_AIRPLANE_MODE_SETTINGS; break;
+            case "dark": case "rotate": case "auto_brightness": action = Settings.ACTION_DISPLAY_SETTINGS; break;
+            case "dnd": action = Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS; break;
+            case "battery": action = Settings.ACTION_BATTERY_SAVER_SETTINGS; break;
+            default: return;
+        }
+        qcStartSettings(action);
+    }
+
+    private void qcStartSettings(String action) {
+        try {
+            startActivity(new Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (RuntimeException ex) {
+            try {
+                startActivity(new Intent(Settings.ACTION_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (RuntimeException ex2) {
+                qcToast("Can't open settings");
+            }
+        }
+    }
+
+    /** Writes brightness: system settings when allowed, else through Shizuku. */
+    private boolean qcSetBrightness(int value, boolean force) {
+        if (Settings.System.canWrite(this)) {
+            try {
+                Settings.System.putInt(getContentResolver(),
+                        Settings.System.SCREEN_BRIGHTNESS_MODE,
+                        Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
+                Settings.System.putInt(getContentResolver(),
+                        Settings.System.SCREEN_BRIGHTNESS, value);
+                return true;
+            } catch (RuntimeException ignored) { }
+        }
+        return NovaShizuku.setBrightness(this, value, force);
+    }
+
+    private void qcRequestWriteSettings() {
+        qcToast("Allow NOVA Launcher to modify system settings, then come back");
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                    Uri.parse("package:" + getPackageName()))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (RuntimeException ex) {
+            qcStartSettings(Settings.ACTION_SETTINGS);
+        }
+    }
+
+    private void qcOpenInternetPanel() {
+        qcStartSettings(Build.VERSION.SDK_INT >= 29
+                ? Settings.Panel.ACTION_INTERNET_CONNECTIVITY
+                : Settings.ACTION_WIFI_SETTINGS);
+    }
+
+    private void qcRefreshLater() {
+        refreshQcTiles();
+        handler.postDelayed(this::refreshQcTiles, 1200L);
+    }
+
+    private void qcRunShell(final String id, String command) {
+        qcBusy.add(id);
+        refreshQcTiles();
+        NovaShizuku.exec(this, command, (ok, output) -> {
+            qcBusy.remove(id);
+            if (!ok) qcToast("That control didn't work on this device");
+            refreshQcTiles();
+            handler.postDelayed(this::refreshQcTiles, 1200L);
+        });
+    }
+
+    private void qcNavAction(final String action) {
+        setIslandExpanded(false);
+        handler.postDelayed(() -> NavService.sendCommand(this, action), 260L);
+    }
+
+    private void qcRunTile(String id) {
+        if (qcBusy.contains(id)) return;
+        if (qcTileUnavailable(id)) {
+            if ("screenshot".equals(id) || "power".equals(id)) {
+                qcToast("Enable NOVA Navigation in Accessibility settings first");
+                qcStartSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+            } else if ("flashlight".equals(id)) {
+                qcToast("No flashlight found");
+            }
+            return;
+        }
+        switch (id) {
+            case "wifi": {
+                boolean on = qcWifiOn();
+                boolean changed = false;
+                try {
+                    WifiManager wm = (WifiManager) getApplicationContext()
+                            .getSystemService(Context.WIFI_SERVICE);
+                    changed = wm != null && wm.setWifiEnabled(!on);
+                } catch (RuntimeException ignored) { }
+                if (changed) qcRefreshLater();
+                else if (qcShizukuReady()) qcRunShell(id, "svc wifi " + (on ? "disable" : "enable"));
+                else qcOpenInternetPanel();
+                break;
+            }
+            case "bluetooth": {
+                BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+                if (adapter == null) { qcToast("No Bluetooth adapter"); break; }
+                boolean on = adapter.isEnabled();
+                boolean changed = false;
+                try { changed = on ? adapter.disable() : adapter.enable(); }
+                catch (RuntimeException ignored) { }
+                if (changed) qcRefreshLater();
+                else if (qcShizukuReady()) {
+                    qcRunShell(id, "cmd bluetooth_manager " + (on ? "disable" : "enable"));
+                } else qcStartSettings(Settings.ACTION_BLUETOOTH_SETTINGS);
+                break;
+            }
+            case "data":
+                if (qcShizukuReady()) {
+                    qcRunShell(id, "svc data " + (qcMobileDataOn() ? "disable" : "enable"));
+                } else qcOpenInternetPanel();
+                break;
+            case "airplane":
+                if (!qcShizukuReady()) {
+                    qcStartSettings(Settings.ACTION_AIRPLANE_MODE_SETTINGS);
+                } else {
+                    boolean on = qcAirplaneOn();
+                    qcRunShell(id, "cmd connectivity airplane-mode " + (on ? "disable" : "enable")
+                            + " || (settings put global airplane_mode_on " + (on ? 0 : 1)
+                            + " && am broadcast -a android.intent.action.AIRPLANE_MODE --ez state "
+                            + (!on) + ")");
+                }
+                break;
+            case "dark":
+                if (!qcShizukuReady()) {
+                    qcStartSettings(Settings.ACTION_DISPLAY_SETTINGS);
+                } else {
+                    qcRunShell(id, "cmd uimode night " + (qcDarkOn() ? "no" : "yes"));
+                }
+                break;
+            case "dnd":
+                QuickControls.setDnd(this, !QuickControls.dnd(this));
+                refreshQcTiles();
+                break;
+            case "battery":
+                QuickControls.setBatterySaver(this, !QuickControls.batterySaver(this));
+                Motion.sync(this);
+                refreshQcTiles();
+                break;
+            case "rotate":
+                if (!Settings.System.canWrite(this)) { qcRequestWriteSettings(); break; }
+                try {
+                    Settings.System.putInt(getContentResolver(),
+                            Settings.System.ACCELEROMETER_ROTATION, qcRotationOn() ? 0 : 1);
+                } catch (RuntimeException ex) {
+                    qcToast("Can't change rotation");
+                }
+                refreshQcTiles();
+                break;
+            case "auto_brightness": {
+                if (!Settings.System.canWrite(this)) { qcRequestWriteSettings(); break; }
+                boolean on = qcAutoBrightnessOn();
+                try {
+                    Settings.System.putInt(getContentResolver(),
+                            Settings.System.SCREEN_BRIGHTNESS_MODE,
+                            on ? Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+                                    : Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC);
+                    if (on) {
+                        int cur = Settings.System.getInt(getContentResolver(),
+                                Settings.System.SCREEN_BRIGHTNESS, 128);
+                        if (cur < 10) {
+                            Settings.System.putInt(getContentResolver(),
+                                    Settings.System.SCREEN_BRIGHTNESS, 128);
+                        }
+                    }
+                } catch (RuntimeException ex) {
+                    qcToast("Can't change auto brightness");
+                }
+                refreshQcTiles();
+                break;
+            }
+            case "flashlight":
+                if (qcTorchId == null || qcCam == null) { qcToast("No flashlight found"); break; }
+                try {
+                    qcCam.setTorchMode(qcTorchId, !qcTorchOn);
+                } catch (Exception ex) {
+                    qcToast("Can't use the flashlight right now");
+                }
+                break;
+            case "screenshot": qcNavAction(NavService.NAV_SCREENSHOT); break;
+            case "record":
+                if (ScreenRecordService.isRecording()) {
+                    ScreenRecordService.stop(this);
+                    refreshQcTiles();
+                } else {
+                    // Consent + audio picker flow lives in QuickControlsActivity.
+                    try {
+                        startActivity(new Intent(this, QuickControlsActivity.class)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    } catch (RuntimeException ignored) { }
+                }
+                break;
+            case "power": qcNavAction(NavService.NAV_POWER); break;
+            case "notifications": qcNavAction(NavService.NAV_NOTIFICATIONS); break;
+            case "island": {
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                        .putBoolean("island_hidden", !isIslandHidden())
+                        .apply();
+                Intent intent = new Intent(QuickControls.ACTION_STATE);
+                intent.setPackage(getPackageName());
+                sendBroadcast(intent);
+                refreshQcTiles();
+                render();
+                break;
+            }
+            case "settings":
+                try {
+                    startActivity(new Intent(this, LiteActivity.class)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+                } catch (RuntimeException ignored) { }
+                break;
+            case "optimizer":
+                if (Settings.canDrawOverlays(this)) {
+                    FloatToolsService.openTool(this, "optimizer");
+                } else {
+                    try {
+                        startActivity(new Intent(this, LiteActivity.class)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+                    } catch (RuntimeException ignored) { }
+                }
+                break;
+            case "clock":
+                qcStartSettings(Settings.ACTION_DATE_SETTINGS);
+                break;
+            default:
+                break;
         }
     }
 
@@ -1503,14 +2735,19 @@ public final class IslandOverlayService extends Service {
     }
 
     /** Kind the island will show for this snapshot (same rule render() uses). */
-    private String resolveIslandKind(DynamicIslandService.Snapshot state) {
+    /** Tabs the island can show for this snapshot, in cycle order. */
+    private ArrayList<String> islandKindOptions(DynamicIslandService.Snapshot state) {
         ArrayList<String> options = new ArrayList<>();
-        if (ScreenRecordService.isRecording()) options.add("recording");
         if (!TextUtils.isEmpty(state.timerLabel)) options.add("timer");
         if (!TextUtils.isEmpty(state.musicTitle)) options.add("music");
         if (charging) options.add("charging");
         if (!QuickControls.dnd(this) && !TextUtils.isEmpty(state.notificationTitle)) options.add("notification");
         if (options.isEmpty()) options.add("battery");
+        return options;
+    }
+
+    private String resolveIslandKind(DynamicIslandService.Snapshot state) {
+        ArrayList<String> options = islandKindOptions(state);
         if (islandCycleDirty || !(islandExpanded && options.contains(islandKind))) {
             islandKind = options.get(islandCycle % options.size());
             islandCycleDirty = false;
@@ -1530,6 +2767,21 @@ public final class IslandOverlayService extends Service {
         boolean showCustom = music && state.customActionLabels != null
                 && !state.customActionLabels.isEmpty();
         if (islandControls != null) islandControls.setVisibility(expanded ? View.VISIBLE : View.GONE);
+        if (qcSection != null) {
+            int qcBefore = qcSection.getVisibility();
+            qcSection.setVisibility(expanded && qcInlineShown ? View.VISIBLE : View.GONE);
+            if (expanded && qcBefore != View.VISIBLE) {
+                fadeInRow(qcSection, qcBefore);
+                refreshQcTiles();
+            }
+        }
+        refreshFavs(expanded && !qcInlineShown);
+        if (islandRecRow != null) {
+            int recBefore = islandRecRow.getVisibility();
+            boolean showRec = expanded && ScreenRecordService.isRecording();
+            islandRecRow.setVisibility(showRec ? View.VISIBLE : View.GONE);
+            if (showRec) fadeInRow(islandRecRow, recBefore);
+        }
         if (islandNavRow != null) islandNavRow.setVisibility(expanded && navSurfaceHidden() ? View.VISIBLE : View.GONE);
         if (islandMusicRow != null) {
             int musicRowBefore = islandMusicRow.getVisibility();
@@ -1540,6 +2792,14 @@ public final class IslandOverlayService extends Service {
         }
         if (islandSeekRow != null) islandSeekRow.setVisibility(expanded && musicSeek ? View.VISIBLE : View.GONE);
         if (islandCustomWrap != null) islandCustomWrap.setVisibility(expanded && showCustom ? View.VISIBLE : View.GONE);
+        // Stacked expanded cards: the charging wave shows whenever expanded
+        // and plugged in, under the primary card (music etc.); it only
+        // replaces the main row when charging itself is the primary kind.
+        boolean showWave = expanded && charging;
+        if (chargingWave != null) chargingWave.setVisibility(showWave ? View.VISIBLE : View.GONE);
+        if (chargingWater != null) chargingWater.setActive(showWave);
+        if (islandMainRow != null) islandMainRow.setVisibility(
+                showWave && "charging".equals(kind) ? View.GONE : View.VISIBLE);
     }
 
     /** True when a re-render would show or hide an expanded row (seek bar, music, custom). */
@@ -1550,7 +2810,9 @@ public final class IslandOverlayService extends Service {
         boolean seek = music && state.seekFraction >= 0;
         boolean custom = music && state.customActionLabels != null
                 && !state.customActionLabels.isEmpty();
-        return (islandMusicRow != null && (islandMusicRow.getVisibility() == View.VISIBLE) != music)
+        return (islandRecRow != null && (islandRecRow.getVisibility() == View.VISIBLE)
+                        != ScreenRecordService.isRecording())
+                || (islandMusicRow != null && (islandMusicRow.getVisibility() == View.VISIBLE) != music)
                 || (islandNavRow != null
                         && (islandNavRow.getVisibility() == View.VISIBLE) != navSurfaceHidden())
                 || (islandSeekRow != null && (islandSeekRow.getVisibility() == View.VISIBLE) != seek)
@@ -1575,6 +2837,13 @@ public final class IslandOverlayService extends Service {
      */
     private void animateIslandLayout() {
         if (island == null || islandHost == null || islandChildLp == null || wm == null) return;
+        if (islandLp != null && islandHost.getParent() != null) {
+            int x = islandXOffset();
+            if (islandLp.x != x) {
+                islandLp.x = x;
+                try { wm.updateViewLayout(islandHost, islandLp); } catch (RuntimeException ignored) { }
+            }
+        }
         final int generation = ++islandAnimGeneration;
         if (islandLayoutAnimator != null) {
             islandLayoutAnimator.cancel();
@@ -1598,13 +2867,14 @@ public final class IslandOverlayService extends Service {
         int screenWidth = getResources().getDisplayMetrics().widthPixels;
         int endWidth;
         int endHeight;
+        int compactHeight = 0;
         if (merged) {
             // Measure the compact pill with the labels already gone.
             islandLabels.setVisibility(View.GONE);
             island.measure(View.MeasureSpec.makeMeasureSpec(screenWidth, View.MeasureSpec.AT_MOST),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-            endWidth = island.getMeasuredWidth();
-            endHeight = dp(44);
+            endWidth = islandCircle() ? dp(38) : island.getMeasuredWidth();
+            endHeight = mergedIslandSize();
             islandLabels.setVisibility(View.VISIBLE);
         } else {
             islandLabels.setVisibility(View.VISIBLE);
@@ -1614,14 +2884,30 @@ public final class IslandOverlayService extends Service {
             island.measure(View.MeasureSpec.makeMeasureSpec(screenWidth, View.MeasureSpec.AT_MOST),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
             int compactWidth = island.getMeasuredWidth();
-            int compactHeight = island.getMeasuredHeight();
+            compactHeight = island.getMeasuredHeight();
             applyExpandedRows(expanded);
-            island.measure(View.MeasureSpec.makeMeasureSpec(screenWidth, View.MeasureSpec.AT_MOST),
+            int maxExpandedW = screenWidth;
+            if (getResources().getConfiguration().orientation
+                    == Configuration.ORIENTATION_LANDSCAPE) {
+                maxExpandedW = Math.min(screenWidth, dp(460) + dp(16));
+            }
+            island.measure(View.MeasureSpec.makeMeasureSpec(maxExpandedW, View.MeasureSpec.AT_MOST),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-            endWidth = expanded ? Math.max(compactWidth, screenWidth - dp(16)) : compactWidth;
+            endWidth = expanded ? Math.max(compactWidth, maxExpandedW - dp(16)) : compactWidth;
             endHeight = expanded ? island.getMeasuredHeight() : compactHeight;
         }
-        final int endTop = restingTop(merged);
+        // Expand upward (seek/expanded grows toward the bezel instead of
+        // dropping down over the status bar) when the pref is on: the
+        // island's bottom stays fixed at the collapsed pill bottom, so
+        // the expansion grows upward only.
+        final int endTop;
+        if (merged) {
+            endTop = restingTop(merged);
+        } else if (expanded && islandExpandUp()) {
+            endTop = Math.max(0, restingTop(false) + compactHeight - endHeight);
+        } else {
+            endTop = restingTop(false);
+        }
         final float endAlpha = merged ? 0f : 1f;
 
         if (!expanded) {
@@ -1648,7 +2934,7 @@ public final class IslandOverlayService extends Service {
         island.setLayoutParams(islandChildLp);
 
         islandLayoutAnimator = ValueAnimator.ofFloat(0f, 1f);
-        final long morphMs = merged ? 420L : expanded ? 520L : 380L;
+        final long morphMs = Motion.potatoOn(this) ? 1L : merged ? 420L : expanded ? 520L : 380L;
         islandLayoutAnimator.setDuration(morphMs);
         // Spring: expand overshoots a touch and settles, collapse barely, merge none.
         islandLayoutAnimator.setInterpolator(new SpringInterpolator(
@@ -1666,7 +2952,7 @@ public final class IslandOverlayService extends Service {
             if (islandControls != null) islandControls.setAlpha(rows);
             if (islandNavRow != null) islandNavRow.setAlpha(rows);
             if (islandMusicRow != null) islandMusicRow.setAlpha(rows);
-            if (islandSeekRow != null) islandSeekRow.setAlpha(rows);
+            // The seek bar row does not fade with the morph.
             if (islandCustomWrap != null) islandCustomWrap.setAlpha(rows);
         });
         islandLayoutAnimator.addListener(new AnimatorListenerAdapter() {
@@ -1680,6 +2966,17 @@ public final class IslandOverlayService extends Service {
     }
 
     /** Lands the island on wrap-content at its destination and re-aims the touch window. */
+    /** In the 38dp bezel circle the 12dp side padding pushes the icon right; shift it back to the middle. */
+    private void centerBezelContent(boolean merged) {
+        float shiftIcon = 0f, shiftArt = 0f;
+        if (merged && islandCircle()) {
+            shiftIcon = -(dp(12) - (dp(38) - dp(22)) / 2f);
+            shiftArt = -(dp(12) - (dp(38) - dp(30)) / 2f);
+        }
+        if (islandIcon != null) islandIcon.animate().translationX(shiftIcon).setDuration(220).start();
+        if (islandArt != null) islandArt.animate().translationX(shiftArt).setDuration(220).start();
+    }
+
     private void finishIslandLayout(boolean merged, boolean expanded, int endTop, float endAlpha, int endWidth, int endHeight) {
         if (island == null || islandChildLp == null) return;
         island.setLayerType(View.LAYER_TYPE_NONE, null);
@@ -1693,22 +2990,23 @@ public final class IslandOverlayService extends Service {
             if (islandControls != null) islandControls.setAlpha(1f);
             if (islandNavRow != null) islandNavRow.setAlpha(1f);
             if (islandMusicRow != null) islandMusicRow.setAlpha(1f);
-            if (islandSeekRow != null) islandSeekRow.setAlpha(1f);
             if (islandCustomWrap != null) islandCustomWrap.setAlpha(1f);
         }
         if (islandLabels != null) {
             islandLabels.setAlpha(endAlpha);
             islandLabels.setVisibility(merged ? View.GONE : View.VISIBLE);
         }
-        islandChildLp.width = expanded && !merged
-                ? endWidth : ViewGroup.LayoutParams.WRAP_CONTENT;
-        islandChildLp.height = merged ? dp(44)
+        centerBezelContent(merged);
+        islandChildLp.width = merged && islandCircle() ? dp(38)
+                : expanded && !merged ? endWidth : ViewGroup.LayoutParams.WRAP_CONTENT;
+        islandChildLp.height = merged ? mergedIslandSize()
                 : expanded ? endHeight : ViewGroup.LayoutParams.WRAP_CONTENT;
         islandChildLp.topMargin = endTop;
         island.setLayoutParams(islandChildLp);
         morphing = false;
         handler.removeCallbacks(syncTouch);
         handler.post(syncTouch);
+        if (island != null) island.post(this::ensureHostHeightForIsland);
     }
 
     /** Opens Quick Controls over the current app, via NavService when available. */
@@ -1763,11 +3061,24 @@ public final class IslandOverlayService extends Service {
         if (islandIcon != null) islandIcon.setAlpha(1f - p);
     }
 
+    /** Grows the fixed island host window (top-anchored, grow-only) so a
+     *  morph to a taller-than-420dp sheet is never cropped by the window. */
+    private void ensureHostHeightForSheet() {
+        if (islandLp == null || islandHost == null || islandHost.getParent() == null || wm == null) return;
+        int need = Math.min(getResources().getDisplayMetrics().heightPixels,
+                qcSheet.bottom + dp(16));
+        if (need > islandLp.height) {
+            islandLp.height = need;
+            try { wm.updateViewLayout(islandHost, islandLp); } catch (RuntimeException ignored) { }
+        }
+    }
+
     private void qcMorphToSheet(long dur, Runnable done) {
         if (islandChildLp == null || island == null) {
             if (done != null) done.run();
             return;
         }
+        ensureHostHeightForSheet();
         final int generation = ++islandAnimGeneration;
         if (islandLayoutAnimator != null) islandLayoutAnimator.cancel();
         applyExpandedRows(false);
@@ -1782,7 +3093,7 @@ public final class IslandOverlayService extends Service {
         islandChildLp.height = startH;
         island.setLayoutParams(islandChildLp);
         islandLayoutAnimator = ValueAnimator.ofFloat(0f, 1f);
-        islandLayoutAnimator.setDuration(dur);
+        islandLayoutAnimator.setDuration(Motion.potatoOn(this) ? 1L : dur);
         islandLayoutAnimator.setInterpolator(new SpringInterpolator(1f, dur));
         islandLayoutAnimator.addUpdateListener(a -> {
             float f = (Float) a.getAnimatedValue();
@@ -1812,18 +3123,16 @@ public final class IslandOverlayService extends Service {
         qcCardShown = true;
         handler.removeCallbacks(qcOpenTimeout);
         island.animate().cancel();
-        final int gen = ++qcPhaseGen;
-        island.animate().alpha(0f).setDuration(150L).withEndAction(() -> {
-            if (gen != qcPhaseGen) return;
-            qcOpenPhase = true;
-            island.setVisibility(View.GONE);
-            island.setAlpha(1f);
-            handler.post(syncTouch);
-        }).start();
+        qcPhaseGen++;
+        qcOpenPhase = true;
+        island.setVisibility(View.GONE);
+        island.setAlpha(1f);
+        handler.post(syncTouch);
     }
 
     void qcRevealScrub(float p) {
         if (island == null || islandChildLp == null) return;
+        ensureHostHeightForSheet();
         if (qcSpringbackPending) {
             qcSpringbackPending = false;
             qcPhaseGen++;
@@ -1854,21 +3163,18 @@ public final class IslandOverlayService extends Service {
     void qcHideIslandAgain() {
         if (island == null) return;
         island.animate().cancel();
-        qcSpringbackPending = true;
-        final int gen = ++qcPhaseGen;
-        island.animate().alpha(0f).setDuration(120L).withEndAction(() -> {
-            if (gen != qcPhaseGen) return;
-            qcSpringbackPending = false;
-            qcOpenPhase = true;
-            qcRevealed = false;
-            island.setVisibility(View.GONE);
-            island.setAlpha(1f);
-            handler.post(syncTouch);
-        }).start();
+        qcSpringbackPending = false;
+        qcPhaseGen++;
+        qcOpenPhase = true;
+        qcRevealed = false;
+        island.setVisibility(View.GONE);
+        island.setAlpha(1f);
+        handler.post(syncTouch);
     }
 
     void qcLandedClosed() {
         qcPhaseGen++;
+        qcActivityOpen = false;
         qcSpringbackPending = false;
         handler.removeCallbacks(qcOpenTimeout);
         qcMorphActive = false;
@@ -1882,6 +3188,32 @@ public final class IslandOverlayService extends Service {
         island.setAlpha(1f);
         if (islandIcon != null) islandIcon.setAlpha(1f);
         island.setVisibility(View.VISIBLE);
+        // Force-restore synchronously: a generation-cancelled restore
+        // animation (new morphs starting during close) previously left
+        // the island stranded at sheet size with faded-out rows.
+        if (islandLayoutAnimator != null) {
+            islandLayoutAnimator.cancel();
+            islandLayoutAnimator = null;
+        }
+        islandMerged = qcSavedMerged;
+        islandExpanded = qcSavedExpanded;
+        morphing = false;
+        if (islandChildLp != null) {
+            islandChildLp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+            islandChildLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            islandChildLp.topMargin = restingTop(islandMerged);
+            island.setLayoutParams(islandChildLp);
+        }
+        applyExpandedRows(islandExpanded);
+        if (islandLabels != null) {
+            islandLabels.setAlpha(islandMerged ? 0f : 1f);
+            islandLabels.setVisibility(islandMerged ? View.GONE : View.VISIBLE);
+        }
+        if (islandControls != null) islandControls.setAlpha(1f);
+        if (islandNavRow != null) islandNavRow.setAlpha(1f);
+        if (islandMusicRow != null) islandMusicRow.setAlpha(1f);
+        if (islandSeekRow != null) islandSeekRow.setAlpha(1f);
+        if (islandCustomWrap != null) islandCustomWrap.setAlpha(1f);
         animateIslandLayout();
         if (qcSavedExpanded) restartIslandCollapse();
         else if (!qcSavedMerged) scheduleIslandMerge();
@@ -1890,26 +3222,29 @@ public final class IslandOverlayService extends Service {
     }
 
     private void openQcFromIslandOverlay() {
-        if (qcMorphActive || island == null) return;
-        boolean wasScrub = qcScrubbing;
+        if (island == null) return;
         qcScrubbing = false;
         qcDragTouch = false;
-        if (!wasScrub) qcSnapshot();
-        qcCancelTimers();
-        qcMorphActive = true;
-        qcOpenPhase = false;
-        qcRevealed = false;
-        qcCardShown = false;
-        final float p = qcScrubProgress;
-        qcScrubProgress = 0f;
-        qcSheet.set(qcSheetEstimate());
-        qcSheetTopMargin = qcSheet.top;
-        long dur = Math.max(90L, Math.round((1f - Math.min(1f, p)) * 270L));
-        qcMorphToSheet(dur, () -> {
-            qcLaunchMorph = true;
-            launchQcActivityPlain();
-            handler.postDelayed(qcOpenTimeout, 2500L);
-        });
+        if (islandExpanded && qcSection != null && qcSection.getVisibility() == View.VISIBLE) {
+            qcInlineMore = !qcInlineMore;
+            buildQcTiles(qcVisibleOrder());
+            qcOrderKey = null;
+            animateIslandLayout();
+            if (island != null) island.post(this::ensureHostHeightForIsland);
+            return;
+        }
+        qcInlineMore = false;
+        qcInlineShown = true;
+        // Opening from the bezel circle: leave the merged state first, or the
+        // expand morph targets the circle again and the sheet squeezes back down.
+        if (islandMerged) {
+            islandMerged = false;
+            handler.removeCallbacks(mergeIsland);
+            mergePending = false;
+        }
+        setIslandExpanded(true);
+        refreshQcTiles();
+        if (island != null) island.post(this::ensureHostHeightForIsland);
     }
 
     private void openQuickControls() {
@@ -1938,14 +3273,45 @@ public final class IslandOverlayService extends Service {
     }
 
     /** Swipe on the island: next/previous notification when there are several, else next update. */
+    /** Moves to the next/previous tab relative to the tab currently shown,
+     *  so every tab (charging, music, ...) is reachable in both directions
+     *  even as the tab list changes. */
+    private void cycleIslandTab(int delta) {
+        ArrayList<String> options = islandKindOptions(DynamicIslandService.snapshot());
+        if (options.size() <= 1) return;
+        int index = options.indexOf(islandKind);
+        if (index < 0) index = delta > 0 ? -1 : 0;
+        int next = Math.floorMod(index + delta, options.size());
+        islandKind = options.get(next);
+        islandCycle = next;
+        islandCycleDirty = false;
+    }
+
     private void cycleIslandBySwipe(int delta) {
+        DynamicIslandService.Snapshot snap = DynamicIslandService.snapshot();
+        boolean hasNotice = snap != null && snap.notificationTitle != null
+                && !snap.notificationTitle.isEmpty();
+        if (hasNotice && !"notification".equals(islandKind)) {
+            // First sideways swipe lands on the notification preview;
+            // further swipes cycle through the remembered notifications,
+            // and at either end fall through to cycling island tabs.
+            ArrayList<String> options = islandKindOptions(snap);
+            int idx = options.indexOf("notification");
+            if (idx >= 0) {
+                islandKind = "notification";
+                islandCycle = idx;
+                islandCycleDirty = false;
+                restartIslandCollapse();
+                render();
+                return;
+            }
+        }
         if ("notification".equals(islandKind) && DynamicIslandService.cycleNotification(delta)) {
             restartIslandCollapse();
             render();
             return;
         }
-        islandCycle = Math.floorMod(islandCycle + delta, 1_000_000);
-        islandCycleDirty = true;
+        cycleIslandTab(delta);
         restartIslandCollapse();
         render();
     }
@@ -1953,10 +3319,27 @@ public final class IslandOverlayService extends Service {
     private void restartIslandCollapse() {
         if (!islandExpanded) return;
         handler.removeCallbacks(collapseIsland);
+        if (qcInlineShown) return;
         handler.postDelayed(collapseIsland, 10000L);
     }
 
     /** After ~5 idle seconds the floating island shrinks up into the camera bezel. */
+    /** Swipe up: close whatever is open (seek, QC, notices) and tuck the island into the bezel. */
+    private void collapseToBezel() {
+        handler.removeCallbacks(collapseIsland);
+        handler.removeCallbacks(mergeIsland);
+        mergePending = false;
+        NoticeStack.close();
+        if (islandExpanded) {
+            islandExpanded = false;
+            qcInlineShown = false;
+            qcInlineMore = false;
+            hideIslandReply();
+        }
+        islandMerged = false; // force the merge path to run from the current size
+        setIslandMerged(true);
+    }
+
     private void scheduleIslandMerge() {
         if (islandExpanded || islandMerged || island == null) {
             handler.removeCallbacks(mergeIsland);
@@ -1993,6 +3376,7 @@ public final class IslandOverlayService extends Service {
         }
         islandMerged = merged;
         handler.removeCallbacks(mergeIsland);
+        if (merged) NoticeStack.close();
         mergePending = false;
         if (merged) {
             DynamicIslandService.Snapshot s = DynamicIslandService.snapshot();
@@ -2037,15 +3421,35 @@ public final class IslandOverlayService extends Service {
         }
     }
 
+    private String lastPeekKey = "";
+    private boolean peekPrimed;
+
+    /** A fresh notification pops a small card out of the island for a moment. */
+    private void maybePeek() {
+        DynamicIslandService.Snapshot s = DynamicIslandService.snapshot();
+        if (s == null || TextUtils.isEmpty(s.notificationTitle)) return;
+        String key = notificationKey(s);
+        if (key.equals(lastPeekKey)) return;
+        boolean first = !peekPrimed;
+        peekPrimed = true;
+        lastPeekKey = key;
+        if (first || islandExpanded || qcInlineShown || QuickControls.dnd(this)
+                || NoticeStack.isOpen() || Motion.isPowerSaver()) return;
+        if (!islandMerged && "notification".equals(resolveIslandKind(s))) return;
+        java.util.List<String[]> list = DynamicIslandService.noticeList();
+        if (!list.isEmpty()) NoticeStack.peek(this, list.get(0));
+    }
+
     private void render() {
         if (island == null) return;
+        applyIslandSurface();
         if (qcMorphActive) {
-            island.setVisibility(qcOpenPhase ? View.GONE : View.VISIBLE);
+            island.setVisibility(qcOpenPhase || qcCardShown ? View.GONE : View.VISIBLE);
             if (islandRestore != null) islandRestore.setVisibility(View.GONE);
             handler.post(syncTouch);
             return;
         }
-        boolean hidden = isIslandHidden() || homeVisible || movieMode;
+        boolean hidden = isIslandHidden() || homeVisible || movieMode || qcActivityOpen;
         island.setVisibility(hidden ? View.GONE : View.VISIBLE);
         if (!hidden) island.setAlpha(1f);
         if (islandRestore != null) {
@@ -2054,9 +3458,11 @@ public final class IslandOverlayService extends Service {
         }
         handler.post(syncTouch);
         if (hidden) return;
+        maybePeek();
         checkKeyboardState();
         if (!morphing && islandChildLp != null
-                && islandChildLp.topMargin != restingTop(islandMerged)) {
+                && islandChildLp.topMargin != restingTop(islandMerged)
+                && !(islandExpanded && islandExpandUp() && !islandMerged)) {
             islandChildLp.topMargin = restingTop(islandMerged);
             island.setLayoutParams(islandChildLp);
         }
@@ -2136,7 +3542,8 @@ public final class IslandOverlayService extends Service {
             setIconIfChanged(islandIcon, R.drawable.ic_bolt);
             islandIcon.setColorFilter(0xFF6FD39B);
             setTextIfChanged(islandTitle, "Charging");
-            setTextIfChanged(islandDetail, batteryPercent >= 0 ? batteryPercent + "% · plugged in" : "Power connected");
+            setTextIfChanged(islandDetail, batteryPercent < 0 ? (islandExpanded ? "Power connected" : "")
+                    : islandExpanded ? batteryPercent + "% · plugged in" : batteryPercent + "%");
         } else if ("notification".equals(islandKind)) {
             setIconIfChanged(islandIcon, R.drawable.ic_bell);
             islandIcon.setColorFilter(0xFFC9B79C);
@@ -2151,9 +3558,13 @@ public final class IslandOverlayService extends Service {
             islandIcon.setColorFilter(0xFFFFCB66);
             setTextIfChanged(islandTitle, batteryPercent >= 0 ? "Battery" : "NOVA");
             setTextIfChanged(islandDetail, batteryPercent >= 0
-                    ? batteryPercent + "%" + (charging ? " · charging" : " remaining")
+                    ? batteryPercent + "%" + (!islandExpanded ? "" : charging ? " · charging" : " remaining")
                     : "Tap for live updates");
         }
+
+        syncIconAnim("battery".equals(islandKind) && batteryLow() ? "battery_low" : islandKind);
+        if ("battery".equals(islandKind) && batteryLow()) islandIcon.setColorFilter(0xFFFF7A59);
+        updateChargingGlow(charging && "charging".equals(islandKind));
 
         applyArt(artToShow);
 
@@ -2214,9 +3625,21 @@ public final class IslandOverlayService extends Service {
                 if (showCustom) refreshCustomActions(state.customActionLabels);
             }
         }
+        if (islandRecRow != null && islandRecRow.getVisibility() == View.VISIBLE) {
+            setTextIfChanged(islandRecTimer, (ScreenRecordService.isPaused() ? "Paused " : "")
+                    + ScreenRecordService.elapsedLabel());
+            if (islandRecPause != null) {
+                islandRecPause.setImageResource(ScreenRecordService.isPaused()
+                        ? R.drawable.ic_play : R.drawable.ic_pause);
+            }
+        }
         syncEqualizer(islandExpanded && "music".equals(islandKind) && shownPlaying);
         syncHeroSpin(islandExpanded && "music".equals(islandKind) && shownPlaying);
         scheduleIslandMerge();
+        if (islandExpanded && qcSection != null && qcSection.getVisibility() == View.VISIBLE) {
+            refreshQcTiles();
+        }
+        if (island != null) island.post(this::ensureHostHeightForIsland);
     }
 
     /** Applies cover art exactly once per change (no per-render visibility churn). */
@@ -2390,8 +3813,20 @@ public final class IslandOverlayService extends Service {
         int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
         if (level >= 0 && scale > 0) batteryPercent = Math.round(level * 100f / scale);
         int status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+        boolean wasCharging = charging;
         charging = status == BatteryManager.BATTERY_STATUS_CHARGING
                 || status == BatteryManager.BATTERY_STATUS_FULL;
+        if (charging && !wasCharging && chargeSeen) onPlugIn();
+        chargeSeen = true;
+        batteryVoltageMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1);
+        batteryTempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Integer.MIN_VALUE);
+        try {
+            BatteryManager bm = (BatteryManager) getSystemService(BATTERY_SERVICE);
+            batteryCurrentMa = bm != null
+                    ? bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) / 1000 : 0;
+        } catch (RuntimeException ignored) {
+            batteryCurrentMa = 0;
+        }
     }
 
     private void openTarget() {
@@ -2407,6 +3842,607 @@ public final class IslandOverlayService extends Service {
                 startActivity(new Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             } catch (RuntimeException ignored) { }
+        }
+    }
+
+    private String voltsText() {
+        if (batteryVoltageMv <= 0) return "-- V";
+        return (batteryVoltageMv / 1000) + "." + ((batteryVoltageMv % 1000) / 100) + " V";
+    }
+
+    private String wattsText() {
+        if (batteryVoltageMv <= 0 || batteryCurrentMa == 0) return "-- W";
+        int milliwatts = (batteryVoltageMv * Math.abs(batteryCurrentMa)) / 1000;
+        return (milliwatts / 1000) + "." + ((milliwatts % 1000) / 100) + " W";
+    }
+
+    private String tempText() {
+        if (batteryTempTenths == Integer.MIN_VALUE) return "--\u00B0C";
+        int tenths = batteryTempTenths;
+        int whole = tenths / 10;
+        int frac = Math.abs(tenths % 10);
+        return whole + "." + frac + "\u00B0C";
+    }
+
+    /** Green charging ring that slowly fills around the island's edge from the
+     *  top centre, both sides meeting at the bottom, then breathes. */
+    private final class ChargeRingDrawable extends android.graphics.drawable.Drawable {
+        private final Paint core = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint halo = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path rect = new Path();
+        private final Path seg = new Path();
+        private android.graphics.PathMeasure measure;
+        private float progress;
+        private float pulse = 1f;
+        private boolean active;
+        private ValueAnimator fill, breathe;
+        private int lastW = -1, lastH = -1;
+
+        ChargeRingDrawable() {
+            core.setStyle(Paint.Style.STROKE);
+            core.setStrokeCap(Paint.Cap.BUTT);
+            core.setColor(0xFF2FBE6B);
+            halo.setStyle(Paint.Style.STROKE);
+            halo.setStrokeCap(Paint.Cap.BUTT);
+            halo.setColor(0xFF2FBE6B);
+        }
+
+        void setActive(boolean on) {
+            if (on == active) return;
+            active = on;
+            if (fill != null) { fill.cancel(); fill = null; }
+            if (breathe != null) { breathe.cancel(); breathe = null; }
+            if (on && Motion.isPowerSaver()) {
+                progress = 1f;
+                pulse = 1f;
+                invalidateSelf();
+            } else if (on) {
+                progress = 0f;
+                fill = ValueAnimator.ofFloat(0f, 1f);
+                fill.setDuration(4200L);
+                fill.setInterpolator(new android.view.animation.DecelerateInterpolator(1.3f));
+                fill.addUpdateListener(a -> { progress = (Float) a.getAnimatedValue(); invalidateSelf(); });
+                fill.addListener(new android.animation.AnimatorListenerAdapter() {
+                    @Override public void onAnimationEnd(android.animation.Animator an) {
+                        if (!active) return;
+                        breathe = ValueAnimator.ofFloat(1f, 0.45f);
+                        breathe.setDuration(1100L);
+                        breathe.setRepeatMode(ValueAnimator.REVERSE);
+                        breathe.setRepeatCount(26); // settles after about a minute
+                        breathe.addUpdateListener(b -> { pulse = (Float) b.getAnimatedValue(); invalidateSelf(); });
+                        breathe.start();
+                    }
+                });
+                fill.start();
+            } else {
+                progress = 0f;
+                invalidateSelf();
+            }
+        }
+
+        @Override public void draw(Canvas canvas) {
+            if (!active || progress <= 0f) return;
+            android.graphics.Rect b = getBounds();
+            if (b.width() <= 0 || b.height() <= 0) return;
+            float inset = dp(2);
+            if (measure == null || lastW != b.width() || lastH != b.height()) {
+                lastW = b.width();
+                lastH = b.height();
+                float w = b.width() - inset * 2, h = b.height() - inset * 2;
+                float r = Math.min(dp(26), Math.min(w, h) / 2f);
+                rect.reset();
+                // Start at top centre and run clockwise.
+                rect.moveTo(b.left + inset + w / 2f, b.top + inset);
+                rect.lineTo(b.left + inset + w - r, b.top + inset);
+                rect.arcTo(new android.graphics.RectF(b.left + inset + w - 2 * r, b.top + inset,
+                        b.left + inset + w, b.top + inset + 2 * r), -90, 90);
+                rect.lineTo(b.left + inset + w, b.top + inset + h - r);
+                rect.arcTo(new android.graphics.RectF(b.left + inset + w - 2 * r, b.top + inset + h - 2 * r,
+                        b.left + inset + w, b.top + inset + h), 0, 90);
+                rect.lineTo(b.left + inset + r, b.top + inset + h);
+                rect.arcTo(new android.graphics.RectF(b.left + inset, b.top + inset + h - 2 * r,
+                        b.left + inset + 2 * r, b.top + inset + h), 90, 90);
+                rect.lineTo(b.left + inset, b.top + inset + r);
+                rect.arcTo(new android.graphics.RectF(b.left + inset, b.top + inset,
+                        b.left + inset + 2 * r, b.top + inset + 2 * r), 180, 90);
+                rect.close();
+                measure = new android.graphics.PathMeasure(rect, false);
+            }
+            float len = measure.getLength();
+            float half = len * 0.5f * progress;
+            core.setStrokeWidth(dp(2));
+            halo.setStrokeWidth(dp(6));
+            core.setAlpha(Math.round(255 * pulse));
+            halo.setAlpha(Math.round(70 * pulse));
+            if (progress >= 0.999f) {
+                // Complete: one closed stroke, so nothing double-draws at top or bottom centre.
+                canvas.drawPath(rect, halo);
+                canvas.drawPath(rect, core);
+            } else {
+                seg.reset();
+                measure.getSegment(0f, half, seg, true);
+                canvas.drawPath(seg, halo);
+                canvas.drawPath(seg, core);
+                seg.reset();
+                measure.getSegment(len - half, len, seg, true);
+                canvas.drawPath(seg, halo);
+                canvas.drawPath(seg, core);
+            }
+        }
+
+        @Override public void setAlpha(int alpha) { }
+        @Override public void setColorFilter(android.graphics.ColorFilter cf) { }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
+    /** Charging water filling the whole island: a real 1-D shallow-water
+     *  simulation (coupled height columns with velocity, springs and damping)
+     *  driven by tilt/shake from the accelerometer, bubbles popping at the
+     *  surface, and the island's own morph. Opaque layers only. */
+    private final class ChargingWaterDrawable extends android.graphics.drawable.Drawable
+            implements SensorEventListener {
+        private static final int N = 56;
+        private final float[][] hgt = new float[2][N];
+        private final float[][] vel = new float[2][N];
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private final Path clip = new Path();
+        private final float[] bx = new float[9], by = new float[9], bv = new float[9], br = new float[9];
+        private ValueAnimator anim;
+        private boolean active;
+        private long lastNs;
+        private float tilt, lastLat, tiltTarget;
+        private float levelAnim = -1f;
+        private int lastH;
+        private LinearGradient backGrad, frontGrad, deepGrad;
+        private int gradH = -1;
+        private SensorManager sm;
+        private float time;
+        private boolean lastLow;
+
+        void setActive(boolean on) {
+            if (on == active) return;
+            active = on;
+            if (on) {
+                for (int i = 0; i < bx.length; i++) respawn(i, true);
+                lastNs = 0L;
+                activeSince = 0L;
+                anim = ValueAnimator.ofFloat(0f, 1f);
+                anim.setDuration(1000L);
+                anim.setRepeatCount(ValueAnimator.INFINITE);
+                anim.setInterpolator(new android.view.animation.LinearInterpolator());
+                anim.addUpdateListener(a -> { step(); invalidateSelf(); });
+                anim.start();
+                try {
+                    sm = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
+                    Sensor acc = sm != null ? sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) : null;
+                    if (acc != null) sm.registerListener(this, acc, SensorManager.SENSOR_DELAY_GAME);
+                } catch (RuntimeException ignored) { }
+            } else {
+                if (anim != null) { anim.cancel(); anim = null; }
+                try { if (sm != null) sm.unregisterListener(this); } catch (RuntimeException ignored) { }
+                invalidateSelf();
+            }
+        }
+
+        private void respawn(int i, boolean anywhere) {
+            int w = Math.max(1, getBounds().width());
+            int h = Math.max(1, getBounds().height());
+            bx[i] = (float) (Math.random() * w);
+            by[i] = anywhere ? (float) (Math.random() * h) : h + dp(4);
+            bv[i] = dp(26) + (float) Math.random() * dp(34);
+            br[i] = dp(2) + (float) Math.random() * dp(2);
+        }
+
+        @Override public void onSensorChanged(SensorEvent e) {
+            if (e.values == null || e.values.length < 2) return;
+            int rot = 0;
+            try {
+                rot = ((android.view.WindowManager) getSystemService(Context.WINDOW_SERVICE))
+                        .getDefaultDisplay().getRotation();
+            } catch (RuntimeException ignored) { }
+            float lat;
+            switch (rot) {
+                case android.view.Surface.ROTATION_90: lat = -e.values[1]; break;
+                case android.view.Surface.ROTATION_180: lat = -e.values[0]; break;
+                case android.view.Surface.ROTATION_270: lat = e.values[1]; break;
+                default: lat = e.values[0];
+            }
+            tiltTarget = Math.max(-1f, Math.min(1f, -lat / 6f));
+            float jerk = lat - lastLat;
+            lastLat = lat;
+            if (Math.abs(jerk) > 0.25f) {
+                for (int l = 0; l < 2; l++) {
+                    for (int i = 0; i < N; i++) {
+                        float x = (i / (float) (N - 1)) - 0.5f;
+                        vel[l][i] += jerk * x * dp(26) * (l == 0 ? 1f : 0.7f);
+                    }
+                }
+            }
+        }
+
+        @Override public void onAccuracyChanged(Sensor sensor, int accuracy) { }
+
+        @Override protected void onBoundsChange(android.graphics.Rect b) {
+            if (lastH > 0 && b.height() != lastH) {
+                // The island grew or shrank: the whole body of water jolts.
+                float jolt = (b.height() - lastH) * 9f;
+                for (int l = 0; l < 2; l++) {
+                    for (int i = 0; i < N; i++) vel[l][i] -= jolt * (l == 0 ? 1f : 0.8f) / 20f;
+                }
+            }
+            lastH = b.height();
+        }
+
+        private long activeSince;
+
+        private void step() {
+            long now = System.nanoTime();
+            if (activeSince == 0L) activeSince = now;
+            if (now - activeSince > 120_000_000_000L && anim != null) {
+                // Idle for two minutes: the water settles and the sensor sleeps.
+                anim.cancel();
+                anim = null;
+                try { if (sm != null) sm.unregisterListener(this); } catch (RuntimeException ignored) { }
+                return;
+            }
+            float dt = lastNs == 0L ? 1f / 60f : Math.min(0.05f, (now - lastNs) / 1e9f);
+            lastNs = now;
+            time += dt;
+            int w = Math.max(1, getBounds().width());
+            float dx = w / (float) (N - 1);
+            float c = dp(230);
+            float k = (c / dx) * (c / dx);
+            float max = dp(16);
+            int sub = Math.max(1, Math.round(dt * 240f));
+            float h2 = dt / sub;
+            tilt += (tiltTarget - tilt) * Math.min(1f, dt * 6f);
+            for (int s2 = 0; s2 < sub; s2++) {
+                for (int l = 0; l < 2; l++) {
+                    float[] hh = hgt[l], vv = vel[l];
+                    float kb = l == 0 ? 9f : 6f;
+                    float damp = l == 0 ? 1.5f : 1.2f;
+                    for (int i = 0; i < N; i++) {
+                        float left = hh[i == 0 ? 1 : i - 1];
+                        float right = hh[i == N - 1 ? N - 2 : i + 1];
+                        float x = (i / (float) (N - 1)) - 0.5f;
+                        float target = tilt * x * dp(26);
+                        float a = k * (left + right - 2f * hh[i]) + kb * (target - hh[i]) - damp * vv[i];
+                        vv[i] += a * h2;
+                    }
+                    for (int i = 0; i < N; i++) {
+                        hh[i] = Math.max(-max, Math.min(max, hh[i] + vv[i] * h2));
+                    }
+                }
+            }
+            // A little idle swell so a resting phone still looks alive.
+            for (int l = 0; l < (Motion.isPowerSaver() ? 0 : 2); l++) {
+                int i = (int) ((Math.sin(time * 1.7f + l) * 0.5f + 0.5f) * (N - 3)) + 1;
+                vel[l][i] += (float) Math.sin(time * (batteryPercent <= 15 ? 6f : 3.1f) + l * 2f)
+                        * dp(batteryPercent <= 15 ? 12 : 5) * dt * 20f;
+            }
+            float h = Math.max(1, getBounds().height());
+            for (int i = 0; i < (Motion.isPowerSaver() ? 0 : bx.length); i++) {
+                by[i] -= bv[i] * dt;
+                bx[i] += (float) Math.sin(time * 3f + i) * dp(6) * dt;
+                float surf = surfaceY(h) + sampleHeight(0, bx[i], w);
+                if (by[i] < surf) {
+                    int col = Math.max(1, Math.min(N - 2, Math.round(bx[i] / dx)));
+                    vel[0][col] += dp(38);
+                    vel[1][col] += dp(30);
+                    respawn(i, false);
+                }
+            }
+        }
+
+        void splash() {
+            for (int l = 0; l < 2; l++) {
+                for (int i = N / 2 - 6; i <= N / 2 + 6; i++) {
+                    vel[l][i] += dp(150) * (1f - Math.abs(i - N / 2) / 7f) * (l == 0 ? 1f : 0.8f);
+                }
+            }
+        }
+
+        private float sampleHeight(int layer, float x, int w) {
+            float f = Math.max(0f, Math.min(N - 1f, x / Math.max(1f, w) * (N - 1)));
+            int i = (int) f;
+            int j = Math.min(N - 1, i + 1);
+            float t = f - i;
+            return hgt[layer][i] * (1f - t) + hgt[layer][j] * t;
+        }
+
+        private float surfaceY(float h) {
+            float level = batteryPercent >= 0 ? batteryPercent / 100f : 0f;
+            if (levelAnim < 0f) levelAnim = level;
+            levelAnim += (level - levelAnim) * 0.04f;
+            return h * (0.9f - levelAnim * 0.78f);
+        }
+
+        private void surface(Path p, int layer, float w, float h, float base, float off) {
+            p.reset();
+            float dx = w / (N - 1);
+            p.moveTo(0, base + hgt[layer][0] + off);
+            for (int i = 1; i < N; i++) {
+                float x0 = (i - 1) * dx, x1 = i * dx;
+                float y0 = base + hgt[layer][i - 1] + off, y1 = base + hgt[layer][i] + off;
+                p.quadTo(x0, y0, (x0 + x1) / 2f, (y0 + y1) / 2f);
+            }
+            p.lineTo(w, base + hgt[layer][N - 1] + off);
+            p.lineTo(w, h);
+            p.lineTo(0, h);
+            p.close();
+        }
+
+        @Override public void draw(Canvas canvas) {
+            if (!active) return;
+            android.graphics.Rect b = getBounds();
+            float w = b.width(), h = b.height();
+            if (w <= 0 || h <= 0) return;
+            int save = canvas.save();
+            canvas.translate(b.left, b.top);
+            clip.reset();
+            clip.addRoundRect(new android.graphics.RectF(0, 0, w, h), dp(26), dp(26), Path.Direction.CW);
+            canvas.clipPath(clip);
+            boolean lowNow = batteryPercent >= 0 && batteryPercent <= 15;
+            if (lowNow != lastLow) { lastLow = lowNow; gradH = -1; }
+            if (gradH != (int) h) {
+                gradH = (int) h;
+                boolean low = batteryPercent >= 0 && batteryPercent <= 15;
+                deepGrad = new LinearGradient(0, 0, 0, h, low ? 0xFF5A3A0F : 0xFF0F5A34,
+                        low ? 0xFF301C08 : 0xFF08301C, Shader.TileMode.CLAMP);
+                backGrad = new LinearGradient(0, 0, 0, h, low ? 0xFF9E6A2E : 0xFF2E9E5F,
+                        low ? 0xFF6B450C : 0xFF0C6B38, Shader.TileMode.CLAMP);
+                frontGrad = new LinearGradient(0, 0, 0, h, low ? 0xFFCB9A4F : 0xFF4FCB86,
+                        low ? 0xFF7A4A11 : 0xFF117A40, Shader.TileMode.CLAMP);
+            }
+            paint.setStyle(Paint.Style.FILL);
+            paint.setShader(deepGrad);
+            canvas.drawRect(0, 0, w, h, paint);
+            float base = surfaceY(h);
+            paint.setShader(backGrad);
+            surface(path, 1, w, h, base, dp(3));
+            canvas.drawPath(path, paint);
+            paint.setShader(frontGrad);
+            surface(path, 0, w, h, base, 0f);
+            canvas.drawPath(path, paint);
+            paint.setShader(null);
+            paint.setColor(0xFF9BE8BC);
+            for (int i = 0; i < bx.length; i++) {
+                if (by[i] > base + hgt[0][Math.max(0, Math.min(N - 1, Math.round(bx[i] / w * (N - 1))))]) {
+                    canvas.drawCircle(bx[i], by[i], br[i], paint);
+                }
+            }
+            canvas.restoreToCount(save);
+        }
+
+        @Override public void setAlpha(int alpha) { }
+        @Override public void setColorFilter(android.graphics.ColorFilter cf) { }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
+    /** Expanded charging card: animated green liquid wave at the battery
+     *  level, rising bubbles, big percent and V/W/temp stats. */
+    private final class ChargingWaveView extends View {
+        private final Paint wavePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path wavePath = new Path();
+        private LinearGradient gradient;
+        private int gradientW = -1;
+        private int gradientH = -1;
+        private float phase;
+        private ValueAnimator waveAnim;
+
+        ChargingWaveView(Context context) {
+            super(context);
+        }
+
+        private float dpf(float v) {
+            return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
+                    getResources().getDisplayMetrics());
+        }
+
+        private float spf(float v) {
+            return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v,
+                    getResources().getDisplayMetrics());
+        }
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (waveAnim == null) {
+                waveAnim = ValueAnimator.ofFloat(0f, 1f);
+                waveAnim.setDuration(2600L);
+                waveAnim.setRepeatCount(ValueAnimator.INFINITE);
+                waveAnim.setInterpolator(new android.view.animation.LinearInterpolator());
+                waveAnim.addUpdateListener(a -> {
+                    phase = (Float) a.getAnimatedValue();
+                    invalidate();
+                });
+            }
+            if (!waveAnim.isRunning()) waveAnim.start();
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            if (waveAnim != null) {
+                waveAnim.cancel();
+                waveAnim = null;
+            }
+            super.onDetachedFromWindow();
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            canvas.save();
+            wavePaint.setStyle(Paint.Style.FILL);
+            wavePaint.setShader(null);
+            wavePaint.setColor(0xFFFFFFFF);
+            wavePaint.setFakeBoldText(true);
+            wavePaint.setTextSize(spf(13));
+            canvas.drawText("Charging", dpf(16), dpf(24), wavePaint);
+            wavePaint.setTextSize(spf(36));
+            canvas.drawText(batteryPercent >= 0 ? batteryPercent + "%" : "--%", dpf(16), dpf(64), wavePaint);
+            wavePaint.setFakeBoldText(false);
+            wavePaint.setTextSize(spf(12));
+            canvas.drawText("Charging", dpf(16), h - dpf(14), wavePaint);
+            float statsX = w * 0.58f;
+            wavePaint.setFakeBoldText(true);
+            wavePaint.setTextSize(spf(14));
+            drawBoltIcon(canvas, statsX, dpf(14));
+            canvas.drawText(voltsText(), statsX + dpf(16), dpf(25), wavePaint);
+            drawWaveIcon(canvas, statsX, dpf(33));
+            canvas.drawText(wattsText(), statsX + dpf(16), dpf(45), wavePaint);
+            drawThermoIcon(canvas, statsX, dpf(53));
+            canvas.drawText(tempText(), statsX + dpf(16), dpf(65), wavePaint);
+            canvas.restore();
+        }
+
+        private void drawWave(Canvas canvas, float w, float h, float surfaceY,
+                              float ph, float amp, int alpha) {
+            wavePath.reset();
+            float wavelength = w / 2.2f;
+            wavePath.moveTo(0, surfaceY + (float) Math.sin(ph * 6.283f) * amp);
+            float step = wavelength / 4f;
+            for (float x = step; x <= w; x += step) {
+                float y = surfaceY
+                        + (float) Math.sin((x / wavelength) * 6.283f + ph * 6.283f) * amp;
+                wavePath.lineTo(x, y);
+            }
+            wavePath.lineTo(w, h);
+            wavePath.lineTo(0, h);
+            wavePath.close();
+            wavePaint.setAlpha(alpha);
+            canvas.drawPath(wavePath, wavePaint);
+            wavePaint.setAlpha(255);
+        }
+
+        private void drawBoltIcon(Canvas canvas, float x, float y) {
+            float s = dpf(13);
+            Path bolt = new Path();
+            bolt.moveTo(x + s * 0.55f, y);
+            bolt.lineTo(x + s * 0.08f, y + s * 0.52f);
+            bolt.lineTo(x + s * 0.38f, y + s * 0.52f);
+            bolt.lineTo(x + s * 0.28f, y + s);
+            bolt.lineTo(x + s * 0.82f, y + s * 0.42f);
+            bolt.lineTo(x + s * 0.5f, y + s * 0.42f);
+            bolt.close();
+            wavePaint.setStyle(Paint.Style.FILL);
+            canvas.drawPath(bolt, wavePaint);
+        }
+
+        private void drawWaveIcon(Canvas canvas, float x, float y) {
+            float w = dpf(13);
+            wavePaint.setStyle(Paint.Style.STROKE);
+            wavePaint.setStrokeWidth(dpf(1.5f));
+            Path p = new Path();
+            p.moveTo(x, y + dpf(4));
+            p.lineTo(x + w * 0.25f, y + dpf(4));
+            p.lineTo(x + w * 0.4f, y);
+            p.lineTo(x + w * 0.6f, y + dpf(8));
+            p.lineTo(x + w * 0.75f, y + dpf(4));
+            p.lineTo(x + w, y + dpf(4));
+            canvas.drawPath(p, wavePaint);
+            wavePaint.setStyle(Paint.Style.FILL);
+        }
+
+        private void drawThermoIcon(Canvas canvas, float x, float y) {
+            float tubeW = dpf(5);
+            wavePaint.setStyle(Paint.Style.STROKE);
+            wavePaint.setStrokeWidth(dpf(1.5f));
+            canvas.drawRoundRect(x + dpf(2), y, x + dpf(2) + tubeW, y + dpf(11),
+                    tubeW / 2, tubeW / 2, wavePaint);
+            wavePaint.setStyle(Paint.Style.FILL);
+            canvas.drawCircle(x + dpf(2) + tubeW / 2, y + dpf(12), dpf(3.5f), wavePaint);
+        }
+    }
+
+    /** Beckman-style wavy seek line: the played portion is an amber wave
+     *  fill whose top edge ripples with a traveling phase; the track is a
+     *  faint wave on the same phase, and the end dot rides the wave.
+     *  All SeekBar touch/progress logic stays intact. */
+    private final class WavySeekBar extends SeekBar {
+        private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint playPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path wavePath = new Path();
+        private float wavePhase;
+        private ValueAnimator waveAnim;
+
+        WavySeekBar(Context c) {
+            super(c);
+            trackPaint.setColor(0x44FFFFFF);
+            trackPaint.setStyle(Paint.Style.STROKE);
+            trackPaint.setStrokeWidth(dpf(1.5f));
+            playPaint.setColor(0xFFFAB224);
+            playPaint.setStyle(Paint.Style.FILL);
+            dotPaint.setColor(0xFFFFFFFF);
+            dotPaint.setStyle(Paint.Style.FILL);
+        }
+
+        private float dpf(float v) {
+            return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
+                    getResources().getDisplayMetrics());
+        }
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (waveAnim == null) {
+                waveAnim = ValueAnimator.ofFloat(0f, 1f);
+                waveAnim.setDuration(2200L);
+                waveAnim.setRepeatCount(ValueAnimator.INFINITE);
+                waveAnim.setInterpolator(new android.view.animation.LinearInterpolator());
+                waveAnim.addUpdateListener(a -> {
+                    wavePhase = (Float) a.getAnimatedValue();
+                    if (getVisibility() == View.VISIBLE) invalidate();
+                });
+            }
+            if (!waveAnim.isRunning()) waveAnim.start();
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            if (waveAnim != null) {
+                waveAnim.cancel();
+                waveAnim = null;
+            }
+            super.onDetachedFromWindow();
+        }
+
+        private float waveY(float x, float cy, float amp, float lam) {
+            return cy + (float) Math.sin((x / lam) * (Math.PI * 2)
+                    + wavePhase * (Math.PI * 2)) * amp;
+        }
+
+        @Override public void onDraw(Canvas c) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float cy = h * 0.5f;
+            float amp = h * 0.30f;
+            float lam = Math.max(36f, w / 5f);
+            float frac = getProgress() / 1000f;
+            if (frac < 0f) frac = 0f;
+            if (frac > 1f) frac = 1f;
+            float ex = frac * w;
+            float step = lam / 8f;
+            wavePath.reset();
+            wavePath.moveTo(0, waveY(0, cy, amp, lam));
+            for (float x = step; x < w; x += step) {
+                wavePath.lineTo(x, waveY(x, cy, amp, lam));
+            }
+            wavePath.lineTo(w, waveY(w, cy, amp, lam));
+            c.drawPath(wavePath, trackPaint);
+            wavePath.reset();
+            wavePath.moveTo(0, h);
+            wavePath.lineTo(0, waveY(0, cy, amp, lam));
+            for (float x = step; x < ex; x += step) {
+                wavePath.lineTo(x, waveY(x, cy, amp, lam));
+            }
+            wavePath.lineTo(ex, waveY(ex, cy, amp, lam));
+            wavePath.lineTo(ex, h);
+            wavePath.close();
+            c.drawPath(wavePath, playPaint);
+            int dr = Math.max(2, (int) (h * 0.16f));
+            c.drawCircle(ex, waveY(ex, cy, amp, lam), dr, dotPaint);
         }
     }
 

@@ -26,6 +26,8 @@ public final class AlarmRingService extends Service {
     private static final int NOTIFICATION_ID = 9104;
 
     private Ringtone ringtone;
+    private int savedAlarmVol = -1;
+    private boolean boostVolume;
     private Vibrator vibrator;
     private PowerManager.WakeLock wakeLock;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -56,6 +58,7 @@ public final class AlarmRingService extends Service {
         if (subtitle == null) subtitle = "";
         if (stopLabel == null || stopLabel.isEmpty()) stopLabel = "Stop";
         String kind = intent == null ? null : intent.getStringExtra("kind");
+        boostVolume = intent != null && intent.getBooleanExtra("maxVolume", false);
 
         Intent content;
         if ("alarm".equals(kind)) {
@@ -93,6 +96,17 @@ public final class AlarmRingService extends Service {
 
     private void startRing() {
         stopRing();
+        if (boostVolume) {
+            try {
+                android.media.AudioManager am =
+                        (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+                if (am != null && savedAlarmVol < 0) {
+                    savedAlarmVol = am.getStreamVolume(android.media.AudioManager.STREAM_ALARM);
+                    am.setStreamVolume(android.media.AudioManager.STREAM_ALARM,
+                            am.getStreamMaxVolume(android.media.AudioManager.STREAM_ALARM), 0);
+                }
+            } catch (RuntimeException ignored) { }
+        }
         try {
             Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
             if (uri == null) uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
@@ -122,6 +136,16 @@ public final class AlarmRingService extends Service {
             if (ringtone != null && ringtone.isPlaying()) ringtone.stop();
         } catch (RuntimeException ignored) { }
         ringtone = null;
+        if (savedAlarmVol >= 0) {
+            try {
+                android.media.AudioManager am =
+                        (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+                if (am != null) {
+                    am.setStreamVolume(android.media.AudioManager.STREAM_ALARM, savedAlarmVol, 0);
+                }
+            } catch (RuntimeException ignored) { }
+            savedAlarmVol = -1;
+        }
         try {
             if (vibrator != null) vibrator.cancel();
         } catch (RuntimeException ignored) { }

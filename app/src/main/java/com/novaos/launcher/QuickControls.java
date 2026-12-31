@@ -1,5 +1,8 @@
 package com.novaos.launcher;
 
+import android.graphics.RectF;
+import android.graphics.Paint;
+import android.graphics.Canvas;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
@@ -80,6 +83,8 @@ final class QuickControls {
         void openSettings(String action);
         void requestWriteSettings();
         void openNovaSettings();
+        /** Opens the Optimizer as a floating window. */
+        void openOptimizer();
         /** Let the activity react to the NOVA battery-saver profile changing. */
         void powerStateChanged();
         /** Starts a screen recording; the activity asks for mic access and projection consent. */
@@ -112,7 +117,10 @@ final class QuickControls {
     static final String T_NOTIFICATIONS = "notifications";
     static final String T_ISLAND = "island";
     static final String T_SETTINGS = "settings";
+    static final String T_OPTIMIZER = "optimizer";
     static final String T_CLOCK = "clock";
+    static final String T_TABCAST = "tabcast";
+    static final String T_HOLD = "holdmenu";
 
     private static final int COMPACT_TILES = 8;
 
@@ -135,6 +143,7 @@ final class QuickControls {
             new Tile(T_AIRPLANE, "Airplane", R.drawable.ic_airplane),
             new Tile(T_DARK, "Dark mode", R.drawable.ic_moon),
             new Tile(T_DND, "Do not disturb", R.drawable.ic_bell),
+            new Tile(T_OPTIMIZER, "Optimizer", R.drawable.ic_app_optimizer),
             new Tile(T_BATTERY, "Battery saver", R.drawable.ic_battery),
             new Tile(T_ROTATE, "Auto-rotate", R.drawable.ic_rotate),
             new Tile(T_AUTO_BRIGHTNESS, "Auto brightness", R.drawable.ic_sun),
@@ -146,6 +155,8 @@ final class QuickControls {
             new Tile(T_ISLAND, "Dynamic Island", R.drawable.ic_sparkle),
             new Tile(T_SETTINGS, "NOVA settings", R.drawable.ic_settings),
             new Tile(T_CLOCK, "Date & time", R.drawable.ic_timer),
+            new Tile(T_TABCAST, "TabCast", R.drawable.ic_radio),
+            new Tile(T_HOLD, "Hold menu", R.drawable.ic_touch_lock),
     };
 
     private final Activity activity;
@@ -158,9 +169,13 @@ final class QuickControls {
     private LinearLayout panelCard;
     private ScrollView contentScroll;
     private LinearLayout content;
-    private TextView modeChip;
-    private TextView editChip;
-    private SeekBar brightness;
+    private ImageView editBtn;
+    private AnimatedSliderView brightness;
+    private boolean sliderDragging;
+    private ValueAnimator expandHeightAnim;
+    private boolean swipeExpandEligible;
+    private boolean swipeCollapseEligible;
+    private long lastExpandUptime;
     private SeekBar volume;
     private TextView brightnessNote;
     private TextView volumeNote;
@@ -171,6 +186,7 @@ final class QuickControls {
     private final Set<String> hidden = new LinkedHashSet<>();
     private final Set<String> busy = new LinkedHashSet<>();
     private final java.util.Map<String, TextView> tileViews = new java.util.HashMap<>();
+    private final java.util.ArrayList<View> tileCells = new java.util.ArrayList<>();
     private boolean expanded;
     private boolean editing;
     private boolean started;
@@ -189,6 +205,13 @@ final class QuickControls {
     private ColorDrawable panelBg;
     private ValueAnimator closeAnim;
     private ValueAnimator bgAnim;
+    private boolean closeCompleted;
+    /** Safety net for the slide-up close: if its animator is cancelled, the
+     *  end action never runs and the host activity would stay alive but
+     *  invisible over the home screen, eating every touch. */
+    private final Runnable closeSafety = () -> {
+        if (panel != null && panel.getVisibility() == View.VISIBLE) completeClose();
+    };
 
     private CameraManager cam;
     private String torchId;
@@ -251,43 +274,53 @@ final class QuickControls {
     void build() {
         loadConfig();
         panel = new FrameLayout(activity);
-        panelBg = new ColorDrawable(0x99040911);
+        panelBg = new ColorDrawable(0x66000000);
         panel.setBackground(panelBg);
         panel.setVisibility(View.GONE);
         panel.setFitsSystemWindows(true);
-        panel.setOnClickListener(v -> close());
+        panel.setOnClickListener(v -> { if (android.os.SystemClock.uptimeMillis() - lastExpandUptime > 400L) close(); });
 
         panelScroll = new ScrollView(activity);
         panelScroll.setClipToPadding(false);
         panelScroll.setFillViewport(false);
-        panelScroll.setOnClickListener(v -> close()); // empty space around the card closes
+        panelScroll.setOnClickListener(v -> { if (android.os.SystemClock.uptimeMillis() - lastExpandUptime > 400L) close(); }); // empty space around the card closes
         panel.addView(panelScroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         LinearLayout body = new LinearLayout(activity);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(sideInsetLeft(), topInset(), sideInsetRight(),
-                dp(isLandscape() ? 8 : 12));
+        body.setPadding(0, 0, 0, 0);
         panelScroll.addView(body, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         panelCard = new LinearLayout(activity);
         panelCard.setOrientation(LinearLayout.VERTICAL);
-        panelCard.setPadding(dp(10), dp(8), dp(10), dp(2));
+        panelCard.setPadding(dp(14), dp(6), dp(14), dp(2));
         panelCard.setClickable(true);
-        panelCard.setBackground(NovaTheme.panel(activity, 24));
+        {
+            // Opaque pill surface (proven fill in Setup rows): the previous
+            // GradientDrawable could render transparent after setColor().
+            boolean qcSolid = activity.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+                    .getBoolean("qc_solid", false);
+            android.graphics.drawable.GradientDrawable sheetBg = new android.graphics.drawable.GradientDrawable();
+            sheetBg.setColor(qcSolid ? 0xFF1B1C20 : 0xB31B1C20);
+            float r32 = dp(26);
+            sheetBg.setCornerRadius(r32);
+            panelCard.setBackground(sheetBg);
+            panelCard.setMinimumHeight(activity.getResources().getDisplayMetrics().heightPixels / 4);
+            panelCard.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> {
+                if (morphOpenActive && panelCard.getAlpha() >= 1f) {
+                    cacheSheetRect();
+                    if (morphListener != null) morphListener.onSheetMeasured(sheetRectNow());
+                }
+            });
+        }
         NovaTheme.elevate(panelCard, activity, 20);
         LinearLayout.LayoutParams cardLp;
-        if (isLandscape()) {
-            // A bounded landscape sheet, not a full-screen panel: narrower than the
-            // rail-to-rail span and short enough to leave margin below the dock area.
-            cardLp = new LinearLayout.LayoutParams(
-                    landscapeCardWidth(), ViewGroup.LayoutParams.WRAP_CONTENT);
-            cardLp.gravity = Gravity.CENTER_HORIZONTAL;
-        } else {
-            cardLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
+        cardLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        // Floating card like the island: inset from the edges with a gap at the top.
+        cardLp.setMargins(dp(12), dp(8), dp(12), 0);
         body.addView(panelCard, cardLp);
 
         panelCard.addView(buildHeader());
@@ -334,17 +367,15 @@ final class QuickControls {
         titles.addView(clock);
         header.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        modeChip = chip(expanded ? "Less" : "More", this::toggleExpanded);
-        editChip = chip("Edit", this::toggleEdit);
-        header.addView(modeChip);
-        header.addView(editChip);
+        editBtn = iconButton(R.drawable.ic_add, "Edit tiles", this::toggleEdit);
+        header.addView(editBtn);
         header.addView(iconButton(R.drawable.ic_settings, "NOVA settings",
                 () -> actions.openNovaSettings()));
         header.addView(iconButton(R.drawable.ic_win_close, "Close Quick Controls", this::close));
         return header;
     }
 
-    /** Small grab pill at the card's foot: swipe up (or tap) here closes the panel. */
+    /** Small grab pill at the card's foot: tap here closes the panel. */
     private View buildSwipeHandle() {
         FrameLayout handle = new FrameLayout(activity);
         handle.setClickable(true);
@@ -355,49 +386,7 @@ final class QuickControls {
                 dp(36), dp(4), Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
         pillLp.bottomMargin = dp(4);
         handle.addView(pill, pillLp);
-        final float[] downY = {0f};
-        final float[] downX = {0f};
-        final boolean[] scrubbed = {false};
-        final float[] prog = {0f};
-        handle.setOnTouchListener((v, event) -> {
-            int action = event.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN) {
-                downY[0] = event.getRawY();
-                downX[0] = event.getRawX();
-                scrubbed[0] = false;
-                prog[0] = 0f;
-                return true;
-            }
-            if (action == MotionEvent.ACTION_MOVE) {
-                float up = downY[0] - event.getRawY();
-                if (morphOpenActive) {
-                    if (!scrubbed[0] && up > dp(8)
-                            && up > Math.abs(event.getRawX() - downX[0])) {
-                        scrubbed[0] = true;
-                    }
-                    if (scrubbed[0]) {
-                        prog[0] = Math.min(1f, up / dp(150));
-                        scrubCloseFromTouch(prog[0]);
-                    }
-                    return true;
-                }
-                if (up > dp(24)) close();
-                return true;
-            }
-            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                if (morphOpenActive && scrubbed[0]) {
-                    finishCloseScrub(prog[0] > 0.32f);
-                } else if (morphOpenActive && closeScrubbing
-                        && action == MotionEvent.ACTION_CANCEL) {
-                    // Synthetic cancel from the activity dispatch scrub: that path
-                    // owns this gesture and will finish/spring back on UP.
-                } else {
-                    close();
-                }
-                return true;
-            }
-            return true;
-        });
+        handle.setOnClickListener(v -> close());
         handle.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(14)));
         return handle;
@@ -407,16 +396,22 @@ final class QuickControls {
 
     private void rebuildContent() {
         if (content == null) return;
+        if (panelCard != null) panelCard.setAlpha(1f);
         content.removeAllViews();
+        tileCells.clear();
         if (contentScroll != null) contentScroll.scrollTo(0, 0);
-        if (modeChip != null) modeChip.setVisibility(editing ? View.GONE : View.VISIBLE);
-        if (editChip != null) editChip.setText(editing ? "Done" : "Edit");
+        if (editBtn != null) {
+            editBtn.setImageResource(editing ? R.drawable.ic_check : R.drawable.ic_add);
+            editBtn.setContentDescription(editing ? "Done editing" : "Edit tiles");
+            editBtn.setVisibility(expanded || editing ? View.VISIBLE : View.GONE);
+        }
         if (editing) {
             content.addView(buildEditor());
             return;
         }
         content.addView(buildTileGrid());
         content.addView(buildSliders());
+        content.addView(buildExpandControl());
     }
 
     private LinearLayout buildTileGrid() {
@@ -426,7 +421,7 @@ final class QuickControls {
 
         List<String> visible = visibleOrder();
         int limit = expanded ? visible.size() : Math.min(COMPACT_TILES, visible.size());
-        int columns = 4;
+        int columns = isLandscape() ? 8 : 4;
         LinearLayout row = null;
         for (int i = 0; i < limit; i++) {
             if (i % columns == 0) {
@@ -438,11 +433,14 @@ final class QuickControls {
             String id = visible.get(i);
             TextView tile = makeTile(id);
             tileViews.put(id, tile);
+            FrameLayout cell = new FrameLayout(activity);
+            int size = dp(isLandscape() ? 40 : 46);
+            cell.addView(tile, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            int tileMargin = dp(3);
-            lp.setMargins(tileMargin, tileMargin, tileMargin, tileMargin);
-            row.addView(tile, lp);
+            lp.setMargins(0, dp(3), 0, dp(3));
+            row.addView(cell, lp);
+            tileCells.add(cell);
         }
         // Keep the last row's tiles the same width as every other row.
         if (row != null && limit % columns != 0) {
@@ -453,18 +451,33 @@ final class QuickControls {
         return grid;
     }
 
+    private View buildExpandControl() {
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(0, dp(6), 0, dp(2));
+        int extraCount = Math.max(0, visibleOrder().size() - COMPACT_TILES);
+        if (extraCount == 0) return box;
+        TextView button = chip(expanded ? "Less" : "More", this::toggleExpanded);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        button.setPadding(dp(18), dp(7), dp(18), dp(7));
+        box.addView(button);
+        return box;
+    }
+
     private TextView makeTile(final String id) {
         TextView t = new TextView(activity);
         t.setTag(iconOf(id));
         t.setCompoundDrawablePadding(dp(2));
         t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(2), dp(6), dp(2), dp(6));
-        t.setMinHeight(dp(isLandscape() ? 48 : 56));
+        t.setPadding(0, 0, 0, 0);
+        t.setCompoundDrawablePadding(0);
         t.setMaxLines(2);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         t.setTypeface(NovaType.strong());
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         Motion.applyPress(t);
+        TouchFx.attach(t, NovaTheme.ACCENT);
         t.setOnClickListener(v -> runTile(id));
         t.setOnLongClickListener(v -> {
             if (!editing) toggleEdit();
@@ -478,26 +491,20 @@ final class QuickControls {
         column.setOrientation(LinearLayout.VERTICAL);
 
         brightnessNote = label("Brightness");
-        brightness = new SeekBar(activity);
+        brightness = new AnimatedSliderView(activity);
         brightness.setMax(245); // 10..255, never fully black
-        brightness.setPadding(dp(8), dp(6), dp(8), dp(6));
-        brightness.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+        brightness.setPadding(dp(20), dp(6), dp(20), dp(6));
+        brightness.setListener(new AnimatedSliderView.Listener() {
+            @Override public void onProgress(int progress, boolean fromUser) {
+                if (Motion.potato()) return;
+                if (fromUser) sliderDragging = true;
                 if (!fromUser || updatingSlider) return;
-                if (!Settings.System.canWrite(activity)) return;
-                try {
-                    Settings.System.putInt(activity.getContentResolver(),
-                            Settings.System.SCREEN_BRIGHTNESS_MODE,
-                            Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
-                    Settings.System.putInt(activity.getContentResolver(),
-                            Settings.System.SCREEN_BRIGHTNESS, progress + 10);
-                } catch (RuntimeException ex) {
-                    toast("Can't change brightness");
-                }
+                detent(brightness, progress, 245);
+                setBrightnessValue(progress + 10, false);
             }
-            @Override public void onStartTrackingTouch(SeekBar bar) { }
-            @Override public void onStopTrackingTouch(SeekBar bar) {
-                if (!Settings.System.canWrite(activity)) {
+            @Override public void onStop() {
+                sliderDragging = false;
+                if (!setBrightnessValue(brightness.getProgress() + 10, true)) {
                     refreshBrightness();
                     actions.requestWriteSettings();
                 } else {
@@ -505,13 +512,25 @@ final class QuickControls {
                 }
             }
         });
-        column.addView(sliderRow(brightnessNote, brightness));
+        LinearLayout.LayoutParams briLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        briLp.topMargin = dp(2);
+        column.addView(brightness, briLp);
 
+        if (!expanded) {
+            volume = null;
+            volumeNote = null;
+            shizukuNote = null;
+            return column;
+        }
         volumeNote = label("Volume");
         volume = new SeekBar(activity);
+        tintSlider(volume);
         volume.setPadding(dp(8), dp(6), dp(8), dp(6));
         volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (Motion.potato()) return;
+                if (fromUser) detent(bar, progress, Math.max(1, bar.getMax()));
                 if (!fromUser) return;
                 AudioManager am = (AudioManager) activity.getSystemService(Context.AUDIO_SERVICE);
                 try {
@@ -522,8 +541,8 @@ final class QuickControls {
                     toast("Can't change volume");
                 }
             }
-            @Override public void onStartTrackingTouch(SeekBar bar) { }
-            @Override public void onStopTrackingTouch(SeekBar bar) { }
+            @Override public void onStartTrackingTouch(SeekBar bar) { sliderDragging = true; }
+            @Override public void onStopTrackingTouch(SeekBar bar) { sliderDragging = false; }
         });
         column.addView(sliderRow(volumeNote, volume));
 
@@ -533,7 +552,34 @@ final class QuickControls {
         shizukuNote.setPadding(dp(6), dp(4), dp(6), dp(2));
         shizukuNote.setOnClickListener(v -> openShizukuSetup());
         column.addView(shizukuNote);
+        column.addView(buildAccentRow());
         return column;
+    }
+
+    private View buildAccentRow() {
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+        row.setPadding(0, dp(6), 0, dp(6));
+        for (final int color : NovaTheme.ACCENTS) {
+            View dot = new View(activity);
+            android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+            g.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            g.setColor(color);
+            g.setStroke(dp(color == NovaTheme.ACCENT ? 2 : 1),
+                    color == NovaTheme.ACCENT ? 0xFFFFFFFF : 0x55FFFFFF);
+            dot.setBackground(g);
+            dot.setContentDescription("Accent color");
+            dot.setOnClickListener(v -> {
+                NovaTheme.setAccent(activity, color);
+                rebuildContent();
+                refresh();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(22), dp(22));
+            lp.setMargins(dp(6), 0, dp(6), 0);
+            row.addView(dot, lp);
+        }
+        return row;
     }
 
     private TextView label(String text) {
@@ -663,23 +709,85 @@ final class QuickControls {
         morphOpenActive = false;
         closeProgress = 0f;
         closeScrubbing = false;
-        if (panelBg != null) panelBg.setAlpha(0x99);
+        animatePanelBgTo(0x99, 180L);
         loadConfig();
         editing = false;
         rebuildContent();
         refresh();
-        if (panel.getVisibility() != View.VISIBLE) FrostedGlass.capture(parent);
+        boolean qcSolid = activity.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+                .getBoolean("qc_solid", false);
+        if (panel.getVisibility() != View.VISIBLE && !qcSolid) FrostedGlass.capture(parent);
         panel.setVisibility(View.VISIBLE);
         panel.animate().cancel();
         panel.setAlpha(1f);
         panelCard.animate().cancel();
+        panelCard.removeCallbacks(closeSafety);
+        closeCompleted = false;
         panelCard.setAlpha(1f);
         float startOff = panelCard.getHeight() > 0
-                ? -(panelCard.getHeight() + dp(4)) : -dp(360);
+                ? -(panelCard.getHeight() + dp(14)) : -dp(360);
         panelCard.setTranslationY(startOff);
-        panelCard.animate().translationY(0f).setDuration(340L)
-                .setInterpolator(new DecelerateInterpolator(1.6f)).start();
+        panelCard.animate().translationY(0f).setDuration(180L)
+                .setInterpolator(Motion.EASE_OUT).start();
         panelCard.post(this::cacheSheetRect);
+        revealTiles(0, 90L);
+    }
+
+    /**
+     * Icons come in one after another (a soft rise + scale) instead of arriving with the
+     * card. {@code fromIndex} skips tiles that were already on screen.
+     */
+    private void revealTiles(int fromIndex, long startDelay) {
+        if (!prefs(activity).getBoolean("liquid_fx", true)) {
+            for (View cell : tileCells) {
+                cell.animate().cancel();
+                cell.setAlpha(1f);
+                cell.setScaleX(1f);
+                cell.setScaleY(1f);
+                cell.setTranslationY(0f);
+            }
+            return;
+        }
+        for (int i = Math.max(0, fromIndex); i < tileCells.size(); i++) {
+            View cell = tileCells.get(i);
+            cell.animate().cancel();
+            if (!ValueAnimator.areAnimatorsEnabled()) {
+                cell.setAlpha(1f);
+                continue;
+            }
+            cell.setAlpha(0f);
+            cell.setScaleX(0.6f);
+            cell.setScaleY(0.6f);
+            cell.setTranslationY(dp(10));
+            cell.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+                    .setStartDelay(startDelay + Math.min(i - Math.max(0, fromIndex), 10) * 34L)
+                    .setDuration(300L)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f))
+                    .start();
+        }
+    }
+
+    /** Finger-driven: icons follow how far the card is open (1 = fully there). */
+    private void setTileReveal(float open) {
+        float o = Math.max(0f, Math.min(1f, open));
+        for (int i = 0; i < tileCells.size(); i++) {
+            View cell = tileCells.get(i);
+            cell.animate().cancel();
+            float t = Math.max(0f, Math.min(1f, o * 1.5f - 0.5f + (i % 8) * -0.0f - i * 0.02f));
+            cell.setAlpha(t);
+            float sc = 0.6f + 0.4f * t;
+            cell.setScaleX(sc);
+            cell.setScaleY(sc);
+            cell.setTranslationY(dp(10) * (1f - t));
+        }
+    }
+
+    private void settleTiles() {
+        for (View cell : tileCells) {
+            cell.animate().cancel();
+            cell.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+                    .setDuration(140L).start();
+        }
     }
 
     void setOnClose(Runnable onClose) { this.onClose = onClose; }
@@ -697,6 +805,10 @@ final class QuickControls {
         if (panelCard == null || panelCard.getWidth() <= 0 || panelCard.getHeight() <= 0) return;
         int[] loc = new int[2];
         panelCard.getLocationOnScreen(loc);
+        // Natural (rest) position: ignore the slide-in translation, otherwise a
+        // measure taken mid-slide sends the island morph up off-screen first.
+        loc[0] -= Math.round(panelCard.getTranslationX());
+        loc[1] -= Math.round(panelCard.getTranslationY()) + (panel != null ? Math.round(panel.getTranslationY()) : 0);
         sheetRectNow.set(loc[0], loc[1],
                 loc[0] + panelCard.getWidth(), loc[1] + panelCard.getHeight());
         activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -780,9 +892,28 @@ final class QuickControls {
         closeScrubbing = false;
         cacheSheetRect();
         panelCard.setAlpha(0f);
-        if (morphListener != null) morphListener.onCardShowing();
-        panelCard.animate().alpha(1f).setDuration(dur).start();
-        animatePanelBgTo(0x99, dur);
+        // Start the crossfade only once this window actually draws its first
+        // frame — fading the host island out before that left a ~1s blank gap
+        // on slow cold starts (ghost gone, QC window not yet visible).
+        final boolean[] started = {false};
+        final Runnable startFade = () -> {
+            if (started[0] || panel == null || panel.getVisibility() != View.VISIBLE) return;
+            started[0] = true;
+            if (morphListener != null) morphListener.onCardShowing();
+            panelCard.animate().alpha(1f).setDuration(dur).start();
+            animatePanelBgTo(0x99, dur);
+            revealTiles(0, dur / 2);
+        };
+        final android.view.ViewTreeObserver.OnDrawListener[] drawListener =
+                new android.view.ViewTreeObserver.OnDrawListener[1];
+        drawListener[0] = () -> panelCard.post(() -> {
+            try {
+                panelCard.getViewTreeObserver().removeOnDrawListener(drawListener[0]);
+            } catch (RuntimeException ignored) { }
+            startFade.run();
+        });
+        panelCard.getViewTreeObserver().addOnDrawListener(drawListener[0]);
+        panelCard.postDelayed(startFade, 400L);
     }
 
     private void animatePanelBgTo(int target, long dur) {
@@ -796,7 +927,20 @@ final class QuickControls {
 
     /** Finger-driven close: card + backdrop fade while the host island morphs back. */
     /** Touch-driven scrub: cancels any running animated close without its end listener firing. */
+    private void cancelExpandHeight() {
+        if (expandHeightAnim != null) {
+            expandHeightAnim.cancel();
+            expandHeightAnim = null;
+        }
+        if (panelCard != null && panelCard.getLayoutParams() != null
+                && panelCard.getLayoutParams().height != ViewGroup.LayoutParams.WRAP_CONTENT) {
+            panelCard.getLayoutParams().height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            panelCard.setLayoutParams(panelCard.getLayoutParams());
+        }
+    }
+
     void scrubCloseFromTouch(float progress) {
+        cancelExpandHeight();
         if (closeAnim != null) {
             closeAnim.removeAllListeners();
             closeAnim.cancel();
@@ -813,6 +957,7 @@ final class QuickControls {
         closeProgress = p;
         panelCard.animate().cancel();
         panelCard.setAlpha(1f - p);
+        setTileReveal(1f - p);
         if (panelBg != null) panelBg.setAlpha(Math.round(0x99 * (1f - p * 0.9f)));
         if (morphListener != null) morphListener.onCloseScrub(p);
     }
@@ -826,6 +971,7 @@ final class QuickControls {
         closeScrubbing = false;
         if (!complete) {
             closeProgress = 0f;
+            settleTiles();
             panelCard.animate().alpha(1f).setDuration(120L).start();
             animatePanelBgTo(0x99, 120L);
             if (morphListener != null) morphListener.onCloseSpringBack();
@@ -853,10 +999,16 @@ final class QuickControls {
         if (panel == null || panel.getVisibility() != View.VISIBLE) return;
         if (closeAnim != null && closeAnim.isRunning()) return;
         closeAnim = ValueAnimator.ofFloat(closeProgress, 1f);
-        closeAnim.setDuration(closeProgress > 0.02f ? 170L : 190L);
+        closeAnim.setDuration(closeProgress > 0.02f ? 110L : 120L);
         closeAnim.addUpdateListener(a -> scrubClose((Float) a.getAnimatedValue()));
         closeAnim.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
+                finishCloseScrub(true);
+            }
+            @Override public void onAnimationCancel(Animator animation) {
+                // Touch scrubs remove listeners before cancelling, so a cancel
+                // reaching here is external (stop/detach): finish the close
+                // instead of stranding a faded panel over a live activity.
                 finishCloseScrub(true);
             }
         });
@@ -865,26 +1017,38 @@ final class QuickControls {
 
     void close() {
         if (panel == null || panel.getVisibility() != View.VISIBLE) return;
+        cancelExpandHeight();
         if (morphOpenActive) {
             closeMorphAnimated();
             return;
         }
+        animatePanelBgTo(0, 120L);
         panel.animate().cancel();
         panelCard.animate().cancel();
         float offscreen = panelCard.getHeight() > 0
-                ? -(panelCard.getHeight() + dp(4)) : -dp(360);
-        panelCard.animate().translationY(offscreen).setDuration(200L)
-                .setInterpolator(new DecelerateInterpolator(1.4f))
-                .withEndAction(() -> {
-                    panel.setVisibility(View.GONE);
-                    panel.setAlpha(1f);
-                    panel.setTranslationY(0f);
-                    panelCard.setTranslationY(0f);
-                    panelCard.setAlpha(1f);
-                    panelCard.setScaleX(1f); panelCard.setScaleY(1f);
-                    if (onClose != null) onClose.run();
-                }).start();
+                ? -(panelCard.getHeight() + dp(14)) : -dp(360);
+        closeCompleted = false;
+        panelCard.animate().translationY(offscreen).setDuration(120L)
+                .setInterpolator(Motion.EASE_IN)
+                .withEndAction(this::completeClose).start();
+        panelCard.removeCallbacks(closeSafety);
+        panelCard.postDelayed(closeSafety, 300L);
         morphPrepared = false;
+    }
+
+    /** Single completion point for the slide-up close; idempotent so the
+     *  safety timer and the animator end action cannot both fire it. */
+    private void completeClose() {
+        if (closeCompleted || panel == null || panelCard == null) return;
+        closeCompleted = true;
+        panelCard.removeCallbacks(closeSafety);
+        panel.setVisibility(View.GONE);
+        panel.setAlpha(1f);
+        panel.setTranslationY(0f);
+        panelCard.setTranslationY(0f);
+        panelCard.setAlpha(1f);
+        panelCard.setScaleX(1f); panelCard.setScaleY(1f);
+        if (onClose != null) onClose.run();
     }
 
     /** Content swaps are instant (no fade transitions). */
@@ -903,53 +1067,11 @@ final class QuickControls {
      * enter animation is still running and the touch lands on a tile. Disabled
      * while editing or when the content itself needs to scroll.
      */
+    // Explicit More/Less controls replace expand/collapse swipes.
+    // The grab pill remains the only close gesture; no activity-wide
+    // touch stealing, so tiles/sliders/content scroll normally.
     boolean onDispatchTouch(MotionEvent ev) {
-        if (panel == null || !isOpen() || editing) return false;
-        if (!swipeScrubbed) {
-            if (panelScroll != null && panelScroll.canScrollVertically(1)) return false;
-            if (contentScroll != null && contentScroll.canScrollVertically(1)) return false;
-        }
-        switch (ev.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                swipeDownY = ev.getRawY();
-                swipeTracking = true;
-                swipeScrubbed = false;
-                swipeProg = 0f;
-                return false;
-            case MotionEvent.ACTION_MOVE:
-                if (!swipeTracking) return false;
-                float up = swipeDownY - ev.getRawY();
-                if (morphOpenActive) {
-                    if (!swipeScrubbed && up > dp(10)) swipeScrubbed = true;
-                    if (swipeScrubbed) {
-                        swipeProg = Math.min(1f, up / dp(150));
-                        scrubCloseFromTouch(swipeProg);
-                        return true;
-                    }
-                    return false;
-                }
-                if (up > dp(72)) {
-                    swipeTracking = false;
-                    close();
-                    return true;
-                }
-                return false;
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                swipeTracking = false;
-                if (swipeScrubbed && morphOpenActive) {
-                    float p = swipeProg;
-                    swipeScrubbed = false;
-                    swipeProg = 0f;
-                    finishCloseScrub(p > 0.32f);
-                    return true;
-                }
-                swipeScrubbed = false;
-                swipeProg = 0f;
-                return false;
-            default:
-                return false;
-        }
+        return false;
     }
 
     /** Registers the torch callback while the activity is started. */
@@ -989,11 +1111,9 @@ final class QuickControls {
 
     void refresh() {
         if (panel == null) return;
-        if (modeChip != null) {
-            modeChip.setText(expanded ? "Less" : "More");
-            styleChip(modeChip, expanded);
+        if (editBtn != null) {
+            editBtn.setColorFilter(editing ? NovaTheme.ACCENT : NovaTheme.TEXT);
         }
-        if (editChip != null) styleChip(editChip, editing);
         for (java.util.Map.Entry<String, TextView> entry : tileViews.entrySet()) {
             styleTile(entry.getValue(), entry.getKey());
         }
@@ -1003,6 +1123,8 @@ final class QuickControls {
             shizukuNote.setText("Shizuku: " + NovaShizuku.status(activity));
         }
     }
+
+    private final java.util.Map<View, Integer> tileFill = new java.util.WeakHashMap<>();
 
     private void styleTile(TextView t, String id) {
         if (t == null) return;
@@ -1015,37 +1137,77 @@ final class QuickControls {
         String text = hasSub ? title + "\n" + sub : title;
         SpannableString span = new SpannableString(text);
         int split = title.length();
-        span.setSpan(new AbsoluteSizeSpan(Math.round(10.5f
+        span.setSpan(new AbsoluteSizeSpan(Math.round(11f
                         * activity.getResources().getDisplayMetrics().scaledDensity)),
                 0, split, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         span.setSpan(new StyleSpan(Typeface.BOLD), 0, split, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         span.setSpan(new ForegroundColorSpan(active ? NovaTheme.BG : NovaTheme.TEXT),
                 0, split, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         if (hasSub) {
-            span.setSpan(new AbsoluteSizeSpan(Math.round(8.5f
+            span.setSpan(new AbsoluteSizeSpan(Math.round(9f
                             * activity.getResources().getDisplayMetrics().scaledDensity)),
                     split + 1, text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-            span.setSpan(new ForegroundColorSpan(active ? 0xC016130A : 0xFF9A9FA8),
+            span.setSpan(new ForegroundColorSpan(active ? 0xCC0B1B3A : NovaTheme.DIM),
                     split + 1, text.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
-        t.setText(span);
+        t.setText("");
         t.setContentDescription(title + ": " + sub);
         t.setFocusable(true);
         Drawable icon = activity.getResources().getDrawable(iconOf(id),
                 activity.getTheme()).mutate();
         icon.setTint(active ? NovaTheme.BG : NovaTheme.TEXT);
-        icon.setBounds(0, 0, dp(landscape ? 18 : 20), dp(landscape ? 18 : 20));
+        icon.setBounds(0, 0, dp(22), dp(22));
         t.setCompoundDrawables(null, icon, null, null);
-        StateListDrawable background = new StateListDrawable();
-        background.addState(new int[]{android.R.attr.state_focused},
-                NovaTheme.pill(activity, 16,
-                        active ? 0xE6FFB224 : 0x33FFFFFF, 0x66FFFFFF));
-        background.addState(new int[]{}, active
-                ? NovaTheme.pill(activity, 16, 0xF2FFB224, 0x33FFE2A8)
-                : NovaTheme.pill(activity, 16, 0x1AFFFFFF, 0x1FFFFFFF));
-        t.setBackground(background);
-        t.setAlpha(unavailable ? 0.55f : 1f);
+        t.setCompoundDrawablePadding(dp(2));
+        int tileSize = dp(isLandscape() ? 40 : 46);
+        t.setPadding(0, Math.max(0, (tileSize - dp(22)) / 2), 0, 0);
+        boolean solidQc = activity.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+                .getBoolean("qc_solid", false);
+        int fill = solidQc ? (active ? NovaTheme.ACCENT : NovaTheme.TILE)
+                : (active ? 0xD9000000 | (NovaTheme.ACCENT & 0xFFFFFF) : 0x802E3036);
+        android.graphics.drawable.GradientDrawable tileBg = new android.graphics.drawable.GradientDrawable();
+        tileBg.setCornerRadius(dp(18));
+        tileBg.setColor(fill);
+        Integer from = tileFill.get(t);
+        tileFill.put(t, fill);
+        if (from != null && from != fill && t.getWidth() > 0) {
+            final android.graphics.drawable.GradientDrawable anim = tileBg;
+            ValueAnimator va = ValueAnimator.ofObject(new android.animation.ArgbEvaluator(), from, fill);
+            va.setDuration(260L);
+            va.setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f));
+            va.addUpdateListener(an -> anim.setColor((Integer) an.getAnimatedValue()));
+            va.start();
+        }
+        t.setBackground(tileBg);
+        TouchFx.onActive(t, active, NovaTheme.ACCENT);
+        t.setAlpha(unavailable || busy.contains(id) ? 0.5f : 1f);
         t.setEnabled(!busy.contains(id));
+    }
+
+    private int lastDetent = -1;
+
+    private void detent(View bar, int progress, int max) {
+        int d = Math.round(progress * 4f / Math.max(1, max));
+        if (d != lastDetent) {
+            if (lastDetent != -1) TouchFx.tick(bar, d == 0 || d == 4);
+            lastDetent = d;
+        }
+    }
+
+    private boolean setBrightnessValue(int value, boolean force) {
+        if (Settings.System.canWrite(activity)) {
+            try {
+                Settings.System.putInt(activity.getContentResolver(),
+                        Settings.System.SCREEN_BRIGHTNESS_MODE,
+                        Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
+                Settings.System.putInt(activity.getContentResolver(),
+                        Settings.System.SCREEN_BRIGHTNESS, value);
+                return true;
+            } catch (RuntimeException ex) {
+                toast("Can't change brightness");
+            }
+        }
+        return NovaShizuku.setBrightness(activity, value, force);
     }
 
     private void refreshBrightness() {
@@ -1056,9 +1218,9 @@ final class QuickControls {
                     Settings.System.SCREEN_BRIGHTNESS, 128);
         } catch (RuntimeException ignored) { }
         updatingSlider = true;
-        brightness.setProgress(Math.max(0, Math.min(245, cur - 10)));
+        brightness.setValueProgrammatic(Math.max(0, Math.min(245, cur - 10)));
         updatingSlider = false;
-        boolean can = Settings.System.canWrite(activity);
+        boolean can = Settings.System.canWrite(activity) || NovaShizuku.canUse();
         if (brightnessNote != null) {
             brightnessNote.setText(can ? "Brightness" : "Brightness · locked");
         }
@@ -1116,7 +1278,13 @@ final class QuickControls {
             case T_POWER: runNavAction(NavService.NAV_POWER); break;
             case T_NOTIFICATIONS: runNavAction(NavService.NAV_NOTIFICATIONS); break;
             case T_ISLAND: toggleIsland(); break;
+            case T_TABCAST: toggleTabCast(); break;
+            case T_HOLD:
+                prefs(activity).edit().putBoolean("hold_anywhere", !prefs(activity).getBoolean("hold_anywhere", true)).apply();
+                refresh();
+                break;
             case T_SETTINGS: actions.openNovaSettings(); break;
+            case T_OPTIMIZER: actions.openOptimizer(); break;
             case T_CLOCK: actions.openSettings(Settings.ACTION_DATE_SETTINGS); break;
             default: break;
         }
@@ -1124,6 +1292,10 @@ final class QuickControls {
 
     /** Audio-source picker before a screen recording; tapping while recording stops it. */
     private void showRecordOptions() {
+        if (!ScreenRecordService.isRecording() && Motion.potato()) {
+            toast("Off in Potato mode");
+            return;
+        }
         if (ScreenRecordService.isRecording()) {
             ScreenRecordService.stop(activity);
             refresh();
@@ -1261,6 +1433,16 @@ final class QuickControls {
         }
     }
 
+    private void toggleTabCast() {
+        if (TabCastService.isRunning()) {
+            activity.startService(new android.content.Intent(activity, TabCastService.class)
+                    .setAction(TabCastService.ACTION_STOP));
+        } else {
+            TabCastService.ensure(activity);
+        }
+        main.postDelayed(this::refresh, 600L);
+    }
+
     private void toggleIsland() {
         prefs(activity).edit()
                 .putBoolean("island_hidden", !islandHidden())
@@ -1392,6 +1574,8 @@ final class QuickControls {
             case T_FLASHLIGHT: return torchOn;
             case T_RECORD: return ScreenRecordService.isRecording();
             case T_ISLAND: return !islandHidden();
+            case T_TABCAST: return TabCastService.isRunning();
+            case T_HOLD: return prefs(activity).getBoolean("hold_anywhere", true);
             default: return false;
         }
     }
@@ -1442,8 +1626,14 @@ final class QuickControls {
                 return navReady() ? "" : "Needs nav";
             case T_ISLAND:
                 return islandHidden() ? "Hidden" : "Visible";
+            case T_TABCAST:
+                return TabCastService.isRunning() ? "On" : "Off";
+            case T_HOLD:
+                return prefs(activity).getBoolean("hold_anywhere", true) ? "On" : "Off";
             case T_SETTINGS:
-                return "Launcher";
+                return Lite.ON ? "Setup" : "Launcher";
+            case T_OPTIMIZER:
+                return "Open";
             case T_CLOCK:
                 return "Open";
             default:
@@ -1509,12 +1699,68 @@ final class QuickControls {
         return tile == null ? id : tile.title;
     }
 
-    private void toggleExpanded() {
-        expanded = !expanded;
+    private boolean swipeConsumed;
+
+    /** Drag down opens the full set of tiles, drag up folds back to the default. */
+    private void setExpanded(boolean e) {
+        if (expanded == e) return;
+        if (panelCard != null) panelCard.setAlpha(1f);
+        lastExpandUptime = android.os.SystemClock.uptimeMillis();
+        expanded = e;
         saveConfig();
+        if (expandHeightAnim != null) expandHeightAnim.cancel();
+        int oldPanelH = panelCard != null ? panelCard.getHeight() : 0;
+        int hadTiles = tileCells.size();
         rebuildContent();
         fadeContent();
         refresh();
+        if (e) revealTiles(hadTiles, 60L);
+        // Animate the card height old -> new so retracting/expanding grows
+        // or shrinks smoothly instead of snapping (the old content
+        // translation slide fought the instant height change and glitched).
+        // Skipped while the card is still invisible (morph stage 1): the
+        // island morph carries the visuals then, and the re-measure below
+        // must see the final wrap-content height.
+        if (panelCard != null && oldPanelH > 0 && panelCard.getAlpha() >= 1f) {
+            android.view.ViewGroup.LayoutParams lp = panelCard.getLayoutParams();
+            lp.height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+            int wSpec = android.view.View.MeasureSpec.makeMeasureSpec(
+                    Math.max(1, panelCard.getWidth()), android.view.View.MeasureSpec.EXACTLY);
+            int hSpec = android.view.View.MeasureSpec.makeMeasureSpec(
+                    0, android.view.View.MeasureSpec.UNSPECIFIED);
+            panelCard.measure(wSpec, hSpec);
+            final int newPanelH = panelCard.getMeasuredHeight();
+            if (newPanelH > 0 && newPanelH != oldPanelH) {
+                lp.height = oldPanelH;
+                panelCard.setLayoutParams(lp);
+                expandHeightAnim = ValueAnimator.ofInt(oldPanelH, newPanelH);
+                expandHeightAnim.setDuration(180L);
+                expandHeightAnim.setInterpolator(Motion.EASE_OUT);
+                expandHeightAnim.addUpdateListener(a -> {
+                    lp.height = (Integer) a.getAnimatedValue();
+                    panelCard.setLayoutParams(lp);
+                });
+                expandHeightAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+                    @Override public void onAnimationEnd(android.animation.Animator animation) {
+                        lp.height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+                        panelCard.setLayoutParams(lp);
+                    }
+                });
+                expandHeightAnim.start();
+            }
+        }
+        // If the island morph is still measuring (card not yet shown), the
+        // sheet height just changed: re-report the new rect so the island
+        // morphs to the expanded/collapsed size, not the stale one.
+        if (morphOpenActive && panelCard != null && panelCard.getAlpha() < 1f
+                && morphListener != null) {
+            cacheSheetRect();
+            morphListener.onSheetMeasured(sheetRectNow());
+        }
+    }
+
+    private void toggleExpanded() {
+        setExpanded(!expanded);
     }
 
     private void toggleEdit() {
@@ -1528,9 +1774,45 @@ final class QuickControls {
     private void styleChip(TextView chip, boolean active) {
         if (chip == null) return;
         chip.setTextColor(active ? NovaTheme.BG : NovaTheme.TEXT);
-        chip.setBackground(NovaTheme.pill(activity, 14,
-                active ? 0xF2FFB224 : 0x1FFFFFFF,
-                active ? 0x33FFE2A8 : 0x22FFFFFF));
+        chip.setBackground(active
+                ? gradientPill(20, NovaTheme.ACCENT, NovaTheme.ACCENT, 0)
+                : gradientPill(20, NovaTheme.TILE, NovaTheme.TILE, 0));
+    }
+
+    private android.graphics.drawable.GradientDrawable gradientPill(int radiusDp, int top,
+                                                                    int bottom, int stroke) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{top, bottom});
+        g.setCornerRadius(dp(radiusDp));
+        g.setStroke(dp(1), stroke);
+        return g;
+    }
+
+    /** Hairline track, tiny round thumb: no thick bars. */
+    private void tintSlider(SeekBar bar) {
+        android.graphics.drawable.GradientDrawable track = new android.graphics.drawable.GradientDrawable();
+        track.setColor(0x33FFFFFF);
+        track.setCornerRadius(dp(4));
+        track.setSize(0, dp(4));
+        android.graphics.drawable.GradientDrawable fill = new android.graphics.drawable.GradientDrawable();
+        fill.setColor(NovaTheme.ACCENT);
+        fill.setCornerRadius(dp(4));
+        fill.setSize(0, dp(4));
+        android.graphics.drawable.ClipDrawable clip = new android.graphics.drawable.ClipDrawable(
+                fill, Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL);
+        android.graphics.drawable.LayerDrawable layers = new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{track, clip});
+        layers.setId(0, android.R.id.background);
+        layers.setId(1, android.R.id.progress);
+        bar.setProgressDrawable(layers);
+        android.graphics.drawable.GradientDrawable thumb = new android.graphics.drawable.GradientDrawable();
+        thumb.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        thumb.setColor(0xFFFFFFFF);
+        thumb.setSize(dp(16), dp(16));
+        bar.setThumb(thumb);
+        bar.setThumbOffset(0);
+        bar.setSplitTrack(false);
     }
 
     // ------------------------------------------------------------------ layout
@@ -1540,17 +1822,9 @@ final class QuickControls {
                 == Configuration.ORIENTATION_LANDSCAPE;
     }
 
-    private int sideInsetLeft() {
-        if (!isLandscape()) return dp(12);
-        boolean railLeft = "left".equals(navPrefs().getString("nav_side", "right"));
-        return railLeft ? dp(76) : dp(12);
-    }
+    private int sideInsetLeft() { return 0; }
 
-    private int sideInsetRight() {
-        if (!isLandscape()) return dp(12);
-        boolean railLeft = "left".equals(navPrefs().getString("nav_side", "right"));
-        return railLeft ? dp(12) : dp(76);
-    }
+    private int sideInsetRight() { return 0; }
 
     private int topInset() {
         // Flush with the top of the screen, like a dropped shade.
@@ -1601,7 +1875,7 @@ final class QuickControls {
         chip.setTypeface(NovaType.strong());
         chip.setGravity(Gravity.CENTER);
         chip.setPadding(dp(8), dp(4), dp(8), dp(4));
-        chip.setBackground(NovaTheme.pill(activity, 14, 0x1FFFFFFF, 0x22FFFFFF));
+        chip.setBackground(NovaTheme.pill(activity, 20, NovaTheme.TILE, 0));
         chip.setClickable(true);
         Motion.applyPressSoft(chip);
         chip.setOnClickListener(v -> action.run());
@@ -1619,7 +1893,7 @@ final class QuickControls {
         button.setScaleType(ImageView.ScaleType.CENTER);
         button.setPadding(dp(6), dp(6), dp(6), dp(6));
         button.setContentDescription(description);
-        button.setBackground(NovaTheme.pill(activity, 14, 0x1FFFFFFF, 0x1FFFFFFF));
+        button.setBackground(NovaTheme.pill(activity, 20, NovaTheme.TILE, 0));
         button.setClickable(true);
         Motion.applyPress(button);
         button.setOnClickListener(v -> action.run());
@@ -1628,4 +1902,158 @@ final class QuickControls {
         button.setLayoutParams(lp);
         return button;
     }
+    /** Brightness bar: thick pill track with an animated amber fill, a white
+     *  thumb that grows while dragging, and a soft glow at the thumb. The
+     *  fill animates (280ms) to programmatic values; while dragging it
+     *  follows the finger directly. */
+    private static final class AnimatedSliderView extends View {
+        interface Listener {
+            void onProgress(int value, boolean fromUser);
+            void onStop();
+        }
+
+        private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint thumbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF pill = new RectF();
+        private Listener listener;
+        private int max = 245;
+        private float value;
+        private float display;
+        private boolean touching;
+        private float thumbScale = 1f;
+        private ValueAnimator anim;
+        private ValueAnimator scaleAnim;
+
+        AnimatedSliderView(Context c) {
+            super(c);
+            trackPaint.setColor(0x33FFFFFF);
+            fillPaint.setColor(NovaTheme.ACCENT);
+            thumbPaint.setColor(0xFFFFFFFF);
+            shadowPaint.setColor(0x40000000);
+            glowPaint.setColor((0x33 << 24) | (NovaTheme.ACCENT & 0xFFFFFF));
+            setFocusable(true);
+        }
+
+        private float dp(float v) {
+            return v * getResources().getDisplayMetrics().density;
+        }
+
+        void setMax(int m) { max = Math.max(1, m); }
+
+        void setListener(Listener l) { listener = l; }
+
+        int getProgress() { return Math.round(value); }
+
+        void setValueProgrammatic(int v) {
+            value = v;
+            animateDisplay(v, 280L);
+        }
+
+        private void animateDisplay(float target, long durationMs) {
+            if (anim != null) anim.cancel();
+            anim = ValueAnimator.ofFloat(display, target);
+            anim.setDuration(durationMs);
+            anim.setInterpolator(Motion.EASE_OUT);
+            anim.addUpdateListener(a -> {
+                display = (Float) a.getAnimatedValue();
+                invalidate();
+            });
+            anim.start();
+        }
+
+        private void animateThumbScale(float to) {
+            if (scaleAnim != null) scaleAnim.cancel();
+            scaleAnim = ValueAnimator.ofFloat(thumbScale, to);
+            scaleAnim.setDuration(130L);
+            scaleAnim.setInterpolator(Motion.EASE_OUT);
+            scaleAnim.addUpdateListener(a -> {
+                thumbScale = (Float) a.getAnimatedValue();
+                invalidate();
+            });
+            scaleAnim.start();
+        }
+
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            super.onMeasure(widthSpec, heightSpec);
+            setMeasuredDimension(getMeasuredWidth(), Math.max(getMeasuredHeight(), (int) dp(44)));
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float padL = getPaddingLeft();
+            float innerW = w - padL - getPaddingRight();
+            if (innerW <= 0) return;
+            float cy = h / 2f;
+            float trackH = dp(10);
+            float r = trackH / 2f;
+            float frac = max > 0 ? display / max : 0f;
+            if (frac < 0f) frac = 0f;
+            if (frac > 1f) frac = 1f;
+            float thumbR = dp(9) * thumbScale;
+            float thumbX = padL + frac * innerW;
+            glowPaint.setAlpha(touching ? 110 : 55);
+            canvas.drawCircle(thumbX, cy, thumbR * 1.5f, glowPaint);
+            canvas.drawCircle(thumbX, cy + dp(1), thumbR, shadowPaint);
+            pill.set(padL, cy - trackH / 2, padL + innerW, cy + trackH / 2);
+            canvas.drawRoundRect(pill, r, r, trackPaint);
+            float fillRight = Math.max(padL + trackH, thumbX);
+            pill.set(padL, cy - trackH / 2, fillRight, cy + trackH / 2);
+            canvas.drawRoundRect(pill, r, r, fillPaint);
+            canvas.drawCircle(thumbX, cy, thumbR, thumbPaint);
+        }
+
+        private void updateFromX(float x) {
+            float padL = getPaddingLeft();
+            float innerW = getWidth() - padL - getPaddingRight();
+            if (innerW <= 0) return;
+            float frac = (x - padL) / innerW;
+            if (frac < 0f) frac = 0f;
+            if (frac > 1f) frac = 1f;
+            int v = Math.round(frac * max);
+            value = v;
+            display = v;
+            invalidate();
+            if (listener != null) listener.onProgress(v, true);
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent ev) {
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    touching = true;
+                    if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                    animateThumbScale(1.3f);
+                    updateFromX(ev.getX());
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (touching) updateFromX(ev.getX());
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    touching = false;
+                    animateThumbScale(1f);
+                    if (listener != null) listener.onStop();
+                    performClick();
+                    return true;
+                default:
+                    return super.onTouchEvent(ev);
+            }
+        }
+
+        @Override public void onInitializeAccessibilityNodeInfo(
+                android.view.accessibility.AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            info.setClassName(android.widget.SeekBar.class.getName());
+            info.setRangeInfo(android.view.accessibility.AccessibilityNodeInfo.RangeInfo.obtain(
+                    android.view.accessibility.AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_INT,
+                    0, max, value));
+            info.setContentDescription("Brightness");
+        }
+    }
+
 }

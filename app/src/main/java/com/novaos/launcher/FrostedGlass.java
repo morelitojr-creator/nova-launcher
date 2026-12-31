@@ -40,6 +40,7 @@ final class FrostedGlass {
     /** Snapshot the visible NOVA screen (call while the pane that will use it is hidden). */
     static void capture(View root) {
         if (root == null || root.getWidth() <= 0 || root.getHeight() <= 0) return;
+        if (Motion.potatoOn(root.getContext())) return;
         try {
             int w = Math.max(2, root.getWidth() / SCALE);
             int h = Math.max(2, root.getHeight() / SCALE);
@@ -113,6 +114,7 @@ final class FrostedGlass {
     /** One light sweep across a pane (used when sheets and windows open). */
     static void sweep(View view, long delayMs) {
         if (view == null || !ValueAnimator.areAnimatorsEnabled()) return;
+        if (Motion.potatoOn(view.getContext())) return;
         Drawable d = view.getBackground();
         if (!(d instanceof Pane)) return;
         final Pane pane = (Pane) d;

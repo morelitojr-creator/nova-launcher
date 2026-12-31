@@ -187,6 +187,7 @@ final class NovaNotesPane extends NovaToolPane {
             empty.setPadding(dp(10), dp(10), dp(10), dp(10));
             splitListPage.addView(empty);
         }
+        stagger(splitListPage);
     }
 
     private void selectSplitFirst() {

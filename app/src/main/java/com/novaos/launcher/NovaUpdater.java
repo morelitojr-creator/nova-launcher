@@ -7,293 +7,226 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.pm.PackageManager;
+import android.content.pm.PackageInfo;
 import android.net.Uri;
-import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 
 import org.json.JSONObject;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Self-update from the rolling GitHub release (public repo, no USB needed):
- *  checks version.json on launch (throttled), auto-downloads a newer APK in
- *  the background, then offers it in Settings > Updates. Android still
- *  requires the user's tap in the system installer (and the one-time
- *  "install unknown apps" grant); everything up to that tap is automatic.
- *  State texts are real states only. */
-public final class NovaUpdater {
-    private static final String VERSION_JSON_URL =
-            "https://github.com/morelitojr-creator/nova-launcher"
-                    + "/releases/download/latest/version.json";
-    private static final String APK_URL =
-            "https://github.com/morelitojr-creator/nova-launcher"
-                    + "/releases/download/latest/nova-launcher.apk";
-    private static final long CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L;
-    private static final String KEY_LAST_CHECK = "update_last_check";
-    private static final String KEY_READY_VERSION = "update_ready_version";
-    private static final String KEY_STATE = "update_state";
-    private static final String CHANNEL_ID = "nova_updates";
-
+/**
+ * Self-update. CI publishes nova-lite.apk + version.json to the rolling `lite-latest` release.
+ * NOVA checks it, downloads a newer build and installs it: silently when Shizuku is available,
+ * otherwise through a notification that opens the system installer.
+ */
+final class NovaUpdater {
+    private static final String BASE =
+            "https://github.com/morelitojr-creator/nova-launcher/releases/download/lite-latest/";
+    private static final String PREFS = "nova_update";
+    private static final long THROTTLE_MS = 3L * 60 * 60 * 1000;
+    private static final String CHANNEL = "nova_update";
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
-    private static volatile boolean checking;
-    private static volatile boolean downloading;
-    private static volatile int downloadPercent;
-    private static volatile Runnable stateListener;
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+    private static volatile String state = "";
+    private static volatile boolean busy;
+    private static Runnable listener;
 
     private NovaUpdater() { }
 
-    public static void setStateListener(Runnable listener) {
-        stateListener = listener;
-    }
-
-    private static void notifyStateChanged() {
-        Runnable listener = stateListener;
-        if (listener != null) listener.run();
-    }
-
-    private static SharedPreferences prefs(Context context) {
-        return context.getSharedPreferences("nova_launcher", Context.MODE_PRIVATE);
-    }
-
-    /** Automatic check on launcher start (throttled; silent on failure). */
-    public static void checkIfNeeded(Context context) {
-        Context app = context.getApplicationContext();
-        long last = prefs(app).getLong(KEY_LAST_CHECK, 0L);
-        if (last > 0 && System.currentTimeMillis() - last < CHECK_INTERVAL_MS) return;
-        check(app, false);
-    }
-
-    /** Manual or automatic check. Finds a newer build -> downloads it now. */
-    public static void check(Context context, boolean manual) {
-        final Context app = context.getApplicationContext();
-        if (checking || downloading) return;
-        checking = true;
-        setState(app, "checking");
-        IO.execute(() -> {
-            int remote = -1;
-            try {
-                // Cache-buster: release assets are replaced in place and the
-                // CDN can serve a stale version.json for minutes otherwise.
-                String json = fetchText(VERSION_JSON_URL
-                        + "?t=" + System.currentTimeMillis());
-                if (json != null) {
-                    remote = new JSONObject(json).optInt("versionCode", -1);
-                }
-            } catch (Exception ignored) { }
-            checking = false;
-            if (remote < 0) {
-                // No throttle stamp on failure: next launch retries.
-                if (manual) setState(app, "error");
-                else setState(app, "idle");
-                return;
-            }
-            prefs(app).edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply();
-            if (remote > BuildConfig.VERSION_CODE) {
-                startDownload(app, remote);
-            } else {
-                // Clear a stale ready marker for this same build.
-                prefs(app).edit().putInt(KEY_READY_VERSION, 0).apply();
-                setState(app, "up-to-date");
-            }
-        });
-    }
-
-    private static void startDownload(Context app, int remoteVersion) {
-        if (downloading) return;
-        downloading = true;
-        downloadPercent = 0;
-        setState(app, "downloading");
-        IO.execute(() -> {
-            File outFile = apkFile(app, remoteVersion);
-            File part = new File(outFile.getParentFile(), outFile.getName() + ".part");
-            boolean ok = false;
-            HttpURLConnection conn = null;
-            try {
-                if (outFile.getParentFile() != null) outFile.getParentFile().mkdirs();
-                conn = (HttpURLConnection) new URL(APK_URL
-                        + "?t=" + System.currentTimeMillis()).openConnection();
-                conn.setConnectTimeout(20000);
-                conn.setReadTimeout(30000);
-                conn.setRequestProperty("User-Agent", "NovaLauncher/" + BuildConfig.VERSION_NAME);
-                int code = conn.getResponseCode();
-                if (code == 200) {
-                    long total = conn.getContentLengthLong();
-                    try (InputStream in = conn.getInputStream();
-                         OutputStream out = new FileOutputStream(part)) {
-                        byte[] buf = new byte[65536];
-                        long done = 0;
-                        int r;
-                        while ((r = in.read(buf)) >= 0) {
-                            out.write(buf, 0, r);
-                            done += r;
-                            if (total > 0) {
-                                int pct = (int) (done * 100 / total);
-                                if (pct != downloadPercent) {
-                                    downloadPercent = pct;
-                                    notifyStateChanged();
-                                }
-                            }
-                        }
-                    }
-                    ok = part.length() > 0;
-                }
-            } catch (Exception ignored) {
-                ok = false;
-            } finally {
-                if (conn != null) conn.disconnect();
-            }
-            if (ok && !part.renameTo(outFile)) {
-                ok = outFile.exists() && outFile.length() == part.length();
-                if (!ok && outFile.exists()) outFile.delete();
-            }
-            if (ok) ok = verifyApk(app, outFile, remoteVersion);
-            downloading = false;
-            if (ok) {
-                prefs(app).edit().putInt(KEY_READY_VERSION, remoteVersion).apply();
-                setState(app, "ready");
-                notifyUpdateReady(app, remoteVersion);
-            } else {
-                part.delete();
-                outFile.delete();
-                setState(app, "error");
-            }
-        });
-    }
-
-    private static boolean verifyApk(Context app, File apk, int expectedVersion) {
-        try {
-            PackageManager pm = app.getPackageManager();
-            android.content.pm.PackageInfo info = pm.getPackageArchiveInfo(
-                    apk.getAbsolutePath(), 0);
-            // >= tolerates CDN skew where the json still shows the previous
-            // build while the APK asset already carries the newer one. A
-            // lagging APK (older than advertised) still fails verification.
-            return info != null
-                    && app.getPackageName().equals(info.packageName)
-                    && info.versionCode >= expectedVersion;
-        } catch (RuntimeException e) {
-            return false;
-        }
-    }
-
-    public static File apkFile(Context context, int version) {
-        return new File(new File(context.getCacheDir(), "updates"),
-                "nova-launcher-" + version + ".apk");
-    }
-
-    public static File readyApkFile(Context context) {
-        int version = prefs(context).getInt(KEY_READY_VERSION, 0);
-        if (version <= 0) return null;
-        File f = apkFile(context, version);
-        return f.exists() ? f : null;
-    }
-
-    /** Subtitle for the Settings > Updates row: real state only. */
-    public static String stateSubtitle(Context context) {
-        if (readyApkFile(context) != null) {
-            return "Version " + prefs(context).getInt(KEY_READY_VERSION, 0)
-                    + " ready to install";
-        }
-        if (downloading) return "Downloading " + downloadPercent + "%";
-        String state = prefs(context).getString(KEY_STATE, "idle");
-        if ("checking".equals(state)) return "Checking…";
-        if ("downloading".equals(state)) return "Downloading " + downloadPercent + "%";
-        if ("error".equals(state)) return "Update failed";
-        if ("up-to-date".equals(state)) return "Up to date";
+    static String state(Context c) {
+        if (!state.isEmpty()) return state;
+        if (readyCode(c) > 0) return "Version " + readyCode(c) + " ready";
         return "";
     }
 
-    public static boolean isReady(Context context) {
-        return readyApkFile(context) != null;
+    static void setListener(Runnable r) { listener = r; }
+
+    private static void set(String s) {
+        state = s;
+        Runnable l = listener;
+        if (l != null) MAIN.post(l);
     }
 
-    public static boolean isBusy() {
-        return checking || downloading;
+    private static SharedPreferences prefs(Context c) {
+        return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    private static void setState(Context app, String state) {
-        prefs(app).edit().putString(KEY_STATE, state).apply();
-        notifyStateChanged();
+    static int currentCode(Context c) {
+        try {
+            PackageInfo pi = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
+            return pi.versionCode;
+        } catch (Exception e) {
+            return 0;
+        }
     }
 
-    /** Opens the system installer for the downloaded APK (asks for the
-     *  one-time unknown-apps grant first when Android requires it). */
-    public static void openInstaller(Context context) {
-        File apk = readyApkFile(context);
-        if (apk == null) return;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                && !context.getPackageManager().canRequestPackageInstalls()) {
-            Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:" + context.getPackageName()));
-            settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            context.startActivity(settings);
+    static File apkFile(Context c) {
+        File dir = c.getExternalFilesDir(null);
+        if (dir == null) dir = c.getFilesDir();
+        File d = new File(dir, "update");
+        //noinspection ResultOfMethodCallIgnored
+        d.mkdirs();
+        return new File(d, "nova-lite.apk");
+    }
+
+    /** Version code of a downloaded, not yet installed build (0 if none / already installed). */
+    static int readyCode(Context c) {
+        int vc = prefs(c).getInt("ready", 0);
+        if (vc > currentCode(c) && apkFile(c).exists()) return vc;
+        return 0;
+    }
+
+    static void check(final Context ctx, final boolean force) {
+        final Context c = ctx.getApplicationContext();
+        if (busy) return;
+        if (readyCode(c) > 0) {
+            if (force) install(c);
             return;
         }
-        Uri uri = Uri.parse("content://" + UpdateApkProvider.AUTHORITY + "/" + apk.getName());
-        Intent install = new Intent(Intent.ACTION_VIEW);
-        install.setDataAndType(uri, "application/vnd.android.package-archive");
-        install.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        context.startActivity(install);
+        long last = prefs(c).getLong("last", 0L);
+        if (!force && System.currentTimeMillis() - last < THROTTLE_MS) return;
+        busy = true;
+        if (force) set("Checking\u2026");
+        IO.execute(() -> {
+            try {
+                String json = readText(BASE + "version.json");
+                int remote = new JSONObject(json).getInt("versionCode");
+                prefs(c).edit().putLong("last", System.currentTimeMillis()).apply();
+                if (remote <= currentCode(c)) {
+                    set(force ? "Up to date" : "");
+                    return;
+                }
+                download(c, remote);
+            } catch (Throwable t) {
+                set(force ? "Update failed" : "");
+            } finally {
+                busy = false;
+            }
+        });
     }
 
-    private static void notifyUpdateReady(Context app, int version) {
-        try {
-            NotificationManager nm =
-                    (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
-            if (nm == null) return;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                NotificationChannel channel = new NotificationChannel(
-                        CHANNEL_ID, "Updates", NotificationManager.IMPORTANCE_DEFAULT);
-                nm.createNotificationChannel(channel);
+    private static String readText(String url) throws Exception {
+        HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
+        h.setConnectTimeout(15000);
+        h.setReadTimeout(20000);
+        h.setUseCaches(false);
+        try (InputStream in = h.getInputStream()) {
+            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+            byte[] b = new byte[4096];
+            int n;
+            while ((n = in.read(b)) > 0) o.write(b, 0, n);
+            return o.toString("UTF-8");
+        } finally {
+            h.disconnect();
+        }
+    }
+
+    private static void download(Context c, int remote) throws Exception {
+        File out = apkFile(c);
+        File tmp = new File(out.getParentFile(), "nova-lite.part");
+        HttpURLConnection h = (HttpURLConnection) new URL(BASE + "nova-lite.apk").openConnection();
+        h.setConnectTimeout(15000);
+        h.setReadTimeout(30000);
+        long total = h.getContentLengthLong();
+        long got = 0;
+        int lastPct = -1;
+        try (InputStream in = h.getInputStream(); FileOutputStream fo = new FileOutputStream(tmp)) {
+            byte[] b = new byte[16384];
+            int n;
+            while ((n = in.read(b)) > 0) {
+                fo.write(b, 0, n);
+                got += n;
+                if (total > 0) {
+                    int pct = (int) (got * 100 / total);
+                    if (pct != lastPct) { lastPct = pct; set("Downloading " + pct + "%"); }
+                }
             }
-            Intent open = new Intent(app, HomeActivity.class);
-            open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            open.putExtra(HomeActivity.EXTRA_OPEN_UPDATE_INSTALLER, true);
-            PendingIntent pi = PendingIntent.getActivity(
-                    app, 0, open, PendingIntent.FLAG_UPDATE_CURRENT);
-            Notification note = new Notification.Builder(app, CHANNEL_ID)
-                    .setSmallIcon(android.R.drawable.stat_sys_download_done)
-                    .setContentTitle("NOVA update ready")
-                    .setContentText("Version " + version + " downloaded. Tap to install.")
-                    .setContentIntent(pi)
-                    .setAutoCancel(true)
-                    .build();
-            nm.notify(9101, note);
+        } finally {
+            h.disconnect();
+        }
+        if (total > 0 && got != total) throw new java.io.IOException("short");
+        // sanity: must be our package and newer than what is installed
+        PackageInfo pi = c.getPackageManager().getPackageArchiveInfo(tmp.getAbsolutePath(), 0);
+        if (pi == null || !c.getPackageName().equals(pi.packageName) || pi.versionCode <= currentCode(c)) {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+            throw new java.io.IOException("bad apk");
+        }
+        //noinspection ResultOfMethodCallIgnored
+        out.delete();
+        if (!tmp.renameTo(out)) throw new java.io.IOException("rename");
+        prefs(c).edit().putInt("ready", remote).apply();
+        set("Version " + remote + " ready");
+        MAIN.post(() -> autoInstall(c));
+    }
+
+    private static void autoInstall(Context c) {
+        if (NovaShizuku.canUse()) {
+            install(c);
+        } else {
+            notifyReady(c);
+        }
+    }
+
+    /** Installs the downloaded build: silently through the shell if possible, else the system installer. */
+    static void install(final Context c) {
+        File f = apkFile(c);
+        if (!f.exists()) return;
+        if (NovaShizuku.canUse()) {
+            set("Installing\u2026");
+            NovaShizuku.exec(c, "pm install -r " + f.getAbsolutePath(), (ok, out) -> {
+                if (ok && out != null && out.contains("Success")) return; // process is replaced
+                set("Update failed");
+                openInstaller(c, f);
+            });
+            return;
+        }
+        openInstaller(c, f);
+    }
+
+    private static void openInstaller(Context c, File f) {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 26 && !c.getPackageManager().canRequestPackageInstalls()) {
+                c.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + c.getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                return;
+            }
+            Uri uri = NovaFileProvider.uriFor(c, f);
+            if (uri == null) return;
+            Intent i = new Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            c.startActivity(i);
         } catch (RuntimeException ignored) { }
     }
 
-    private static String fetchText(String url) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
-        conn.setConnectTimeout(15000);
-        conn.setReadTimeout(20000);
-        conn.setRequestProperty("User-Agent", "NovaLauncher/" + BuildConfig.VERSION_NAME);
+    private static void notifyReady(Context c) {
         try {
-            if (conn.getResponseCode() != 200) return null;
-            StringBuilder sb = new StringBuilder();
-            try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
-                char[] buf = new char[4096];
-                int r;
-                while ((r = reader.read(buf)) >= 0) {
-                    sb.append(buf, 0, r);
-                    if (sb.length() > 65536) break;
-                }
+            NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Updates", NotificationManager.IMPORTANCE_DEFAULT));
             }
-            return sb.toString();
-        } finally {
-            conn.disconnect();
-        }
+            Intent tap = new Intent(c, UpdateInstallActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            PendingIntent pi = PendingIntent.getActivity(c, 7700, tap, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            Notification n = new Notification.Builder(c, CHANNEL)
+                    .setSmallIcon(R.drawable.ic_download)
+                    .setContentTitle("NOVA update ready")
+                    .setContentText("Version " + readyCode(c))
+                    .setContentIntent(pi)
+                    .setAutoCancel(true)
+                    .build();
+            nm.notify(7700, n);
+        } catch (RuntimeException ignored) { }
     }
 }

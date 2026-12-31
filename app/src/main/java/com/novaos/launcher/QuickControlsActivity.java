@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.View;
 import android.provider.Settings;
 import android.widget.FrameLayout;
 import android.widget.Toast;
@@ -25,6 +26,7 @@ public final class QuickControlsActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        showStatusBar();
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(0x00000000);
         quickControls = new QuickControls(this, root, new QuickControls.Actions() {
@@ -43,18 +45,26 @@ public final class QuickControlsActivity extends Activity {
                 }
             }
             @Override public void openNovaSettings() {
-                Intent intent = new Intent(QuickControlsActivity.this, HomeActivity.class);
+                Intent intent = new Intent(QuickControlsActivity.this, LiteActivity.class);
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                intent.putExtra(HomeActivity.EXTRA_OPEN_SETTINGS, true);
                 startActivity(intent);
             }
+            @Override public void openOptimizer() {
+                if (android.provider.Settings.canDrawOverlays(QuickControlsActivity.this)) {
+                    FloatToolsService.openTool(QuickControlsActivity.this, "optimizer");
+                    quickControls.close();
+                } else {
+                    openNovaSettings();
+                }
+            }
             @Override public void powerStateChanged() {
-                Motion.setPowerSaver(QuickControls.batterySaver(QuickControlsActivity.this));
+                Motion.sync(QuickControlsActivity.this);
             }
             @Override public void startScreenRecord(int audioMode) { beginScreenRecord(audioMode); }
         });
         quickControls.setOnClose(this::finish);
         quickControls.build();
+        IslandOverlayService.notifyQcActivityOpened();
         quickControls.setMorphListener(new QuickControls.MorphListener() {
             @Override public void onSheetMeasured(android.graphics.Rect rect) {
                 IslandOverlayService o = IslandOverlayService.instance;
@@ -179,6 +189,10 @@ public final class QuickControlsActivity extends Activity {
     protected void onStop() {
         if (quickControls != null) quickControls.stop();
         super.onStop();
+        // Panel already closed but activity still alive (its completion was
+        // dropped): finish instead of sitting invisible over the home screen.
+        // A visible panel (e.g. Settings launched from a tile) stays open.
+        if (quickControls != null && !quickControls.isOpen()) finish();
     }
 
     @Override
@@ -197,7 +211,7 @@ public final class QuickControlsActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (isFinishing()) IslandOverlayService.notifyQcActivityClosed();
+        IslandOverlayService.notifyQcActivityClosed(); // always: task dismissal skips isFinishing
         super.onDestroy();
     }
 
@@ -205,5 +219,21 @@ public final class QuickControlsActivity extends Activity {
     public void onBackPressed() {
         if (quickControls != null && quickControls.isOpen()) quickControls.close();
         else super.onBackPressed();
+    }
+
+    /** Quick Controls always brings the status bar back, even over an immersive app. */
+    private void showStatusBar() {
+        try {
+            getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+            if (android.os.Build.VERSION.SDK_INT >= 30 && getWindow().getInsetsController() != null) {
+                getWindow().getInsetsController().show(android.view.WindowInsets.Type.statusBars());
+            }
+        } catch (RuntimeException ignored) { }
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) showStatusBar();
     }
 }

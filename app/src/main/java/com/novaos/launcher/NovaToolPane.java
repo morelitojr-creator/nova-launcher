@@ -30,6 +30,11 @@ abstract class NovaToolPane extends FrameLayout {
         setClipChildren(false);
     }
 
+    /** Return true when the pane consumed Back (closed an inner screen). */
+    boolean onBack() {
+        return false;
+    }
+
     protected int dp(float value) {
         return NovaTheme.dp(context, value);
     }
@@ -44,7 +49,7 @@ abstract class NovaToolPane extends FrameLayout {
     }
 
     protected TextView title(String value) {
-        TextView view = text(value, 18f, NovaTheme.TEXT);
+        TextView view = text(value, 20f, NovaTheme.TEXT);
         view.setTypeface(NovaType.strong());
         view.setLetterSpacing(-0.01f);
         return view;
@@ -60,23 +65,22 @@ abstract class NovaToolPane extends FrameLayout {
     }
 
     protected Drawable cell(int radiusDp) {
-        return NovaTheme.pill(context, radiusDp, 0x20FFFFFF, 0);
+        return NovaTheme.pill(context, radiusDp, 0xFF14161A, 0);
     }
 
     protected Drawable cellStrong(int radiusDp) {
-        return NovaTheme.pill(context, radiusDp, 0x30FFFFFF, 0);
+        return NovaTheme.pill(context, radiusDp, 0xFF1E2126, 0);
     }
 
     protected Drawable accent(int radiusDp) {
-        GradientDrawable drawable = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFFFFC24D, 0xFFE39A0F});
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(NovaTheme.ACCENT);
         drawable.setCornerRadius(dp(radiusDp));
         return drawable;
     }
 
     protected Drawable accentWash(int radiusDp) {
-        return NovaTheme.pill(context, radiusDp, 0x2EFFB224, 0);
+        return NovaTheme.pill(context, radiusDp, NovaTheme.ACTIVE_SURFACE, 0);
     }
 
     protected Drawable glass(int radiusDp) {
@@ -89,7 +93,7 @@ abstract class NovaToolPane extends FrameLayout {
         view.setGravity(Gravity.CENTER);
         view.setMinHeight(dp(42));
         view.setPadding(dp(12), dp(9), dp(12), dp(9));
-        view.setBackground(primary ? accent(12) : cell(12));
+        view.setBackground(primary ? accent(14) : cell(14));
         Motion.applyPressSoft(view);
         return view;
     }
@@ -164,7 +168,7 @@ abstract class NovaToolPane extends FrameLayout {
     protected LinearLayout card(int radiusDp) {
         LinearLayout card = new LinearLayout(context);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(12), dp(10), dp(12), dp(10));
+        card.setPadding(dp(14), dp(12), dp(14), dp(12));
         card.setBackground(cell(radiusDp));
         return card;
     }
@@ -177,6 +181,27 @@ abstract class NovaToolPane extends FrameLayout {
         scroll.addView(page, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return scroll;
+    }
+
+    /** Liquid entrance: scale/translate/alpha with a soft spring settle. */
+    protected void springIn(View v, long delayMs) {
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return;
+        v.setScaleX(0.94f);
+        v.setScaleY(0.94f);
+        v.setTranslationY(dp(14));
+        v.setAlpha(0f);
+        v.animate().scaleX(1f).scaleY(1f).translationY(0f).alpha(1f)
+                .setStartDelay(delayMs).setDuration(420L)
+                .setInterpolator(new SpringInterpolator(0.62f, 420L)).start();
+    }
+
+    /** Small overshoot pop for cards/chips on rebuild or tab switch. */
+    protected void springPop(View v) {
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return;
+        v.setScaleX(0.92f);
+        v.setScaleY(0.92f);
+        v.animate().scaleX(1f).scaleY(1f).setDuration(380L)
+                .setInterpolator(new SpringInterpolator(0.5f, 380L)).start();
     }
 
     protected void stagger(ViewGroup parent) {
