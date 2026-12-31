@@ -102,6 +102,9 @@ public final class IslandOverlayService extends Service {
     private TextView tileDetailView;
     private TextView tileActionView;
     private TextView tileSettingsView;
+    private LinearLayout islandBattRow;
+    private TextView battPctView;
+    private TextView battStateView;
     private TextView islandRecTimer;
     private ImageView islandRecDot;
     private ImageView islandRecPause;
@@ -1195,6 +1198,35 @@ public final class IslandOverlayService extends Service {
         islandSeekRow.addView(islandSeekDur);
         island.addView(islandSeekRow);
         island.addView(islandControls);
+        // Separate battery pill: its own island card cut off above the QC
+        // sheet (percent + bolt), instead of the liquid wave filling the
+        // background behind the tiles.
+        islandBattRow = new LinearLayout(this);
+        islandBattRow.setOrientation(LinearLayout.HORIZONTAL);
+        islandBattRow.setGravity(Gravity.CENTER_VERTICAL);
+        islandBattRow.setPadding(dp(14), dp(8), dp(14), dp(8));
+        islandBattRow.setBackground(NovaTheme.pill(this, 22, 0xFF14161A, 0x1FFFFFFF));
+        islandBattRow.setVisibility(View.GONE);
+        android.widget.ImageView battIcon = new android.widget.ImageView(this);
+        battIcon.setImageResource(R.drawable.ic_bolt);
+        battIcon.setColorFilter(0xFF6FD39B);
+        islandBattRow.addView(battIcon, new LinearLayout.LayoutParams(dp(16), dp(16)));
+        battPctView = islandLabel(14f, true);
+        LinearLayout.LayoutParams pctLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pctLp.leftMargin = dp(8);
+        battPctView.setLayoutParams(pctLp);
+        islandBattRow.addView(battPctView);
+        battStateView = islandLabel(12f, false);
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        stLp.leftMargin = dp(8);
+        battStateView.setLayoutParams(stLp);
+        islandBattRow.addView(battStateView);
+        LinearLayout.LayoutParams battLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        battLp.topMargin = dp(8);
+        island.addView(islandBattRow, battLp);
         qcSection = buildQcSection();
         island.addView(qcSection);
         islandFavRow = new LinearLayout(this);
@@ -2619,6 +2651,12 @@ public final class IslandOverlayService extends Service {
         restartIslandCollapse();
     }
 
+    private void updateBattRow() {
+        if (islandBattRow == null || battPctView == null) return;
+        setTextIfChanged(battPctView, batteryPercent >= 0 ? batteryPercent + "%" : "");
+        setTextIfChanged(battStateView, charging ? "Charging" : "Plugged in");
+    }
+
     private void updateTabCastRow() {
         if (islandTabRow == null) return;
         setTextIfChanged(tabStateView, TabCastService.stateText);
@@ -3047,10 +3085,18 @@ public final class IslandOverlayService extends Service {
             islandTileRow.setVisibility(expanded && "tile".equals(kind) ? View.VISIBLE : View.GONE);
             if (expanded && tileBefore != View.VISIBLE) fadeInRow(islandTileRow, tileBefore);
         }
+        if (islandBattRow != null) {
+            int battBefore = islandBattRow.getVisibility();
+            boolean showBatt = expanded && charging && qcInlineShown;
+            islandBattRow.setVisibility(showBatt ? View.VISIBLE : View.GONE);
+            if (showBatt && battBefore != View.VISIBLE) fadeInRow(islandBattRow, battBefore);
+        }
         // Stacked expanded cards: the charging wave shows whenever expanded
         // and plugged in, under the primary card (music etc.); it only
         // replaces the main row when charging itself is the primary kind.
-        boolean showWave = expanded && charging;
+        // Never behind Quick Controls: opening QC (inline or activity)
+        // closes the liquid wave; the pill keeps showing the percent.
+        boolean showWave = expanded && charging && !qcInlineShown && !qcActivityOpen;
         if (chargingWave != null) chargingWave.setVisibility(showWave ? View.VISIBLE : View.GONE);
         if (chargingWater != null) chargingWater.setActive(showWave);
         if (islandMainRow != null) islandMainRow.setVisibility(
@@ -3075,7 +3121,9 @@ public final class IslandOverlayService extends Service {
                 || (islandTabRow != null && (islandTabRow.getVisibility() == View.VISIBLE)
                         != ("tabcast".equals(kind) && TabCastService.isRunning()))
                 || (islandTileRow != null && (islandTileRow.getVisibility() == View.VISIBLE)
-                        != ("tile".equals(kind) && System.currentTimeMillis() < pendingTileUntilMs));
+                        != ("tile".equals(kind) && System.currentTimeMillis() < pendingTileUntilMs))
+                || (islandBattRow != null && (islandBattRow.getVisibility() == View.VISIBLE)
+                        != (charging && qcInlineShown));
     }
 
     /** Fades a row in after it was newly made visible. */
@@ -3123,6 +3171,7 @@ public final class IslandOverlayService extends Service {
         int visCustom = islandCustomWrap == null ? View.GONE : islandCustomWrap.getVisibility();
         int visTab = islandTabRow == null ? View.GONE : islandTabRow.getVisibility();
         int visTile = islandTileRow == null ? View.GONE : islandTileRow.getVisibility();
+        int visBatt = islandBattRow == null ? View.GONE : islandBattRow.getVisibility();
         applyExpandedRows(expanded);
 
         int screenWidth = getResources().getDisplayMetrics().widthPixels;
@@ -3180,6 +3229,7 @@ public final class IslandOverlayService extends Service {
             if (islandCustomWrap != null) islandCustomWrap.setVisibility(visCustom);
             if (islandTabRow != null) islandTabRow.setVisibility(visTab);
             if (islandTileRow != null) islandTileRow.setVisibility(visTile);
+            if (islandBattRow != null) islandBattRow.setVisibility(visBatt);
         }
 
         if (startWidth <= 0 || startHeight <= 0 || endWidth <= 0 || endHeight <= 0) {
@@ -3512,6 +3562,8 @@ public final class IslandOverlayService extends Service {
 
     private void openQuickControls() {
         if (qcMorphActive) return;
+        if (chargingWave != null) chargingWave.setVisibility(View.GONE);
+        if (chargingWater != null) chargingWater.setActive(false);
         if (isIslandHidden() || movieMode || island == null
                 || island.getVisibility() != View.VISIBLE || homeVisible) {
             launchQcActivityPlain();
@@ -3838,6 +3890,7 @@ public final class IslandOverlayService extends Service {
                     : "Tap for live updates");
         }
 
+        if (islandBattRow != null && islandBattRow.getVisibility() == View.VISIBLE) updateBattRow();
         syncIconAnim("battery".equals(islandKind) && batteryLow() ? "battery_low" : islandKind);
         if ("battery".equals(islandKind) && batteryLow()) islandIcon.setColorFilter(0xFFFF7A59);
         updateChargingGlow(charging && "charging".equals(islandKind));
