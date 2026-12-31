@@ -26,6 +26,7 @@ public final class QuickControlsActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        NovaTheme.immersive(this);
         showStatusBar();
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(0x00000000);

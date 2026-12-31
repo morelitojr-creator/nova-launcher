@@ -19,6 +19,7 @@ public final class NovaAppActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        NovaTheme.immersive(this);
         String tool = getIntent() == null ? null : getIntent().getStringExtra(EXTRA_TOOL);
         pane = createPane(tool);
         if (pane == null) {

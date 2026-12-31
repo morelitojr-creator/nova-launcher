@@ -50,6 +50,7 @@ public final class TextLockActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        NovaTheme.immersive(this);
         if (FocusSchedule.textEnd(this) <= 0) {
             finish();
             return;

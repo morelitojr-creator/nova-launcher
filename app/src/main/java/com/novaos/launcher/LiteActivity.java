@@ -64,6 +64,7 @@ public final class LiteActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        NovaTheme.immersive(this);
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(NovaTheme.BG);
         scroll.setFillViewport(true);

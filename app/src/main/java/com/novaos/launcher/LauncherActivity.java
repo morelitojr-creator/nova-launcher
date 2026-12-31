@@ -127,6 +127,7 @@ public final class LauncherActivity extends Activity implements
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        NovaTheme.immersive(this);
         NovaTheme.refresh(this);
         NovaType.init(this);
         configureWindow();

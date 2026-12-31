@@ -23,6 +23,7 @@ public final class WallpaperActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        NovaTheme.immersive(this);
         NovaTheme.refresh(this);
         NovaType.init(this);
         ScrollView scroll = new ScrollView(this);
