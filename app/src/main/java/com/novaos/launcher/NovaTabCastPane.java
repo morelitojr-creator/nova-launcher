@@ -96,8 +96,10 @@ final class NovaTabCastPane extends NovaToolPane {
                     if ("config.js".equals(name)) {
                         String lan = TabCastService.lanHost(context);
                         if (lan != null) {
+                            String near = TabCastService.nearIdsJson();
                             byte[] pre = ("window.NOVA_LAN={\"host\":\"" + lan + "\",\"port\":"
-                                    + TabCastSignalServer.PORT + "};\n")
+                                    + TabCastSignalServer.PORT + "};\n"
+                                    + (near != null ? "window.NOVA_NEAR=" + near + ";\n" : ""))
                                     .getBytes(java.nio.charset.StandardCharsets.UTF_8);
                             byte[] body = readAll(in);
                             byte[] both = new byte[pre.length + body.length];
@@ -126,7 +128,12 @@ final class NovaTabCastPane extends NovaToolPane {
      *  the window is 1x1 makes Chromium lock in that tiny viewport scale
      *  and the page stays super-zoomed after the window grows. */
     static void loadReceiverPage(WebView view) {
-        view.loadUrl("https://" + HOST + "/index.html");
+        // Plain http on purpose: an https page may not open ws:// sockets
+        // (mixed content), which the LAN signaling server needs. The page
+        // only talks to this phone and the signaling endpoints; secure-
+        // context APIs it loses (crypto.subtle) are covered by Java-side
+        // injection (NOVA_NEAR ids computed in TabCastService).
+        view.loadUrl("http://" + HOST + "/index.html");
     }
 
     private static byte[] readAll(java.io.InputStream in) throws IOException {

@@ -1197,6 +1197,56 @@ public final class IslandOverlayService extends Service {
         islandSeekDur = islandSeekTimeLabel();
         islandSeekRow.addView(islandSeekDur);
         island.addView(islandSeekRow);
+
+        islandTabRow = new LinearLayout(this);
+        islandTabRow.setOrientation(LinearLayout.VERTICAL);
+        islandTabRow.setPadding(dp(4), dp(8), dp(4), 0);
+        islandTabRow.setVisibility(View.GONE);
+        tabStateView = islandLabel(15f, true);
+        islandTabRow.addView(tabStateView);
+        tabCodeView = islandLabel(12f, false);
+        islandTabRow.addView(tabCodeView);
+        tabStatsView = islandLabel(12f, false);
+        islandTabRow.addView(tabStatsView);
+        LinearLayout tabBtns = new LinearLayout(this);
+        tabBtns.setOrientation(LinearLayout.HORIZONTAL);
+        tabBtns.setGravity(Gravity.CENTER);
+        tabBtns.setPadding(0, dp(6), 0, 0);
+        tabBtns.addView(islandTextButton("Disconnect", () -> {
+            TabCastService.stopNow(this);
+            restartIslandCollapse();
+            render();
+        }));
+        tabBtns.addView(islandTextButton("Open TabCast", this::openTabCastTool));
+        islandTabRow.addView(tabBtns);
+        island.addView(islandTabRow);
+
+        islandTileRow = new LinearLayout(this);
+        islandTileRow.setOrientation(LinearLayout.VERTICAL);
+        islandTileRow.setPadding(dp(4), dp(8), dp(4), 0);
+        islandTileRow.setVisibility(View.GONE);
+        tileTitleView = islandLabel(15f, true);
+        islandTileRow.addView(tileTitleView);
+        tileDetailView = islandLabel(12f, false);
+        islandTileRow.addView(tileDetailView);
+        LinearLayout tileBtns = new LinearLayout(this);
+        tileBtns.setOrientation(LinearLayout.HORIZONTAL);
+        tileBtns.setGravity(Gravity.CENTER);
+        tileBtns.setPadding(0, dp(6), 0, 0);
+        tileActionView = islandTextButton("", () -> {
+            Runnable a = pendingTileAction;
+            if (a != null) a.run();
+            restartIslandCollapse();
+            render();
+        });
+        tileBtns.addView(tileActionView);
+        tileSettingsView = islandTextButton("Settings", () -> {
+            if (!pendingTileId.isEmpty()) qcTileOptions(pendingTileId);
+            restartIslandCollapse();
+        });
+        tileBtns.addView(tileSettingsView);
+        islandTileRow.addView(tileBtns);
+        island.addView(islandTileRow);
         island.addView(islandControls);
         // Separate battery pill: its own island card cut off above the QC
         // sheet (percent + bolt), instead of the liquid wave filling the
@@ -1264,56 +1314,6 @@ public final class IslandOverlayService extends Service {
             restartIslandCollapse();
         }));
         island.addView(islandRecRow);
-
-        islandTabRow = new LinearLayout(this);
-        islandTabRow.setOrientation(LinearLayout.VERTICAL);
-        islandTabRow.setPadding(dp(4), dp(8), dp(4), 0);
-        islandTabRow.setVisibility(View.GONE);
-        tabStateView = islandLabel(15f, true);
-        islandTabRow.addView(tabStateView);
-        tabCodeView = islandLabel(12f, false);
-        islandTabRow.addView(tabCodeView);
-        tabStatsView = islandLabel(12f, false);
-        islandTabRow.addView(tabStatsView);
-        LinearLayout tabBtns = new LinearLayout(this);
-        tabBtns.setOrientation(LinearLayout.HORIZONTAL);
-        tabBtns.setGravity(Gravity.CENTER);
-        tabBtns.setPadding(0, dp(6), 0, 0);
-        tabBtns.addView(islandTextButton("Disconnect", () -> {
-            TabCastService.stopNow(this);
-            restartIslandCollapse();
-            render();
-        }));
-        tabBtns.addView(islandTextButton("Open TabCast", this::openTabCastTool));
-        islandTabRow.addView(tabBtns);
-        island.addView(islandTabRow);
-
-        islandTileRow = new LinearLayout(this);
-        islandTileRow.setOrientation(LinearLayout.VERTICAL);
-        islandTileRow.setPadding(dp(4), dp(8), dp(4), 0);
-        islandTileRow.setVisibility(View.GONE);
-        tileTitleView = islandLabel(15f, true);
-        islandTileRow.addView(tileTitleView);
-        tileDetailView = islandLabel(12f, false);
-        islandTileRow.addView(tileDetailView);
-        LinearLayout tileBtns = new LinearLayout(this);
-        tileBtns.setOrientation(LinearLayout.HORIZONTAL);
-        tileBtns.setGravity(Gravity.CENTER);
-        tileBtns.setPadding(0, dp(6), 0, 0);
-        tileActionView = islandTextButton("", () -> {
-            Runnable a = pendingTileAction;
-            if (a != null) a.run();
-            restartIslandCollapse();
-            render();
-        });
-        tileBtns.addView(tileActionView);
-        tileSettingsView = islandTextButton("Settings", () -> {
-            if (!pendingTileId.isEmpty()) qcTileOptions(pendingTileId);
-            restartIslandCollapse();
-        });
-        tileBtns.addView(tileSettingsView);
-        islandTileRow.addView(tileBtns);
-        island.addView(islandTileRow);
 
         islandCustomRow = new LinearLayout(this);
         islandCustomRow.setOrientation(LinearLayout.HORIZONTAL);

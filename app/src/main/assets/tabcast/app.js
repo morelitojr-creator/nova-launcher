@@ -270,8 +270,10 @@ async function listenNear() {
   clearTimeout(nretry);
   if (!AUTO) return;
   try { npeer?.destroy(); } catch {}
-  let ids;
-  try { ids = await tabcastNearIds(); } catch { nretry = setTimeout(listenNear, 10000); return; }
+  let ids = window.NOVA_NEAR && window.NOVA_NEAR.length ? window.NOVA_NEAR : null;
+  if (!ids) {
+    try { ids = await tabcastNearIds(); } catch { nretry = setTimeout(listenNear, 10000); return; }
+  }
   const p = (npeer = new Peer(ids[nslot % ids.length], peerOpts()));
   p.on('connection', (c) => onConn(c, true));
   p.on('call', onCall);
@@ -383,7 +385,7 @@ $('newcode').onclick = () => {
   explicitStop = true;
   reset(); peerRetryDelay = 2000;
   explicitStop = false;
-  code = makeCode(); listen();
+  code = makeCode(); listen(); listenCloud();
 };
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
@@ -460,5 +462,68 @@ window.__tabCastRecover = () => {
   } catch {}
 };
 window.__tabCastBye = () => { try { conn?.send({ type: 'bye' }); } catch {} };
+let peerCloud, cloudRetry;
+let cnpeer, cnslot = 0, cnretry;
 listen();
 listenNear();
+listenCloud();
+listenNearCloud();
+
+// Dual registration: when LAN signaling is active, also register the same
+// ids on the PeerJS cloud so an extension that cannot reach the phone's
+// LAN address (AP isolation, empty LAN field) still finds this receiver,
+// and vice versa. Shared conn/call guards keep a single live session.
+function listenCloud() {
+  if (!LAN) return;
+  clearTimeout(cloudRetry);
+  try { peerCloud?.destroy(); } catch {}
+  const p = (peerCloud = new Peer('tabcast-' + code, TABCAST_PEER_OPTIONS));
+  p.on('connection', (c) => onConn(c, false));
+  p.on('call', onCall);
+  p.on('disconnected', () => {
+    if (peerCloud !== p || p.destroyed) return;
+    try { p.reconnect(); } catch {}
+    clearTimeout(cloudRetry);
+    cloudRetry = setTimeout(() => { if (peerCloud === p && p.disconnected) listenCloud(); }, 6000);
+  });
+  p.on('error', (e) => {
+    if (peerCloud !== p) return;
+    clearTimeout(cloudRetry);
+    cloudRetry = setTimeout(() => { if (peerCloud === p) listenCloud(); },
+      e.type === 'unavailable-id' ? 15000 : 8000);
+  });
+  setTimeout(() => {
+    if (peerCloud !== p || p.open || p.destroyed) return;
+    try { p.destroy(); } catch {}
+    listenCloud();
+  }, 12000);
+}
+
+async function listenNearCloud() {
+  if (!LAN) return;
+  clearTimeout(cnretry);
+  try { cnpeer?.destroy(); } catch {}
+  let ids = window.NOVA_NEAR && window.NOVA_NEAR.length ? window.NOVA_NEAR : null;
+  if (!ids) {
+    try { ids = await tabcastNearIds(); } catch { cnretry = setTimeout(listenNearCloud, 10000); return; }
+  }
+  const p = (cnpeer = new Peer(ids[cnslot % ids.length], TABCAST_PEER_OPTIONS));
+  p.on('connection', (c) => onConn(c, true));
+  p.on('call', onCall);
+  p.on('disconnected', () => {
+    if (cnpeer !== p || p.destroyed) return;
+    try { p.reconnect(); } catch {}
+  });
+  p.on('error', (e) => {
+    if (cnpeer !== p) return;
+    if (e.type === 'unavailable-id') cnslot++;
+    clearTimeout(cnretry);
+    cnretry = setTimeout(listenNearCloud, e.type === 'unavailable-id' ? 400 : 8000);
+  });
+  setTimeout(() => {
+    if (cnpeer !== p || p.open || p.destroyed) return;
+    cnslot++;
+    try { p.destroy(); } catch {}
+    listenNearCloud();
+  }, 9000);
+}

@@ -176,6 +176,71 @@ public final class TabCastService extends Service {
         if (signalServer != null) signalServer.stop();
         signalServer = new TabCastSignalServer();
         signalServer.start();
+        if (nearIds == null) computeNearIdsAsync();
+    }
+
+    static volatile String[] nearIds;
+
+    static String nearIdsJson() {
+        String[] ids = nearIds;
+        if (ids == null) return null;
+        StringBuilder js = new StringBuilder("[");
+        for (int i = 0; i < ids.length; i++) {
+            if (i > 0) js.append(',');
+            js.append('"').append(ids[i]).append('"');
+        }
+        return js.append(']').toString();
+    }
+
+    /** Near-rendezvous ids (shared public-IP hash slots) computed in Java:
+     *  the receiver page is served over http for LAN signaling, where
+     *  crypto.subtle (used by the page-side tabcastNearIds) is unavailable. */
+    private void computeNearIdsAsync() {
+        Thread t = new Thread(() -> {
+            String ip = "";
+            for (String u : new String[]{
+                    "https://api.ipify.org?format=json",
+                    "https://api64.ipify.org?format=json"}) {
+                try {
+                    java.net.HttpURLConnection c =
+                            (java.net.HttpURLConnection) new java.net.URL(u).openConnection();
+                    c.setConnectTimeout(6000);
+                    c.setReadTimeout(6000);
+                    java.io.InputStream in = c.getInputStream();
+                    java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+                    byte[] chunk = new byte[4096];
+                    int n;
+                    while ((n = in.read(chunk)) != -1) buf.write(chunk, 0, n);
+                    in.close();
+                    String body = buf.toString("UTF-8");
+                    int a = body.indexOf("\"ip\"");
+                    int colon = a >= 0 ? body.indexOf(':', a) : -1;
+                    int q1 = colon >= 0 ? body.indexOf('"', colon) : -1;
+                    int q2 = q1 >= 0 ? body.indexOf('"', q1 + 1) : -1;
+                    if (q2 > q1 + 1) {
+                        ip = body.substring(q1 + 1, q2);
+                        break;
+                    }
+                } catch (Exception ignored) { }
+            }
+            if (ip.isEmpty()) return;
+            try {
+                java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+                byte[] d = md.digest(("novatc1|" + ip).getBytes("UTF-8"));
+                StringBuilder h = new StringBuilder();
+                for (byte b : d) h.append(String.format("%02x", b));
+                String hex = h.toString().substring(0, 20);
+                String[] ids = new String[4];
+                for (int i = 0; i < 4; i++) ids[i] = "tcnear-" + hex + "-" + i;
+                nearIds = ids;
+                WebView v = heldView;
+                if (v != null) {
+                    v.evaluateJavascript("window.NOVA_NEAR=" + nearIdsJson(), null);
+                }
+            } catch (Exception ignored) { }
+        }, "NovaTabCastNear");
+        t.setDaemon(true);
+        t.start();
     }
 
     private void stopSignalServer() {

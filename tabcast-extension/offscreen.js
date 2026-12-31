@@ -127,6 +127,12 @@ async function dial(me) {
   setTimeout(() => {
     if (s !== me || me.peer !== peer || peer.open || peer.destroyed || me.everLive) return;
     if (me.auto) me.slot = (me.slot || 0) + 1;
+    if (me.lan) {
+      // LAN endpoint unreachable (AP isolation / wrong address): after a
+      // couple of tries fall back to the cloud signaling server.
+      me.lanFails = (me.lanFails || 0) + 1;
+      if (me.lanFails >= 2) me.lan = null;
+    }
     try { peer.destroy(); } catch {}
     redial(me);
   }, 8000);
