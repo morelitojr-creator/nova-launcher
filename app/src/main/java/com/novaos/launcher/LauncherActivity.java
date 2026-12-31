@@ -137,6 +137,10 @@ public final class LauncherActivity extends Activity implements
             }
         });
         settings = LauncherPrefs.settings(this);
+        if (WallpaperStore.isUnset(this)) {
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            WallpaperStore.setIos(this, 0, dm.widthPixels, dm.heightPixels);
+        }
         buildRoot();
         registerPackageReceiver();
         refreshApps();

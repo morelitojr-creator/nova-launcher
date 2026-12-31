@@ -111,6 +111,31 @@ public final class WallpaperActivity extends Activity {
 
         section("IMAGE");
         row("Pick image", "", false, this::pickImage);
+        for (int i = 0; i < IosWallpapers.NAMES.length; i++) {
+            final int index = i;
+            LinearLayout iosRow = new LinearLayout(this);
+            iosRow.setGravity(Gravity.CENTER_VERTICAL);
+            iosRow.setPadding(dp(14), dp(9), dp(14), dp(9));
+            iosRow.setBackground(NovaTheme.pill(this, 16, NovaTheme.SOFT_SURFACE, 0));
+            ImageView iosThumb = new ImageView(this);
+            iosThumb.setImageBitmap(IosWallpapers.make(i, 92, 92));
+            iosThumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            LinearLayout.LayoutParams iosLp = new LinearLayout.LayoutParams(dp(46), dp(46));
+            iosLp.rightMargin = dp(12);
+            iosRow.addView(iosThumb, iosLp);
+            iosRow.addView(text(IosWallpapers.NAMES[i], 14, NovaTheme.TEXT, true),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            if ("image".equals(WallpaperStore.mode(this)) && WallpaperStore.stockIndex(this) == 100 + i) {
+                iosRow.addView(text("\u2713", 18, NovaTheme.ACCENT, true));
+            }
+            iosRow.setClickable(true);
+            iosRow.setOnClickListener(v -> {
+                android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+                WallpaperStore.setIos(this, index, dm.widthPixels, dm.heightPixels);
+                build();
+            });
+            addCard(iosRow);
+        }
         for (int i = 0; i < WallpaperStore.STOCK.length; i++) {
             final int index = i;
             LinearLayout stockRow = new LinearLayout(this);

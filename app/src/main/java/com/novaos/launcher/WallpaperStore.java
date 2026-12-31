@@ -129,6 +129,25 @@ final class WallpaperStore {
         });
     }
 
+    /** Writes a generated iOS-style wallpaper into the image slot. Call off the main thread or accept a brief hitch. */
+    static void setIos(Context context, int index, int w, int h) {
+        final Context app = context.getApplicationContext();
+        Bitmap bmp = IosWallpapers.make(index, Math.max(2, w), Math.max(2, h));
+        boolean ok = false;
+        try (BufferedOutputStream stream = new BufferedOutputStream(
+                new FileOutputStream(new File(app.getFilesDir(), IMAGE)))) {
+            ok = bmp.compress(Bitmap.CompressFormat.JPEG, 94, stream);
+        } catch (Exception ignored) { }
+        bmp.recycle();
+        if (ok) {
+            cachedWallpaper = null;
+            cachedWallpaperModified = 0L;
+            prefs(app).edit().putString(MODE, "image").putInt(STOCK_INDEX, 100 + index).apply();
+        }
+    }
+
+    static boolean isUnset(Context context) { return !prefs(context).contains(MODE); }
+
     static void loadImageAsync(Context context, BitmapCallback callback) {
         final File file = new File(context.getFilesDir(), IMAGE);
         WORKER.execute(() -> {
