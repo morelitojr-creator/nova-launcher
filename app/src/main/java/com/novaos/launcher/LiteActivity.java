@@ -5,6 +5,8 @@ import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.IntentFilter;
 import android.net.Uri;
 import android.net.VpnService;
@@ -37,6 +39,8 @@ public final class LiteActivity extends Activity {
     private LinearLayout list;
     private TextView tempValue;
     private TextView coolValue;
+    private TextView wifiValue;
+    private String lastWifiText = "\u2014";
     private String lastTempText = "";
     private final Handler tempHandler = new Handler(Looper.getMainLooper());
     private final Runnable tempLoop = new Runnable() {
@@ -345,6 +349,133 @@ public final class LiteActivity extends Activity {
         return "Cooling";
     }
 
+    // ------------------------------------------------------------------ wi-fi password
+
+    /** Reads the currently connected network's password via Shizuku shell:
+     *  current SSID from `cmd wifi status`, paired with the PSK stored in
+     *  WifiConfigStore.xml (grep-filtered `dumpsys wifi` as fallback). The
+     *  store is wifi-owned, so on some devices the shell read is denied and
+     *  the row honestly reports that. A found password is also copied. */
+    private void readWifiPassword() {
+        if (!NovaShizuku.canUse()) { setWifiText("Needs Shizuku"); return; }
+        setWifiText("Reading\u2026");
+        NovaShizuku.exec(this,
+                "echo ===STATUS===; cmd wifi status 2>/dev/null | head -20;"
+                        + " echo ===STORE===; cat /data/misc/wifi/WifiConfigStore.xml 2>/dev/null;"
+                        + " echo ===DUMP===; dumpsys wifi 2>/dev/null"
+                        + " | grep -iE 'presharedkey|ssid[:=]' | head -60;"
+                        + " echo ===END===",
+                (ok, out) -> {
+                    String pass = out != null ? parseWifiPassword(out) : null;
+                    if (pass == null) {
+                        // Android 11 walls the store off from shell; the system
+                        // Settings page is the remaining path (password after
+                        // lockscreen auth, under the network's Share row).
+                        setWifiText("Not readable");
+                        try {
+                            startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS));
+                        } catch (RuntimeException ignored) { }
+                    } else if (pass.isEmpty()) {
+                        setWifiText("Open network");
+                    } else {
+                        setWifiText(pass);
+                        try {
+                            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Wi-Fi password", pass));
+                        } catch (RuntimeException ignored) { }
+                    }
+                });
+    }
+
+    private void setWifiText(String t) {
+        lastWifiText = t;
+        if (wifiValue != null) wifiValue.setText(t);
+    }
+
+    /** Returns the PSK for the current SSID, "" for an open network, or null
+     *  when nothing readable was found. SSID/PSK pairs are matched in order
+     *  within each section (XML store first, then the dumpsys fallback). */
+    private static String parseWifiPassword(String out) {
+        String status = section(out, "===STATUS===", "===STORE===");
+        String currentSsid = null;
+        if (status != null) {
+            // cmd wifi status forms: connected to "X" / SSID: "X" / WifiInfo SSID: X,
+            String[] pats = {
+                    "connected to \"([^\"]*)\"",
+                    "SSID\\s*[:=]\\s*\"([^\"]*)\"",
+                    "SSID:\\s*([^,\\s]+)",
+            };
+            for (String pat : pats) {
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile(pat).matcher(status);
+                while (m.find()) {
+                    String v = m.group(1);
+                    if (!v.isEmpty() && !"<unknown ssid>".equals(v)) { currentSsid = v; break; }
+                }
+                if (currentSsid != null) break;
+            }
+        }
+        String[] sections = {
+                section(out, "===STORE===", "===DUMP==="),
+                section(out, "===DUMP===", "===END==="),
+        };
+        for (String sec : sections) {
+            if (sec == null || sec.isEmpty()) continue;
+            java.util.List<String[]> pairs = wifiPairs(sec, true);
+            if (pairs.isEmpty()) pairs = wifiPairs(sec, false);
+            if (pairs.isEmpty()) continue;
+            if (currentSsid != null) {
+                for (String[] pr : pairs) {
+                    if (currentSsid.equals(pr[0])) return pr[1] == null ? "" : pr[1];
+                }
+            }
+            // No SSID match available: a single saved credential is unambiguous.
+            java.util.List<String[]> withPass = new java.util.ArrayList<>();
+            for (String[] pr : pairs) if (pr[1] != null && !pr[1].isEmpty()) withPass.add(pr);
+            if (withPass.size() == 1) return withPass.get(0)[1];
+        }
+        return null;
+    }
+
+    private static String section(String out, String from, String to) {
+        int a = out.indexOf(from);
+        if (a < 0) return null;
+        a += from.length();
+        int b = to == null ? -1 : out.indexOf(to, a);
+        return b >= 0 ? out.substring(a, b) : out.substring(a);
+    }
+
+    /** [ssid, pskOrNull] pairs in document order. xml=true matches the
+     *  WifiConfigStore forms (<SSID>"x"</SSID> / name="PreSharedKey">"y"),
+     *  xml=false matches dumpsys forms (SSID: "x" / PreSharedKey: "y"). */
+    private static java.util.List<String[]> wifiPairs(String sec, boolean xml) {
+        java.util.List<String[]> pairs = new java.util.ArrayList<>();
+        java.util.regex.Pattern ssidPat = xml
+                ? java.util.regex.Pattern.compile("(?:<SSID>|name=\"SSID\">)\"([^\"]*)\"")
+                : java.util.regex.Pattern.compile("SSID\\s*[:=]\\s*\"?([^\",\\s]+)\"?");
+        java.util.regex.Pattern pskPat = xml
+                ? java.util.regex.Pattern.compile("(?:<PreSharedKey>|name=\"PreSharedKey\">)\"([^\"]*)\"")
+                : java.util.regex.Pattern.compile("[Pp]reSharedKey\\s*[:=]\\s*\"([^\"]*)\"");
+        java.util.regex.Matcher sm = ssidPat.matcher(sec);
+        java.util.regex.Matcher pm = pskPat.matcher(sec);
+        String curSsid = null;
+        int pskFrom = 0;
+        while (true) {
+            boolean hasSsid = sm.find();
+            int ssidEnd = hasSsid ? sm.start() : sec.length();
+            if (curSsid != null) {
+                String psk = null;
+                if (pm.find(pskFrom) && pm.start() < ssidEnd) psk = pm.group(1);
+                if (psk != null && psk.matches("\\*+")) psk = null; // masked in dumpsys
+                pairs.add(new String[]{curSsid, psk});
+            }
+            if (!hasSsid) break;
+            curSsid = sm.group(1);
+            pskFrom = sm.end();
+            pm.reset(sec).region(pskFrom, sec.length());
+        }
+        return pairs;
+    }
+
     private static String thermalLabel(int status) {
         switch (status) {
             case 1: return "Thermal light";
@@ -469,6 +600,26 @@ public final class LiteActivity extends Activity {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             clp.bottomMargin = dp(8);
             list.addView(crow, clp);
+        }
+        wifiValue = null;
+        {
+            LinearLayout wrow = new LinearLayout(this);
+            wrow.setGravity(Gravity.CENTER_VERTICAL);
+            wrow.setPadding(dp(16), dp(13), dp(16), dp(13));
+            wrow.setBackground(NovaTheme.pill(this, 14, 0xFF14161A, 0));
+            wrow.setClickable(true);
+            wrow.setContentDescription("Wi-Fi password");
+            Motion.applyPressSoft(wrow);
+            TextView wleft = text("Wi-Fi password", 15f, NovaTheme.TEXT, true);
+            wrow.addView(wleft, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            wifiValue = text(lastWifiText, 12f, NovaTheme.DIM, false);
+            wifiValue.setGravity(Gravity.END);
+            wrow.addView(wifiValue);
+            wrow.setOnClickListener(v -> readWifiPassword());
+            LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            wlp.bottomMargin = dp(8);
+            list.addView(wrow, wlp);
         }
         row("Shizuku access", NovaShizuku.status(this), NovaShizuku.granted(), () ->
                 NovaShizuku.request(this, this::build));
