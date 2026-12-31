@@ -403,6 +403,9 @@ public class NavService extends AccessibilityService {
         handler.removeCallbacks(touchWatchRetry);
         handler.postDelayed(touchWatchRetry, 2000L);
         NovaUpdater.check(this, false);
+        // Auto app-speed optimize after an update: a version jump means the
+        // new build is uncompiled; compile now, restart stays screen-off only.
+        PerfBoost.onScreenOff(this);
         if (!focusLoop) { focusLoop = true; handler.postDelayed(focusTicker, 1000L); }
         ReminderStore.reschedule(this);
         try { SmartFreeze.sweep(this); } catch (RuntimeException ignored) { }
