@@ -4559,6 +4559,9 @@ public final class IslandOverlayService extends Service {
         private int gradientH = -1;
         private float phase;
         private ValueAnimator waveAnim;
+        private int gradLevel = Integer.MIN_VALUE;
+        private int lastPct = -1;
+        private long pulseStartMs;
 
         ChargingWaveView(Context context) {
             super(context);
@@ -4583,7 +4586,7 @@ public final class IslandOverlayService extends Service {
                 waveAnim.setInterpolator(new android.view.animation.LinearInterpolator());
                 waveAnim.addUpdateListener(a -> {
                     phase = (Float) a.getAnimatedValue();
-                    invalidate();
+                    if (getVisibility() == View.VISIBLE) invalidate();
                 });
             }
             if (!waveAnim.isRunning()) waveAnim.start();
@@ -4597,14 +4600,69 @@ public final class IslandOverlayService extends Service {
             super.onDetachedFromWindow();
         }
 
+        private int rampColor(float f) {
+            int red = 0xFFFF5A4E, amber = 0xFFFFB224, green = 0xFF6FE38B;
+            int a = f < 0.5f ? red : amber;
+            int b = f < 0.5f ? amber : green;
+            float t = f < 0.5f ? f * 2f : (f - 0.5f) * 2f;
+            int ar = (a >> 16) & 0xFF, ag = (a >> 8) & 0xFF, ab = a & 0xFF;
+            int br = (b >> 16) & 0xFF, bg = (b >> 8) & 0xFF, bb = b & 0xFF;
+            return 0xFF000000 | ((int) (ar + (br - ar) * t) << 16)
+                    | ((int) (ag + (bg - ag) * t) << 8) | (int) (ab + (bb - ab) * t);
+        }
+
+        private LinearGradient waveGradient(int w, int h) {
+            int lvl = batteryPercent;
+            if (gradient != null && gradientW == w && gradientH == h && gradLevel == lvl) {
+                return gradient;
+            }
+            gradLevel = lvl;
+            float f = lvl >= 0 ? lvl / 100f : 0.5f;
+            gradient = new LinearGradient(0, 0, w, 0,
+                    new int[]{rampColor(f), rampColor(Math.min(1f, f + 0.25f))},
+                    new float[]{0f, 1f}, Shader.TileMode.CLAMP);
+            gradientW = w;
+            gradientH = h;
+            return gradient;
+        }
+
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             int w = getWidth();
             int h = getHeight();
             if (w <= 0 || h <= 0) return;
             canvas.save();
+            // Layered gradient waves; the surface rises with charge level
+            // (red at low, amber mid, green near full, per island references).
+            Path clip = new Path();
+            clip.addRoundRect(0, 0, w, h, dpf(26), dpf(26), Path.Direction.CW);
+            canvas.clipPath(clip);
+            float level = batteryPercent >= 0 ? batteryPercent / 100f : 0.5f;
+            float baseY = h * (1f - 0.62f * level);
             wavePaint.setStyle(Paint.Style.FILL);
+            wavePaint.setShadowLayer(0f, 0f, 0f, 0);
+            wavePaint.setShader(waveGradient(w, h));
+            drawWave(canvas, w, h, baseY - dpf(7), phase, dpf(6), 52);
+            drawWave(canvas, w, h, baseY - dpf(3), phase + 0.37f, dpf(5), 84);
+            drawWave(canvas, w, h, baseY, phase + 0.71f, dpf(4), 150);
+            int pct = batteryPercent;
+            if (pct >= 0 && lastPct >= 0 && pct != lastPct) {
+                pulseStartMs = System.currentTimeMillis();
+            }
+            if (pct >= 0) lastPct = pct;
+            float pulse = pulseStartMs == 0 ? 0f
+                    : 1f - (System.currentTimeMillis() - pulseStartMs) / 650f;
+            if (pulse > 0f) {
+                wavePaint.setShader(null);
+                wavePaint.setStyle(Paint.Style.STROKE);
+                wavePaint.setStrokeWidth(dpf(2));
+                wavePaint.setAlpha(Math.max(0, Math.min(255, (int) (pulse * 255))));
+                canvas.drawPath(wavePath, wavePaint);
+                wavePaint.setAlpha(255);
+                wavePaint.setStyle(Paint.Style.FILL);
+            }
             wavePaint.setShader(null);
+            wavePaint.setShadowLayer(dpf(4), 0f, dpf(2), 0x80000000);
             wavePaint.setColor(0xFFFFFFFF);
             wavePaint.setFakeBoldText(true);
             wavePaint.setTextSize(spf(13));

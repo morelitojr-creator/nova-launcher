@@ -14,10 +14,12 @@
   }
   .card{background:#16181C;border-radius:14px;padding:12px}
   .muted{color:#9A9FA8;font-size:12px}
-  #code{font:600 28px ui-monospace,monospace;letter-spacing:4px;text-align:center;margin:4px 0 10px}
+  #code{font:600 30px ui-monospace,monospace;letter-spacing:5px;text-align:center;margin:4px 0 6px;background:linear-gradient(90deg,#FFB224,#6FE38B);-webkit-background-clip:text;background-clip:text;color:transparent}
+  #autoline{text-align:center;color:#9A9FA8;font-size:12px;margin:0 0 6px}
+  #lanline{text-align:center;color:#9A9FA8;font-size:12px;margin:0 0 10px;word-break:break-all}
   #status{display:flex;gap:10px;align-items:center}
   #dot{width:10px;height:10px;border-radius:50%;background:#5b6069;flex:none}
-  #dot.wait{background:#C9B79C} #dot.live{background:#FFB224} #dot.error{background:#E5484D}
+  #dot.wait{background:#C9B79C;box-shadow:0 0 8px #C9B79C} #dot.live{background:#6FE38B;box-shadow:0 0 10px #6FE38B} #dot.error{background:#FF5A4E;box-shadow:0 0 8px #FF5A4E}
   button{min-height:42px;border:0;border-radius:12px;font:600 14px system-ui;background:#23262C;color:#F2F3F5;width:100%}
   button:active{background:#30343C}
   button.go{background:#FFB224;color:#0A0B0D} button.stop{color:#FF7A7E}
@@ -38,6 +40,8 @@
   <div class="side">
   <div class="card">
     <div id="code">--------</div>
+    <div id="autoline">No code needed on the same Wi-Fi — nearest NOVA auto-connects</div>
+    <div id="lanline"></div>
     <button id="newcode">New code</button>
   </div>
   <div class="card" id="status"><span id="dot"></span><span id="text">Starting…</span></div>

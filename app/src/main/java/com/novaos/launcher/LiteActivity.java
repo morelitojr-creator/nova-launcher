@@ -41,6 +41,17 @@ public final class LiteActivity extends Activity {
     private TextView coolValue;
     private TextView wifiValue;
     private String lastWifiText = "\u2014";
+    private boolean uiAnimated;
+    private boolean animatingNow;
+    private int rowAnimIndex;
+
+    /** One fluid staggered entrance per page open (skipped on rebuilds and
+     *  snapped instantly by Motion in potato mode). */
+    private void animateRow(View row) {
+        int i = rowAnimIndex++;
+        if (!animatingNow) return;
+        Motion.enter(row, 14f, 0.985f, Math.min(i, 14) * 26L, 260L);
+    }
     private String lastTempText = "";
     private final Handler tempHandler = new Handler(Looper.getMainLooper());
     private final Runnable tempLoop = new Runnable() {
@@ -58,7 +69,7 @@ public final class LiteActivity extends Activity {
         scroll.setFillViewport(true);
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(dp(16), dp(18), dp(16), dp(28));
+        list.setPadding(dp(14), dp(12), dp(14), dp(24));
         scroll.addView(list, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         setContentView(scroll);
@@ -89,6 +100,9 @@ public final class LiteActivity extends Activity {
     @Override
     protected void onPause() {
         tempHandler.removeCallbacks(tempLoop);
+        // Leaving this page is a quiet moment: run the pending auto-optimize
+        // (AOT compile after an update; restart only happens screen-off).
+        PerfBoost.onScreenOff(this);
         super.onPause();
     }
 
@@ -530,9 +544,13 @@ public final class LiteActivity extends Activity {
 
     private void build() {
         list.removeAllViews();
+        rowAnimIndex = 0;
+        animatingNow = !uiAnimated;
+        uiAnimated = true;
         TextView title = text("NOVA Lite", 24f, NovaTheme.TEXT, true);
-        title.setPadding(dp(4), 0, 0, dp(6));
+        title.setPadding(dp(2), 0, 0, dp(2));
         list.addView(title);
+        animateRow(title);
 
         section("TOOLS");
         row("Quick Controls", "Open", false, () -> {
@@ -564,11 +582,11 @@ public final class LiteActivity extends Activity {
         {
             LinearLayout trow = new LinearLayout(this);
             trow.setGravity(Gravity.CENTER_VERTICAL);
-            trow.setPadding(dp(16), dp(13), dp(16), dp(13));
-            trow.setBackground(NovaTheme.pill(this, 14, 0xFF14161A, 0));
+            trow.setPadding(dp(14), dp(9), dp(14), dp(9));
+            trow.setBackground(NovaTheme.pill(this, 16, 0xFF14161A, 0));
             trow.setClickable(true);
             trow.setContentDescription("Temperature");
-            Motion.applyPressSoft(trow);
+            Motion.applyPress(trow);
             TextView tleft = text("Temperature", 15f, NovaTheme.TEXT, true);
             trow.addView(tleft, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             tempValue = text(tempText(), 12f, NovaTheme.DIM, false);
@@ -577,19 +595,20 @@ public final class LiteActivity extends Activity {
             trow.setOnClickListener(v -> refreshTemperature());
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            tlp.bottomMargin = dp(8);
+            tlp.bottomMargin = dp(5);
             list.addView(trow, tlp);
+            animateRow(trow);
         }
         final boolean coolOn = cooling();
         coolValue = null;
         {
             LinearLayout crow = new LinearLayout(this);
             crow.setGravity(Gravity.CENTER_VERTICAL);
-            crow.setPadding(dp(16), dp(13), dp(16), dp(13));
-            crow.setBackground(NovaTheme.pill(this, 14, coolOn ? NovaTheme.ACTIVE_SURFACE : 0xFF14161A, 0));
+            crow.setPadding(dp(14), dp(9), dp(14), dp(9));
+            crow.setBackground(NovaTheme.pill(this, 16, coolOn ? NovaTheme.ACTIVE_SURFACE : 0xFF14161A, 0));
             crow.setClickable(true);
             crow.setContentDescription("Cool phone");
-            Motion.applyPressSoft(crow);
+            Motion.applyPress(crow);
             TextView cleft = text("Cool phone", 15f, NovaTheme.TEXT, true);
             crow.addView(cleft, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             coolValue = text(coolStateText(-1), 12f, coolOn ? NovaTheme.ACCENT : NovaTheme.DIM, false);
@@ -598,18 +617,19 @@ public final class LiteActivity extends Activity {
             crow.setOnClickListener(v -> toggleCool());
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            clp.bottomMargin = dp(8);
+            clp.bottomMargin = dp(5);
             list.addView(crow, clp);
+            animateRow(crow);
         }
         wifiValue = null;
         {
             LinearLayout wrow = new LinearLayout(this);
             wrow.setGravity(Gravity.CENTER_VERTICAL);
-            wrow.setPadding(dp(16), dp(13), dp(16), dp(13));
-            wrow.setBackground(NovaTheme.pill(this, 14, 0xFF14161A, 0));
+            wrow.setPadding(dp(14), dp(9), dp(14), dp(9));
+            wrow.setBackground(NovaTheme.pill(this, 16, 0xFF14161A, 0));
             wrow.setClickable(true);
             wrow.setContentDescription("Wi-Fi password");
-            Motion.applyPressSoft(wrow);
+            Motion.applyPress(wrow);
             TextView wleft = text("Wi-Fi password", 15f, NovaTheme.TEXT, true);
             wrow.addView(wleft, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             wifiValue = text(lastWifiText, 12f, NovaTheme.DIM, false);
@@ -618,8 +638,9 @@ public final class LiteActivity extends Activity {
             wrow.setOnClickListener(v -> readWifiPassword());
             LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            wlp.bottomMargin = dp(8);
+            wlp.bottomMargin = dp(5);
             list.addView(wrow, wlp);
+            animateRow(wrow);
         }
         row("Shizuku access", NovaShizuku.status(this), NovaShizuku.granted(), () ->
                 NovaShizuku.request(this, this::build));
@@ -1030,18 +1051,19 @@ public final class LiteActivity extends Activity {
     private void section(String label) {
         TextView view = text(label, 11f, NovaTheme.DIM, true);
         view.setLetterSpacing(0.08f);
-        view.setPadding(dp(4), dp(20), dp(4), dp(8));
+        view.setPadding(dp(4), dp(14), dp(4), dp(5));
         list.addView(view);
+        animateRow(view);
     }
 
     private void row(String name, String state, boolean on, Runnable action) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(16), dp(13), dp(16), dp(13));
-        row.setBackground(NovaTheme.pill(this, 14, on ? NovaTheme.ACTIVE_SURFACE : 0xFF14161A, 0));
+        row.setPadding(dp(14), dp(9), dp(14), dp(9));
+        row.setBackground(NovaTheme.pill(this, 16, on ? NovaTheme.ACTIVE_SURFACE : 0xFF14161A, 0));
         row.setClickable(true);
         row.setContentDescription(state.isEmpty() ? name : name + ", " + state);
-        Motion.applyPressSoft(row);
+        Motion.applyPress(row);
         TextView left = text(name, 15f, NovaTheme.TEXT, true);
         row.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         if (!state.isEmpty()) {
@@ -1052,8 +1074,9 @@ public final class LiteActivity extends Activity {
         row.setOnClickListener(v -> action.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(8);
+        lp.bottomMargin = dp(5);
         list.addView(row, lp);
+        animateRow(row);
     }
 
     private TextView text(String value, float sp, int color, boolean strong) {

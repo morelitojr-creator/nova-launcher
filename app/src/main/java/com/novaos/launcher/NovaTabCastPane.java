@@ -104,6 +104,7 @@ final class NovaTabCastPane extends NovaToolPane {
                             // extension still uses the wifi IP from the PC.
                             byte[] pre = ("window.NOVA_LAN={\"host\":\"127.0.0.1\",\"port\":"
                                     + TabCastSignalServer.PORT + "};\n"
+                                    + "window.NOVA_LAN_IP=\"" + lan + "\";\n"
                                     + (near != null ? "window.NOVA_NEAR=" + near + ";\n" : ""))
                                     .getBytes(java.nio.charset.StandardCharsets.UTF_8);
                             byte[] body = readAll(in);
@@ -133,12 +134,13 @@ final class NovaTabCastPane extends NovaToolPane {
      *  the window is 1x1 makes Chromium lock in that tiny viewport scale
      *  and the page stays super-zoomed after the window grows. */
     static void loadReceiverPage(WebView view) {
-        // Plain http on purpose: an https page may not open ws:// sockets
-        // (mixed content), which the LAN signaling server needs. The page
-        // only talks to this phone and the signaling endpoints; secure-
-        // context APIs it loses (crypto.subtle) are covered by Java-side
-        // injection (NOVA_NEAR ids computed in TabCastService).
-        view.loadUrl("http://" + HOST + "/index.html");
+        // https on purpose (as in every version before 2b448fc): the page
+        // needs a secure context for RTCPeerConnection (audio/video/data
+        // control) and crypto.subtle. LAN signaling still works because
+        // the injected endpoint is loopback ws://127.0.0.1, which is
+        // exempt from both mixed-content and Android cleartext rules
+        // (the wifi-IP ws:// form dies with ERR_CLEARTEXT_NOT_PERMITTED).
+        view.loadUrl("https://" + HOST + "/index.html");
     }
 
     private static byte[] readAll(java.io.InputStream in) throws IOException {

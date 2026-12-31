@@ -73,6 +73,13 @@ function clearBoost() {
   src?.disconnect(); gain?.disconnect(); src = gain = null;
 }
 
+try {
+  if (window.NOVA_LAN_IP) {
+    const el = $('lanline');
+    if (el) el.textContent = 'LAN signaling ' + window.NOVA_LAN_IP + ':8931 — paste in the extension once';
+  }
+} catch {}
+
 function status(kind, text) { $('dot').className = kind; $('text').textContent = text; }
 function renderVideo(on, note = '') {
   videoOn = on;
