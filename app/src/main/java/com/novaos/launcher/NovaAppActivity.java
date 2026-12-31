@@ -20,6 +20,7 @@ public final class NovaAppActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         NovaTheme.immersive(this);
+        ScreenSaver.attach(this);
         String tool = getIntent() == null ? null : getIntent().getStringExtra(EXTRA_TOOL);
         pane = createPane(tool);
         if (pane == null) {
@@ -104,4 +105,16 @@ public final class NovaAppActivity extends Activity {
             ((NovaMusicPane) pane).onMusicPermission(granted);
         }
     }
+    @Override
+    public void onUserInteraction() {
+        super.onUserInteraction();
+        ScreenSaver.poke(this);
+    }
+
+    @Override
+    protected void onDestroy() {
+        ScreenSaver.detach(this);
+        super.onDestroy();
+    }
+
 }

@@ -75,6 +75,7 @@ public final class LiteActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         setContentView(scroll);
         BootSplash.show(this);
+        ScreenSaver.attach(this);
         NovaShizuku.init(this);
     }
 
@@ -108,6 +109,19 @@ public final class LiteActivity extends Activity {
         PerfBoost.onScreenOff(this);
         super.onPause();
     }
+
+    @Override
+    public void onUserInteraction() {
+        super.onUserInteraction();
+        ScreenSaver.poke(this);
+    }
+
+    @Override
+    protected void onDestroy() {
+        ScreenSaver.detach(this);
+        super.onDestroy();
+    }
+
 
     // ------------------------------------------------------------------ temperature
 
