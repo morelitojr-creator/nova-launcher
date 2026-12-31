@@ -424,6 +424,7 @@ public class NavService extends AccessibilityService {
                 IntentFilter sf = new IntentFilter();
                 sf.addAction(Intent.ACTION_SCREEN_ON);
                 sf.addAction(Intent.ACTION_SCREEN_OFF);
+                sf.addAction(Intent.ACTION_SHUTDOWN);
                 sf.addAction(Intent.ACTION_USER_PRESENT);
                 sf.addAction(Intent.ACTION_POWER_CONNECTED);
                 sf.addAction(Intent.ACTION_PACKAGE_ADDED);
@@ -2726,10 +2727,18 @@ public class NavService extends AccessibilityService {
             if (intent == null || intent.getAction() == null) return;
             long now = System.currentTimeMillis();
             String a = intent.getAction();
-            if (Intent.ACTION_SCREEN_ON.equals(a)) StatsStore.screenOn(context, now);
+            if (Intent.ACTION_SHUTDOWN.equals(a)) {
+                // Phone going down: kill finger streams, TabCast server and
+                // wakelock, and the step sensor so nothing outlives shutdown.
+                TouchWatch.stopAll(context);
+                TabCastService.shutdownNow();
+                unregisterStepSensor();
+            }
+            else if (Intent.ACTION_SCREEN_ON.equals(a)) StatsStore.screenOn(context, now);
             else if (Intent.ACTION_SCREEN_OFF.equals(a)) {
                 StatsStore.screenOff(context, now);
                 PerfBoost.onScreenOff(context);
+                TouchWatch.stopAll(context);
             }
             else if (Intent.ACTION_USER_PRESENT.equals(a)) {
                 StatsStore.recordUnlock(context, now);

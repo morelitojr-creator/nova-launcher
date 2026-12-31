@@ -66,6 +66,11 @@ final class TouchWatch {
     void start() {
         if (running || starting) return;
         if (StatsStore.trackingPaused(app)) { status = "Paused (Tracking off)"; return; }
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager)
+                    app.getSystemService(android.content.Context.POWER_SERVICE);
+            if (pm != null && !pm.isInteractive()) { status = "Screen off"; return; }
+        } catch (RuntimeException ignored) { }
         NovaShizuku.init(app);
         boolean shizuku = NovaShizuku.binderAlive() && NovaShizuku.granted();
         if (!shizuku) { status = "Needs Shizuku"; return; }

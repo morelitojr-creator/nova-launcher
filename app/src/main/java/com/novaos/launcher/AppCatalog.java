@@ -99,7 +99,15 @@ final class AppCatalog {
     private volatile boolean closed;
     private volatile long refreshGeneration;
 
+    private static volatile AppCatalog active;
+
+    static void trimActiveIcons(int maxBytes) {
+        AppCatalog a = active;
+        if (a != null) a.icons.trimToSize(Math.max(0, maxBytes));
+    }
+
     AppCatalog(Context context) {
+        active = this;
         appContext = context.getApplicationContext();
         packageManager = appContext.getPackageManager();
     }

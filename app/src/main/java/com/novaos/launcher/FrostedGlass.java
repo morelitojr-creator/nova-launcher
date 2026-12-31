@@ -37,6 +37,19 @@ final class FrostedGlass {
 
     private FrostedGlass() { }
 
+    /** Drops captured backdrops under memory pressure (system trim). */
+    static void trim() {
+        if (content != null) {
+            content.recycle();
+            content = null;
+        }
+        if (wallpaper != null) {
+            wallpaper.recycle();
+            wallpaper = null;
+            wallpaperW = wallpaperH = 0;
+        }
+    }
+
     /** Snapshot the visible NOVA screen (call while the pane that will use it is hidden). */
     static void capture(View root) {
         if (root == null || root.getWidth() <= 0 || root.getHeight() <= 0) return;

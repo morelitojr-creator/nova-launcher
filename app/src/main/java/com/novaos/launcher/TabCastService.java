@@ -71,6 +71,7 @@ public final class TabCastService extends Service {
     private int winH = 1;
     private boolean winTouchable;
     private int peerDeadPolls;
+    private int idlePolls;
     private int mediaDeadPolls;
 
     // ------------------------------------------------------------------ static entry points
@@ -259,6 +260,14 @@ public final class TabCastService extends Service {
         return s != null && s.signalServer != null ? s.signalServer.endpoint(c) : null;
     }
 
+    static void shutdownNow() {
+        TabCastService s = instance;
+        if (s != null) {
+            s.stopSignalServer();
+            s.releaseWakeLock();
+        }
+    }
+
     static void stopNow(Context c) {
         try {
             c.startService(new Intent(c, TabCastService.class).setAction(ACTION_STOP));
@@ -425,6 +434,7 @@ public final class TabCastService extends Service {
         String[] p = result.split("\\|", -1);
         if (p.length < 5) return;
         boolean peerOpen = "1".equals(p[0]);
+        boolean connOpen = "1".equals(p[1]);
         boolean accepted = "1".equals(p[2]);
         boolean live = "1".equals(p[3]);
         String pc = p[4];
@@ -469,6 +479,23 @@ public final class TabCastService extends Service {
             }
         }
         if (!live || !"disconnected".equals(pc)) mediaDeadPolls = 0;
+        // Screen off and nobody casting: release the receiver WebView (the
+        // big RAM chunk) after ~2 minutes idle. Not an explicit stop, so
+        // the pane watcher re-ensures it next time TabCast is opened.
+        boolean interactive = true;
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            interactive = pm == null || pm.isInteractive();
+        } catch (RuntimeException ignored) { }
+        if (!interactive && !live && !connOpen) {
+            if (++idlePolls >= 30) {
+                idlePolls = 0;
+                teardown(false);
+                return;
+            }
+        } else {
+            idlePolls = 0;
+        }
         if (recover) {
             peerDeadPolls = 0;
             mediaDeadPolls = 0;
