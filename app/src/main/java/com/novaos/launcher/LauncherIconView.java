@@ -189,6 +189,14 @@ final class LauncherIconView extends LinearLayout {
             case MotionEvent.ACTION_MOVE:
                 float dx = event.getRawX() - downX;
                 float dy = event.getRawY() - downY;
+                if (!dragging && !longArmed && Math.abs(dx) > touchSlop
+                        && Math.abs(dx) > Math.abs(dy) * 1.4f) {
+                    // Horizontal page swipe: never let a slow swipe turn
+                    // into an icon drag once the long-press arms.
+                    requestParentIntercept(true);
+                    handler.removeCallbacks(armLongPress);
+                    return false;
+                }
                 if (!dragging && longArmed && dx * dx + dy * dy > touchSlop * touchSlop) {
                     dragging = true;
                     moved = true;

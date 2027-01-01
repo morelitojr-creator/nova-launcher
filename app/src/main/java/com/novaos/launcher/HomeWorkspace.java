@@ -205,6 +205,12 @@ final class HomeWorkspace extends HorizontalScrollView {
                 beginDrawerTracking();
                 return true;
             }
+            // Horizontal-dominant moves belong to paging even when the
+            // touch started on an icon (whose long-press would otherwise
+            // arm a drag before the scroll view's own intercept fires).
+            if (Math.abs(dx) > touchSlop && Math.abs(dx) > Math.abs(dy) * 1.4f) {
+                return true;
+            }
         }
         return super.onInterceptTouchEvent(event);
     }
@@ -272,10 +278,18 @@ final class HomeWorkspace extends HorizontalScrollView {
             return true;
         }
         boolean result = super.onTouchEvent(event);
-        if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+        if (event.getActionMasked() == MotionEvent.ACTION_UP && !drawerTracking) {
             int width = Math.max(1, getWidth());
-            int page = Math.max(0, Math.min(pages.size() - 1,
-                    Math.round((float) getScrollX() / width)));
+            int page = Math.round((float) getScrollX() / width);
+            // Direction-biased snap: a deliberate drag past ~18% of a page
+            // turns it, instead of falling back to the nearest page.
+            float drag = downX - event.getRawX();
+            if (drag > width * 0.18f) {
+                page = (int) Math.floor((float) getScrollX() / width) + 1;
+            } else if (drag < -width * 0.18f) {
+                page = (int) Math.ceil((float) getScrollX() / width) - 1;
+            }
+            page = Math.max(0, Math.min(pages.size() - 1, page));
             goToPage(page, true);
         }
         return result;
