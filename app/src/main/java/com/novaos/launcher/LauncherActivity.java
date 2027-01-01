@@ -475,6 +475,10 @@ public final class LauncherActivity extends Activity implements
         } else {
             drawer.setBackgroundColor(0xFF0E1013);
         }
+        android.graphics.drawable.Drawable drawerBg = drawer.getBackground();
+        if (drawerBg != null) {
+            drawerBg.setAlpha(Math.round(WallpaperStore.drawerOpacity(this) * 2.55f));
+        }
     }
 
     private void closeDrawer() {

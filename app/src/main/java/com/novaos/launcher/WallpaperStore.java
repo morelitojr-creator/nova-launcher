@@ -70,6 +70,13 @@ final class WallpaperStore {
             prefs(context).getInt(GRADIENT, 0))); }
     static int dim(Context context) { return Math.max(0, Math.min(75, prefs(context).getInt(DIM, 12))); }
     static boolean blurDrawer(Context context) { return prefs(context).getBoolean(BLUR, true); }
+    static int drawerOpacity(Context context) {
+        return Math.max(20, Math.min(100, prefs(context).getInt("drawer_opacity", 100)));
+    }
+    static void setDrawerOpacity(Context context, int percent) {
+        prefs(context).edit().putInt("drawer_opacity",
+                Math.max(20, Math.min(100, percent))).apply();
+    }
     static boolean parallax(Context context) { return prefs(context).getBoolean(PARALLAX, true); }
 
     static void setNova(Context context) { prefs(context).edit().putString(MODE, "nova").apply(); }

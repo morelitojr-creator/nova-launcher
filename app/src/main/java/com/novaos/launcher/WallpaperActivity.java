@@ -148,6 +148,7 @@ public final class WallpaperActivity extends Activity {
 
         section("APPEARANCE");
         addDimRow();
+        addDrawerOpacityRow();
         checkRow("Blur drawer background", WallpaperStore.blurDrawer(this),
                 WallpaperStore::setBlur);
         checkRow("Wallpaper parallax", WallpaperStore.parallax(this),
@@ -171,6 +172,29 @@ public final class WallpaperActivity extends Activity {
             WallpaperStore.setSystem(this);
         }
         build();
+    }
+
+    private void addDrawerOpacityRow() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(16), dp(12), dp(16), dp(8));
+        card.setBackground(NovaTheme.pill(this, 16, NovaTheme.SOFT_SURFACE, 0));
+        TextView label = text("Drawer opacity", 15, NovaTheme.TEXT, true);
+        card.addView(label);
+        SeekBar seek = new SeekBar(this);
+        seek.setMax(80);
+        seek.setProgress(Math.max(0, WallpaperStore.drawerOpacity(this) - 20));
+        seek.setProgressTintList(android.content.res.ColorStateList.valueOf(NovaTheme.ACCENT));
+        seek.setThumbTintList(android.content.res.ColorStateList.valueOf(NovaTheme.ACCENT));
+        card.addView(seek);
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
+                if (fromUser) WallpaperStore.setDrawerOpacity(WallpaperActivity.this, value + 20);
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        addCard(card);
     }
 
     private void addDimRow() {
