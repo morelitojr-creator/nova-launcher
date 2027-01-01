@@ -56,6 +56,12 @@ public final class LauncherActivity extends Activity implements
     private LauncherShortcuts shortcuts;
     private LauncherPrefs.Settings settings;
     private ValueAnimator drawerAnimator;
+    private float drawerVel;
+    private long drawerVelMs;
+    private long drawerSettleMs;
+    private boolean homeMinimal;
+    private float homeSwipeY;
+    private boolean homeSwipeFired;
     private int drawerAnimGeneration;
     private float drawerProgress;
     private boolean drawerVisible;
@@ -217,19 +223,23 @@ public final class LauncherActivity extends Activity implements
         root.addView(homeContent, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        homeContent.addView(homeHeader = LauncherHeader.create(this, this::openDrawer));
-        workspace = new HomeWorkspace(this, catalog, settings, this);
-        LinearLayout.LayoutParams workspaceLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        workspaceLp.topMargin = dp(8);
-        homeContent.addView(workspace, workspaceLp);
+        homeMinimal = getSharedPreferences("nova_home", MODE_PRIVATE)
+                .getBoolean("home_minimal", true);
+        if (!homeMinimal) {
+            homeContent.addView(homeHeader = LauncherHeader.create(this, this::openDrawer));
+            workspace = new HomeWorkspace(this, catalog, settings, this);
+            LinearLayout.LayoutParams workspaceLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+            workspaceLp.topMargin = dp(8);
+            homeContent.addView(workspace, workspaceLp);
 
-        pageDots = new LauncherPageIndicator(this);
-        LinearLayout.LayoutParams dotsLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(landscape ? 14 : 18));
-        dotsLp.topMargin = dp(2);
-        dotsLp.bottomMargin = dp(2);
-        homeContent.addView(pageDots, dotsLp);
+            pageDots = new LauncherPageIndicator(this);
+            LinearLayout.LayoutParams dotsLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(landscape ? 14 : 18));
+            dotsLp.topMargin = dp(2);
+            dotsLp.bottomMargin = dp(2);
+            homeContent.addView(pageDots, dotsLp);
+        }
 
         dock = new LinearLayout(this);
         dock.setOrientation(LinearLayout.HORIZONTAL);
@@ -501,7 +511,11 @@ public final class LauncherActivity extends Activity implements
             drawer.setVisibility(View.VISIBLE);
             drawer.bringToFront();
         }
-        int duration = (int) Motion.scaledDuration(560L);
+        long settleMs = drawerSettleMs;
+        drawerSettleMs = 0;
+        int duration = settleMs > 0
+                ? (int) Motion.scaledDuration(settleMs)
+                : (int) Motion.scaledDuration(560L);
         if (!ValueAnimator.areAnimatorsEnabled()) {
             setDrawerProgress(target);
             if (target == 0f) drawer.setVisibility(View.GONE);
@@ -546,7 +560,14 @@ public final class LauncherActivity extends Activity implements
     }
 
     private void setDrawerProgress(float progress) {
-        drawerProgress = Math.max(0f, Math.min(1f, progress));
+        float clamped = Math.max(0f, Math.min(1f, progress));
+        long now = android.os.SystemClock.uptimeMillis();
+        if (drawerVelMs > 0 && now > drawerVelMs) {
+            float inst = (clamped - drawerProgress) / ((now - drawerVelMs) / 1000f);
+            drawerVel = drawerVel * 0.55f + inst * 0.45f;
+        }
+        drawerVelMs = now;
+        drawerProgress = clamped;
         if (drawer == null || homeContent == null) return;
         int height = drawer.getHeight() > 0 ? drawer.getHeight()
                 : getResources().getDisplayMetrics().heightPixels;
@@ -561,7 +582,14 @@ public final class LauncherActivity extends Activity implements
 
     private void settleDrawer(boolean open) {
         drawerVisible = open;
-        animateDrawerTo(open ? 1f : 0f, false);
+        float target = open ? 1f : 0f;
+        float dist = Math.abs(target - drawerProgress);
+        // Carry the gesture's momentum: fast flings finish fast instead
+        // of stopping at release and crawling the rest of the way.
+        float speed = Math.max(1.35f, Math.abs(drawerVel));
+        drawerSettleMs = Math.max(130L, Math.min(560L, (long) (dist / speed * 1000f)));
+        drawerVel = 0f;
+        animateDrawerTo(target, false);
     }
 
     private void setHardwareLayer(View view, boolean enabled) {
@@ -903,6 +931,18 @@ public final class LauncherActivity extends Activity implements
                 && drawerProgress > 0.02f) {
             setDrawerProgress(0f);
         }
+        if (homeMinimal && !drawerVisible) {
+            int act = event.getActionMasked();
+            if (act == MotionEvent.ACTION_DOWN) {
+                homeSwipeY = event.getRawY();
+                homeSwipeFired = false;
+            } else if (act == MotionEvent.ACTION_MOVE && !homeSwipeFired
+                    && homeSwipeY - event.getRawY() > dp(70)) {
+                homeSwipeFired = true;
+                openDrawer();
+                return true;
+            }
+        }
         return super.dispatchTouchEvent(event);
     }
 
@@ -913,6 +953,11 @@ public final class LauncherActivity extends Activity implements
     @Override protected void onResume() {
         super.onResume();
         NovaUpdater.check(this, false);
+        if (getSharedPreferences("nova_home", MODE_PRIVATE)
+                .getBoolean("home_minimal", true) != homeMinimal) {
+            recreate();
+            return;
+        }
         CrashLog.showIfAny(this);
         // Native island is shown over the native home surface.
         IslandOverlayService.setHomeVisible(false);
