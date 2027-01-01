@@ -57,6 +57,7 @@ final class AppDrawerView extends FrameLayout {
     private boolean searchEnabled = true;
     private boolean dragging;
     private boolean swipeDownTracking;
+    private android.view.VelocityTracker swipeTracker;
     private float swipeStartX, swipeStartY;
     private AppCatalog.AppEntry pendingEntry;
     private View pendingSource;
@@ -151,7 +152,7 @@ final class AppDrawerView extends FrameLayout {
                 LayoutParams.MATCH_PARENT));
         content.addView(body, new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, 0, 1f));
-        pageScroll = new HorizontalScrollView(context);
+        pageScroll = new SnapScrollView(context);
         pageScroll.setHorizontalScrollBarEnabled(false);
         pageScroll.setFillViewport(true);
         pageStrip = new LinearLayout(context);
@@ -365,6 +366,7 @@ final class AppDrawerView extends FrameLayout {
             pendingSource = null;
         }
         if (swipeDownTracking) {
+            if (swipeTracker != null) swipeTracker.addMovement(event);
             if (action == MotionEvent.ACTION_MOVE) {
                 float progress = Math.max(0f, Math.min(1f,
                         (lastRawY - swipeStartY) / Math.max(1f, getHeight() * LauncherPrefs.swipeClose(getContext()) / 100f)));
@@ -375,7 +377,15 @@ final class AppDrawerView extends FrameLayout {
                 float progress = Math.max(0f, Math.min(1f,
                         (lastRawY - swipeStartY) / Math.max(1f, getHeight() * LauncherPrefs.swipeClose(getContext()) / 100f)));
                 swipeDownTracking = false;
-                if (listener != null) listener.onDrawerSwipeEnd(action == MotionEvent.ACTION_UP && progress > 0.30f);
+                float velY = 0f;
+                if (swipeTracker != null) {
+                    swipeTracker.computeCurrentVelocity(1000);
+                    velY = swipeTracker.getYVelocity();
+                    swipeTracker.recycle();
+                    swipeTracker = null;
+                }
+                if (listener != null) listener.onDrawerSwipeEnd(action == MotionEvent.ACTION_UP
+                        && (progress > 0.30f || velY > 700f));
                 return true;
             }
             return true;
@@ -438,6 +448,9 @@ final class AppDrawerView extends FrameLayout {
                             && (list.getChildAt(0) == null || list.getChildAt(0).getTop() >= 0);
             if (dy > dragSlop * 1.4f && Math.abs(dy) > Math.abs(dx) * 1.2f && atTop) {
                 swipeDownTracking = true;
+                if (swipeTracker == null) swipeTracker = android.view.VelocityTracker.obtain();
+                swipeTracker.clear();
+                swipeTracker.addMovement(event);
                 if (listener != null) listener.onDrawerSwipeStart();
                 if (listener != null) listener.onDrawerSwipeProgress(0f);
                 return true;
@@ -670,4 +683,65 @@ final class AppDrawerView extends FrameLayout {
             }
         }
     }
+    /** Drawer grid pager with the same clean snap as home paging:
+     *  flicks turn pages by velocity, drags past 12% turn by direction. */
+    private static final class SnapScrollView extends HorizontalScrollView {
+        private android.view.VelocityTracker tracker;
+        private float downX;
+
+        SnapScrollView(Context context) {
+            super(context);
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent event) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                downX = event.getX();
+                if (tracker == null) tracker = android.view.VelocityTracker.obtain();
+                tracker.clear();
+                tracker.addMovement(event);
+            } else if (tracker != null) {
+                tracker.addMovement(event);
+            }
+            boolean result = super.onTouchEvent(event);
+            if (action == MotionEvent.ACTION_UP) {
+                int width = Math.max(1, getWidth());
+                float velX = 0f;
+                if (tracker != null) {
+                    tracker.computeCurrentVelocity(1000);
+                    velX = tracker.getXVelocity();
+                }
+                int maxPage = Math.max(0, (int) Math.ceil((float) getChildAt(0).getWidth() / width) - 1);
+                int page = Math.round((float) getScrollX() / width);
+                float drag = downX - event.getX();
+                if (velX < -600f) {
+                    page = (int) Math.floor((float) getScrollX() / width) + 1;
+                } else if (velX > 600f) {
+                    page = (int) Math.ceil((float) getScrollX() / width) - 1;
+                } else if (drag > width * 0.12f) {
+                    page = (int) Math.floor((float) getScrollX() / width) + 1;
+                } else if (drag < -width * 0.12f) {
+                    page = (int) Math.ceil((float) getScrollX() / width) - 1;
+                }
+                page = Math.max(0, Math.min(maxPage, page));
+                smoothScrollTo(page * width, 0);
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                if (tracker != null) {
+                    tracker.recycle();
+                    tracker = null;
+                }
+            }
+            return result;
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            if (tracker != null) {
+                tracker.recycle();
+                tracker = null;
+            }
+            super.onDetachedFromWindow();
+        }
+    }
+
 }

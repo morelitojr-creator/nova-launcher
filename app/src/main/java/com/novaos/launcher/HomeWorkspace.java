@@ -270,6 +270,7 @@ final class HomeWorkspace extends HorizontalScrollView {
         }
         if (drawerTracking) {
             int action = event.getActionMasked();
+            if (velocityTracker != null) velocityTracker.addMovement(event);
             if (action == MotionEvent.ACTION_MOVE) {
                 float progress = Math.max(0f, Math.min(1f,
                         (downY - event.getRawY()) / Math.max(1f, getHeight() * LauncherPrefs.swipeOpen(getContext()) / 100f)));
@@ -282,7 +283,13 @@ final class HomeWorkspace extends HorizontalScrollView {
                     || (action == MotionEvent.ACTION_POINTER_UP && event.getPointerCount() == 1)) {
                 float progress = Math.max(0f, Math.min(1f,
                         (downY - event.getRawY()) / Math.max(1f, getHeight() * LauncherPrefs.swipeOpen(getContext()) / 100f)));
-                boolean open = action == MotionEvent.ACTION_UP && progress > 0.4f;
+                float velY = 0f;
+                if (velocityTracker != null) {
+                    velocityTracker.computeCurrentVelocity(1000);
+                    velY = velocityTracker.getYVelocity();
+                }
+                boolean open = action == MotionEvent.ACTION_UP
+                        && (progress > 0.4f || velY < -700f);
                 endDrawerTracking(open);
                 return true;
             }
