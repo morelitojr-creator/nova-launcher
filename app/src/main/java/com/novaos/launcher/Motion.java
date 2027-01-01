@@ -56,6 +56,16 @@ final class Motion {
     /** Duration for progress-driven launcher transitions that share the NOVA power-saver profile. */
     static long scaledDuration(long ms) { return duration(ms); }
 
+    /** Momentum settle: time to cover dist01 (0..1 of travel) continuing
+     *  at fling speed velPerSec (fractions/sec), clamped to the usual
+     *  settle range and through the same potato/power scaling. */
+    static long settleMs(float dist01, float velPerSec) {
+        float speed = Math.max(1.35f, Math.abs(velPerSec));
+        long ms = Math.max(120L, Math.min(560L,
+                (long) (Math.max(0.01f, dist01) / speed * 1000f)));
+        return duration(ms);
+    }
+
     static void enter(View view, float offsetY, float startScale, long delayMs, long durationMs) {
         if (view == null) return;
         view.animate().cancel();

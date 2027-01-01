@@ -1017,6 +1017,9 @@ final class NovaWorkspace extends FrameLayout {
         return Math.max(0, Math.min(value, Math.max(0, max)));
     }
 
+    private android.view.VelocityTracker dragTracker;
+    private long animDurationMs;
+
     private boolean drag(Window record, MotionEvent event) {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
@@ -1026,8 +1029,12 @@ final class NovaWorkspace extends FrameLayout {
                 record.gy = (int) event.getRawY() - record.y;
                 record.sx = (int) event.getRawX();
                 record.sy = (int) event.getRawY();
+                if (dragTracker == null) dragTracker = android.view.VelocityTracker.obtain();
+                dragTracker.clear();
+                dragTracker.addMovement(event);
                 return true;
             case MotionEvent.ACTION_MOVE:
+                if (dragTracker != null) dragTracker.addMovement(event);
                 if (!record.moved && Math.hypot(event.getRawX() - record.sx,
                         event.getRawY() - record.sy) < px(6)) {
                     return true;
@@ -1062,9 +1069,19 @@ final class NovaWorkspace extends FrameLayout {
                 desktop.getLocationOnScreen(loc);
                 float rx = event.getRawX() - loc[0];
                 float ry = event.getRawY() - loc[1];
-                if (ry < px(14)) maximize(record);
-                else if (rx < px(10)) snapHalf(record, true);
-                else if (rx > desktop.getWidth() - px(10)) snapHalf(record, false);
+                float velX = 0f, velY = 0f;
+                if (dragTracker != null) {
+                    dragTracker.computeCurrentVelocity(1000);
+                    velX = dragTracker.getXVelocity();
+                    velY = dragTracker.getYVelocity();
+                    dragTracker.recycle();
+                    dragTracker = null;
+                }
+                float dragVel = (float) Math.hypot(velX, velY) / Math.max(1, desktop.getWidth());
+                animDurationMs = Motion.settleMs(0.55f, dragVel);
+                if (ry < px(14) || velY < -1400f) maximize(record);
+                else if (rx < px(10) || velX < -1400f) snapHalf(record, true);
+                else if (rx > desktop.getWidth() - px(10) || velX > 1400f) snapHalf(record, false);
                 return true;
             }
             case MotionEvent.ACTION_CANCEL:
@@ -1200,7 +1217,9 @@ final class NovaWorkspace extends FrameLayout {
         if (window.boundsAnim != null) window.boundsAnim.cancel();
         final int fx = window.x, fy = window.y, fw = window.w, fh = window.h;
         ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
-        animator.setDuration(240L);
+        long dur = animDurationMs > 0 ? animDurationMs : Motion.scaledDuration(240L);
+        animDurationMs = 0;
+        animator.setDuration(dur);
         animator.setInterpolator(new DecelerateInterpolator(1.8f));
         suppressNotify = true;
         animator.addUpdateListener(a -> {

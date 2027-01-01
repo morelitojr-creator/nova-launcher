@@ -2063,6 +2063,7 @@ public class NavService extends AccessibilityService {
         final float[] startX = {0f};
         final boolean[] swiping = {false};
         final boolean[] pinned = {false};
+        final android.view.VelocityTracker[] cardVt = {null};
         final Runnable pinRun = () -> {
             pinned[0] = true;
             boolean now = RecentApps.togglePin(this, packageName);
@@ -2079,12 +2080,16 @@ public class NavService extends AccessibilityService {
                     startX[0] = event.getRawX();
                     swiping[0] = false;
                     pinned[0] = false;
+                    if (cardVt[0] == null) cardVt[0] = android.view.VelocityTracker.obtain();
+                    cardVt[0].clear();
+                    cardVt[0].addMovement(event);
                     view.removeCallbacks(pinRun);
                     view.postDelayed(pinRun, 480L);
                     view.animate().cancel();
                     view.animate().scaleX(0.98f).scaleY(0.98f).setDuration(80L).start();
                     return true;
                 case MotionEvent.ACTION_MOVE: {
+                    if (cardVt[0] != null) cardVt[0].addMovement(event);
                     float drag = event.getRawY() - startY[0];
                     float side = Math.abs(event.getRawX() - startX[0]);
                     // Horizontal drags belong to the card row's scroller, not to dismissal.
@@ -2102,13 +2107,23 @@ public class NavService extends AccessibilityService {
                     if (pinned[0]) return true;
                     float drag = event.getRawY() - startY[0];
                     float sideUp = Math.abs(event.getRawX() - startX[0]);
-                    if (isDownSwipe(event.getRawX() - startX[0], drag) && sideUp < dp(40)) {
+                    float velY = 0f;
+                    if (cardVt[0] != null) {
+                        cardVt[0].computeCurrentVelocity(1000);
+                        velY = cardVt[0].getYVelocity();
+                        cardVt[0].recycle();
+                        cardVt[0] = null;
+                    }
+                    if ((isDownSwipe(event.getRawX() - startX[0], drag) || velY > 1100f) && sideUp < dp(40)) {
                         removeRecents();
-                    } else if (swiping[0] && drag < -dp(70)) {
+                    } else if (swiping[0] && (drag < -dp(70) || velY < -900f)) {
                         dismissRecentCard(view, packageName);
                     } else {
+                        long snapMs = Motion.settleMs(
+                                Math.min(1f, Math.abs(drag) / Math.max(1, view.getHeight())),
+                                Math.abs(velY) / Math.max(1, view.getHeight()));
                         view.animate().translationY(0f).alpha(1f)
-                                .scaleX(1f).scaleY(1f).setDuration(180L).start();
+                                .scaleX(1f).scaleY(1f).setDuration(snapMs).start();
                         if (!swiping[0] && Math.abs(drag) < dp(10) && sideUp < dp(10)) {
                             launchRecent(packageName, String.valueOf(appLabel));
                         }
@@ -2116,6 +2131,10 @@ public class NavService extends AccessibilityService {
                     return true;
                 }
                 case MotionEvent.ACTION_CANCEL:
+                    if (cardVt[0] != null) {
+                        cardVt[0].recycle();
+                        cardVt[0] = null;
+                    }
                     view.removeCallbacks(pinRun);
                     view.animate().translationY(0f).alpha(1f)
                             .scaleX(1f).scaleY(1f).setDuration(180L).start();

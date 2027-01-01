@@ -201,6 +201,10 @@ final class QuickControls {
     private boolean closeScrubbing;
     private boolean closeFinishing;
     private float closeProgress;
+    private float flingVel;
+    private float scrubVel;
+    private float lastScrubP;
+    private long lastScrubMs;
     private final Rect sheetRectNow = new Rect();
     private ColorDrawable panelBg;
     private ValueAnimator closeAnim;
@@ -387,6 +391,45 @@ final class QuickControls {
         pillLp.bottomMargin = dp(4);
         handle.addView(pill, pillLp);
         handle.setOnClickListener(v -> close());
+        final android.view.VelocityTracker[] pillVt = {null};
+        final float[] pillDownY = {0f};
+        handle.setOnTouchListener((v, e) -> {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    pillDownY[0] = e.getRawY();
+                    if (pillVt[0] == null) pillVt[0] = android.view.VelocityTracker.obtain();
+                    pillVt[0].clear();
+                    pillVt[0].addMovement(e);
+                    return false;
+                case MotionEvent.ACTION_MOVE:
+                    if (pillVt[0] != null) pillVt[0].addMovement(e);
+                    return false;
+                case MotionEvent.ACTION_UP: {
+                    if (pillVt[0] != null) {
+                        pillVt[0].computeCurrentVelocity(1000);
+                        float velY = pillVt[0].getYVelocity();
+                        float dy = e.getRawY() - pillDownY[0];
+                        pillVt[0].recycle();
+                        pillVt[0] = null;
+                        if (dy < -dp(24) || velY < -700f) {
+                            int h = panelCard != null ? panelCard.getHeight() : 0;
+                            flingVel = Math.abs(velY) / Math.max(1, h);
+                            close();
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+                case MotionEvent.ACTION_CANCEL:
+                    if (pillVt[0] != null) {
+                        pillVt[0].recycle();
+                        pillVt[0] = null;
+                    }
+                    return false;
+                default:
+                    return false;
+            }
+        });
         handle.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(14)));
         return handle;
@@ -941,6 +984,13 @@ final class QuickControls {
     }
 
     void scrubCloseFromTouch(float progress) {
+        long nowMs = android.os.SystemClock.uptimeMillis();
+        if (lastScrubMs > 0 && nowMs > lastScrubMs) {
+            float inst = (progress - lastScrubP) / ((nowMs - lastScrubMs) / 1000f);
+            scrubVel = scrubVel * 0.55f + inst * 0.45f;
+        }
+        lastScrubMs = nowMs;
+        lastScrubP = progress;
         cancelExpandHeight();
         if (closeAnim != null) {
             closeAnim.removeAllListeners();
@@ -971,9 +1021,11 @@ final class QuickControls {
         }
         closeScrubbing = false;
         if (!complete) {
+            float backDist = Math.max(0.05f, closeProgress);
             closeProgress = 0f;
             settleTiles();
-            panelCard.animate().alpha(1f).setDuration(120L).start();
+            panelCard.animate().alpha(1f)
+                    .setDuration(Motion.settleMs(backDist, Math.abs(scrubVel))).start();
             animatePanelBgTo(0x99, 120L);
             if (morphListener != null) morphListener.onCloseSpringBack();
             return;
@@ -1000,7 +1052,9 @@ final class QuickControls {
         if (panel == null || panel.getVisibility() != View.VISIBLE) return;
         if (closeAnim != null && closeAnim.isRunning()) return;
         closeAnim = ValueAnimator.ofFloat(closeProgress, 1f);
-        closeAnim.setDuration(closeProgress > 0.02f ? 110L : 120L);
+        closeAnim.setDuration(flingVel > 0f
+                ? Motion.settleMs(1f - closeProgress, flingVel)
+                : Motion.scaledDuration(closeProgress > 0.02f ? 110L : 120L));
         closeAnim.addUpdateListener(a -> scrubClose((Float) a.getAnimatedValue()));
         closeAnim.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
@@ -1029,7 +1083,9 @@ final class QuickControls {
         float offscreen = panelCard.getHeight() > 0
                 ? -(panelCard.getHeight() + dp(14)) : -dp(360);
         closeCompleted = false;
-        panelCard.animate().translationY(offscreen).setDuration(120L)
+        long qcCloseDur = flingVel > 0f ? Motion.settleMs(1f, flingVel) : Motion.scaledDuration(120L);
+        flingVel = 0f;
+        panelCard.animate().translationY(offscreen).setDuration(qcCloseDur)
                 .setInterpolator(Motion.EASE_IN)
                 .withEndAction(this::completeClose).start();
         panelCard.removeCallbacks(closeSafety);

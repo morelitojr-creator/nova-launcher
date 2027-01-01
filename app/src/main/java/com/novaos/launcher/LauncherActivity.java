@@ -519,7 +519,7 @@ public final class LauncherActivity extends Activity implements
         long settleMs = drawerSettleMs;
         drawerSettleMs = 0;
         int duration = settleMs > 0
-                ? (int) Motion.scaledDuration(settleMs)
+                ? (int) settleMs
                 : (int) Motion.scaledDuration(560L);
         if (!ValueAnimator.areAnimatorsEnabled()) {
             setDrawerProgress(target);
@@ -583,17 +583,21 @@ public final class LauncherActivity extends Activity implements
         homeContent.setScaleX(scale);
         homeContent.setScaleY(scale);
         drawerVisible = drawerProgress > 0.02f;
-        // Home chrome (clock, grid, dots) only exists while the drawer is
-        // down; it disappears the moment the drawer starts rising.
-        boolean showChrome = drawerProgress <= 0.02f;
-        if (homeHeader != null && (homeHeader.getVisibility() == View.VISIBLE) != showChrome) {
-            homeHeader.setVisibility(showChrome ? View.VISIBLE : View.GONE);
+        // Home chrome (clock, grid, dots) fades out seamlessly as the
+        // drawer rises (fully gone by halfway) and returns as it closes.
+        float chromeAlpha = Math.max(0f, 1f - drawerProgress * 2.2f);
+        int chromeVis = drawerProgress >= 0.45f ? View.GONE : View.VISIBLE;
+        if (homeHeader != null) {
+            homeHeader.setAlpha(chromeAlpha);
+            homeHeader.setVisibility(chromeVis);
         }
-        if (workspace != null && (workspace.getVisibility() == View.VISIBLE) != showChrome) {
-            workspace.setVisibility(showChrome ? View.VISIBLE : View.GONE);
+        if (workspace != null) {
+            workspace.setAlpha(chromeAlpha);
+            workspace.setVisibility(chromeVis);
         }
-        if (pageDots != null && (pageDots.getVisibility() == View.VISIBLE) != showChrome) {
-            pageDots.setVisibility(showChrome ? View.VISIBLE : View.GONE);
+        if (pageDots != null) {
+            pageDots.setAlpha(chromeAlpha);
+            pageDots.setVisibility(chromeVis);
         }
     }
 
@@ -603,8 +607,7 @@ public final class LauncherActivity extends Activity implements
         float dist = Math.abs(target - drawerProgress);
         // Carry the gesture's momentum: fast flings finish fast instead
         // of stopping at release and crawling the rest of the way.
-        float speed = Math.max(1.35f, Math.abs(drawerVel));
-        drawerSettleMs = Math.max(130L, Math.min(560L, (long) (dist / speed * 1000f)));
+        drawerSettleMs = Motion.settleMs(dist, drawerVel);
         drawerVel = 0f;
         animateDrawerTo(target, false);
     }
