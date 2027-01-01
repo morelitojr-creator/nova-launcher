@@ -94,7 +94,14 @@ final class PerfBoost {
      */
     static void restart(Context c) {
         final Context app = c.getApplicationContext();
-        if (!shell(app)) return;
+        if (!shell(app)) {
+            // Never fail silently on a tap: the row must say why nothing happened.
+            try {
+                android.widget.Toast.makeText(app, NEEDS_SHELL,
+                        android.widget.Toast.LENGTH_SHORT).show();
+            } catch (RuntimeException ignored) { }
+            return;
+        }
         String enabled = Settings.Secure.getString(app.getContentResolver(),
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
         StringBuilder script = new StringBuilder("sleep 1; am force-stop ").append(app.getPackageName());
@@ -104,6 +111,11 @@ final class PerfBoost {
             script.append("; sleep 1; settings put secure enabled_accessibility_services \"")
                     .append(enabled).append("\"; settings put secure accessibility_enabled 1");
         }
+        // Force-stopped packages stay stopped until explicitly launched, so
+        // relaunch the exported home activity in the same detached script;
+        // otherwise navigation/process never come back on their own.
+        script.append("; sleep 1; am start -n ").append(app.getPackageName())
+                .append("/com.novaos.launcher.LauncherActivity");
         NovaShizuku.exec(app, "setsid sh -c '" + script + "' >/dev/null 2>&1 &", null);
     }
 
