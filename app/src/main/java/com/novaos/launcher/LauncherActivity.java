@@ -279,8 +279,9 @@ public final class LauncherActivity extends Activity implements
         if (catalog == null) return;
         catalog.refresh(apps -> {
             if (drawer != null) drawer.setApps(apps);
-            seedHomeIfFirstRun(apps);
+            boolean seeded = seedHomeIfFirstRun(apps);
             if (workspace != null) reloadWorkspace();
+            if (seeded && workspace != null) workspace.goToPage(0, false);
             if (dock != null) rebuildDock();
         });
     }
@@ -289,10 +290,10 @@ public final class LauncherActivity extends Activity implements
      *  paged grid (alphabetical, up to the 120-item store cap) and the
      *  first four into the dock. Runs once only; clearing the home later
      *  is respected (flag stays set). */
-    private void seedHomeIfFirstRun(java.util.List<AppCatalog.AppEntry> apps) {
-        if (apps == null || apps.isEmpty()) return;
+    private boolean seedHomeIfFirstRun(java.util.List<AppCatalog.AppEntry> apps) {
+        if (apps == null || apps.isEmpty()) return false;
         android.content.SharedPreferences p = getSharedPreferences("nova_home", MODE_PRIVATE);
-        if (p.getBoolean("home_seeded_v1", false)) return;
+        if (p.getBoolean("home_seeded_v1", false)) return false;
         java.util.ArrayList<AppCatalog.AppEntry> sorted = new java.util.ArrayList<>(apps);
         java.util.Collections.sort(sorted, (a, b) -> a.label.compareToIgnoreCase(b.label));
         if (LauncherPrefs.homeItems(this).isEmpty()) {
@@ -318,6 +319,7 @@ public final class LauncherActivity extends Activity implements
             }
         }
         p.edit().putBoolean("home_seeded_v1", true).apply();
+        return true;
     }
 
     private void reloadWorkspace() {

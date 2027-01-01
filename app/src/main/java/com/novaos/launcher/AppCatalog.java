@@ -198,17 +198,48 @@ final class AppCatalog {
                 java.io.File saved = new java.io.File(appContext.getFilesDir(),
                         "smart_icon_" + entry.packageName + ".png");
                 boolean smart = SmartFreeze.has(appContext, entry.packageName);
+                // Disk cache for every app (cold starts skip the drawable
+                // rasterize), keyed by apk mtime so updates refresh it.
+                // The memory LRU above still sits in front of this.
+                String stem = null;
+                java.io.File diskFile = null;
                 try {
-                    Drawable drawable = entry.className.isEmpty()
-                            ? packageManager.getApplicationIcon(entry.packageName)
-                            : packageManager.getActivityIcon(
-                                    new ComponentName(entry.packageName, entry.className));
-                    result = drawableToBitmap(drawable, 96, 96);
+                    android.content.pm.ApplicationInfo ai =
+                            packageManager.getApplicationInfo(entry.packageName, 0);
+                    long mtime = ai.sourceDir == null ? 0L
+                            : new java.io.File(ai.sourceDir).lastModified();
+                    stem = Integer.toHexString(
+                            (entry.packageName + "/" + entry.className).hashCode());
+                    diskFile = new java.io.File(appContext.getFilesDir(),
+                            "icon_" + stem + "_" + mtime + ".png");
+                    if (diskFile.isFile()) {
+                        result = android.graphics.BitmapFactory.decodeFile(diskFile.getAbsolutePath());
+                    }
                 } catch (PackageManager.NameNotFoundException | RuntimeException ignored) { }
+                if (result == null) {
+                    try {
+                        Drawable drawable = entry.className.isEmpty()
+                                ? packageManager.getApplicationIcon(entry.packageName)
+                                : packageManager.getActivityIcon(
+                                        new ComponentName(entry.packageName, entry.className));
+                        result = drawableToBitmap(drawable, 96, 96);
+                    } catch (PackageManager.NameNotFoundException | RuntimeException ignored) { }
+                }
                 if (result == null && smart && saved.exists()) {
                     result = android.graphics.BitmapFactory.decodeFile(saved.getAbsolutePath());
                 }
                 if (result != null) {
+                    if (diskFile != null && stem != null && !diskFile.isFile()) {
+                        final String prefix = "icon_" + stem + "_";
+                        java.io.File[] stale = appContext.getFilesDir().listFiles(
+                                (d, n) -> n.startsWith(prefix));
+                        if (stale != null) {
+                            for (java.io.File f : stale) f.delete();
+                        }
+                        try (java.io.FileOutputStream out = new java.io.FileOutputStream(diskFile)) {
+                            result.compress(Bitmap.CompressFormat.PNG, 100, out);
+                        } catch (java.io.IOException ignored) { }
+                    }
                     if (smart && !saved.exists()) {
                         try (java.io.FileOutputStream out = new java.io.FileOutputStream(saved)) {
                             result.compress(Bitmap.CompressFormat.PNG, 100, out);
