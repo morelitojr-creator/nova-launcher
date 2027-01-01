@@ -108,7 +108,11 @@ final class PerfBoost {
         if (enabled != null && !enabled.isEmpty()) {
             if (enabled.contains("\"") || enabled.contains("'") || enabled.contains("$")
                     || enabled.contains("`") || enabled.contains("\\")) return;
-            script.append("; sleep 1; settings put secure enabled_accessibility_services \"")
+            // Toggle the service off/on so the system rebinds it after the
+            // force-stop (a plain restore leaves it stuck in "crashed").
+            script.append("; sleep 1; settings delete secure enabled_accessibility_services")
+                    .append("; settings put secure accessibility_enabled 0")
+                    .append("; sleep 2; settings put secure enabled_accessibility_services \"")
                     .append(enabled).append("\"; settings put secure accessibility_enabled 1");
         }
         // Force-stopped packages stay stopped until explicitly launched, so

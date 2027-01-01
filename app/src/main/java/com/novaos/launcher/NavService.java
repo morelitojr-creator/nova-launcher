@@ -405,7 +405,10 @@ public class NavService extends AccessibilityService {
         NovaUpdater.check(this, false);
         // Auto app-speed optimize after an update: a version jump means the
         // new build is uncompiled; compile now, restart stays screen-off only.
-        PerfBoost.onScreenOff(this);
+        // Delayed + guarded: never let optimize work crash the connect path.
+        handler.postDelayed(() -> {
+            try { PerfBoost.onScreenOff(this); } catch (RuntimeException ignored) { }
+        }, 3000L);
         if (!focusLoop) { focusLoop = true; handler.postDelayed(focusTicker, 1000L); }
         ReminderStore.reschedule(this);
         try { SmartFreeze.sweep(this); } catch (RuntimeException ignored) { }
