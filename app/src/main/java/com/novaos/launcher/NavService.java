@@ -2562,8 +2562,17 @@ public class NavService extends AccessibilityService {
                     }
                 });
             }
-            if (!touchWatch.running()) touchWatch.start();
-            handler.postDelayed(this, 15000L);
+            boolean paused = StatsStore.trackingPaused(NavService.this);
+            boolean interactive = true;
+            try {
+                android.os.PowerManager pm = (android.os.PowerManager)
+                        getSystemService(POWER_SERVICE);
+                interactive = pm == null || pm.isInteractive();
+            } catch (RuntimeException ignored) { }
+            if (!touchWatch.running() && !paused && interactive) touchWatch.start();
+            // Screen-on reposts this immediately, so backing off while
+            // paused/screen-off costs no wake latency.
+            handler.postDelayed(this, (paused || !interactive) ? 60000L : 15000L);
         }
     };
 
