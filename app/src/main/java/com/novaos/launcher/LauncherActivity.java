@@ -372,6 +372,13 @@ public final class LauncherActivity extends Activity implements
         wallpaper.setBackground(WallpaperStore.background(this));
         wallpaper.setImageDrawable(null);
         wallpaperDim.setAlpha(WallpaperStore.dim(this) / 100f);
+        if ("system".equals(WallpaperStore.mode(this))) {
+            WallpaperStore.loadSystemAsync(this, d -> {
+                if (isFinishing() || wallpaper == null || d == null) return;
+                wallpaper.setImageDrawable(d);
+            });
+            return;
+        }
         if (WallpaperStore.hasImage(this)) {
             WallpaperStore.loadImageAsync(this, bitmap -> {
                 if (isFinishing() || wallpaper == null || bitmap == null) return;

@@ -59,6 +59,7 @@ public final class WallpaperActivity extends Activity {
         }
 
         section("NOVA");
+        row("System wallpaper", "", "system".equals(WallpaperStore.mode(this)), this::useSystemWallpaper);
         row("NOVA Ember", "", "nova".equals(WallpaperStore.mode(this)), () -> {
             WallpaperStore.setNova(this);
             build();
@@ -151,6 +152,25 @@ public final class WallpaperActivity extends Activity {
                 WallpaperStore::setBlur);
         checkRow("Wallpaper parallax", WallpaperStore.parallax(this),
                 WallpaperStore::setParallax);
+    }
+
+    private void useSystemWallpaper() {
+        if (checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            WallpaperStore.setSystem(this);
+            build();
+        } else {
+            requestPermissions(new String[]{android.Manifest.permission.READ_EXTERNAL_STORAGE}, 8113);
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == 8113 && results.length > 0
+                && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            WallpaperStore.setSystem(this);
+        }
+        build();
     }
 
     private void addDimRow() {

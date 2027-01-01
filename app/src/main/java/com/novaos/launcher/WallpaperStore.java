@@ -22,6 +22,7 @@ import java.util.concurrent.Executors;
 final class WallpaperStore {
     interface ImportCallback { void onFinished(boolean success); }
     interface BitmapCallback { void onBitmap(Bitmap bitmap); }
+    interface DrawableCallback { void onDrawable(Drawable drawable); }
 
     static final int[] SOLIDS = {
             0xFF0A0B0D, 0xFF15191F, 0xFF202329, 0xFF24201B,
@@ -63,7 +64,7 @@ final class WallpaperStore {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    static String mode(Context context) { return prefs(context).getString(MODE, "nova"); }
+    static String mode(Context context) { return prefs(context).getString(MODE, "system"); }
     static int solidColor(Context context) { return prefs(context).getInt(SOLID, SOLIDS[0]); }
     static int gradientIndex(Context context) { return Math.max(0, Math.min(GRADIENTS.length - 1,
             prefs(context).getInt(GRADIENT, 0))); }
@@ -72,6 +73,21 @@ final class WallpaperStore {
     static boolean parallax(Context context) { return prefs(context).getBoolean(PARALLAX, true); }
 
     static void setNova(Context context) { prefs(context).edit().putString(MODE, "nova").apply(); }
+    static void setSystem(Context context) { prefs(context).edit().putString(MODE, "system").apply(); }
+
+    /** The actual Android system wallpaper, decoded off the main thread.
+     *  Needs READ_EXTERNAL_STORAGE (API <= 32); callback gets null without it. */
+    static void loadSystemAsync(Context context, DrawableCallback callback) {
+        final Context app = context.getApplicationContext();
+        WORKER.execute(() -> {
+            Drawable d = null;
+            try {
+                d = android.app.WallpaperManager.getInstance(app).getDrawable();
+            } catch (RuntimeException | OutOfMemoryError ignored) { }
+            final Drawable result = d;
+            if (callback != null) MAIN.post(() -> callback.onDrawable(result));
+        });
+    }
 
     static void setSolid(Context context, int color) {
         prefs(context).edit().putString(MODE, "solid").putInt(SOLID, color).apply();
@@ -93,7 +109,7 @@ final class WallpaperStore {
             solid.setColor(solidColor(context));
             return solid;
         }
-        if ("nova".equals(mode)) return new NovaBackdrop();
+        if ("nova".equals(mode) || "system".equals(mode)) return new NovaBackdrop();
         int[] colors = GRADIENTS[gradientIndex(context)];
         return new GradientDrawable(GradientDrawable.Orientation.TL_BR, colors);
     }

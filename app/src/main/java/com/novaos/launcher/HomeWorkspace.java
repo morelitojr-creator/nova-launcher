@@ -27,6 +27,7 @@ final class HomeWorkspace extends HorizontalScrollView {
     private LauncherPrefs.Settings settings;
     private final int touchSlop;
     private float downX, downY;
+    private android.view.VelocityTracker velocityTracker;
     private boolean drawerTracking;
     private float lastDrawerProgress;
     /** Backstop if the terminal UP/CANCEL never arrives (edge-gesture
@@ -198,6 +199,11 @@ final class HomeWorkspace extends HorizontalScrollView {
             downX = event.getRawX();
             downY = event.getRawY();
             drawerTracking = false;
+            if (velocityTracker == null) {
+                velocityTracker = android.view.VelocityTracker.obtain();
+            }
+            velocityTracker.clear();
+            velocityTracker.addMovement(event);
         } else if (action == MotionEvent.ACTION_MOVE && !drawerTracking) {
             float dx = event.getRawX() - downX;
             float dy = event.getRawY() - downY;
@@ -205,6 +211,7 @@ final class HomeWorkspace extends HorizontalScrollView {
                 beginDrawerTracking();
                 return true;
             }
+            if (velocityTracker != null) velocityTracker.addMovement(event);
             // Horizontal-dominant moves belong to paging even when the
             // touch started on an icon (whose long-press would otherwise
             // arm a drag before the scroll view's own intercept fires).
@@ -216,6 +223,10 @@ final class HomeWorkspace extends HorizontalScrollView {
     }
 
     @Override protected void onDetachedFromWindow() {
+        if (velocityTracker != null) {
+            velocityTracker.recycle();
+            velocityTracker = null;
+        }
         // A detach mid-scrub (activity covered/destroyed) must not strand a
         // half-open drawer: settle closed like a cancelled gesture.
         if (drawerTracking) endDrawerTracking(false);
@@ -280,17 +291,33 @@ final class HomeWorkspace extends HorizontalScrollView {
         boolean result = super.onTouchEvent(event);
         if (event.getActionMasked() == MotionEvent.ACTION_UP && !drawerTracking) {
             int width = Math.max(1, getWidth());
+            float velX = 0f;
+            if (velocityTracker != null) {
+                velocityTracker.computeCurrentVelocity(1000);
+                velX = velocityTracker.getXVelocity();
+            }
             int page = Math.round((float) getScrollX() / width);
-            // Direction-biased snap: a deliberate drag past ~18% of a page
-            // turns it, instead of falling back to the nearest page.
+            // Flicks turn the page by velocity; deliberate drags past ~12%
+            // turn it by direction; anything else settles to nearest.
             float drag = downX - event.getRawX();
-            if (drag > width * 0.18f) {
+            if (velX < -600f) {
                 page = (int) Math.floor((float) getScrollX() / width) + 1;
-            } else if (drag < -width * 0.18f) {
+            } else if (velX > 600f) {
+                page = (int) Math.ceil((float) getScrollX() / width) - 1;
+            } else if (drag > width * 0.12f) {
+                page = (int) Math.floor((float) getScrollX() / width) + 1;
+            } else if (drag < -width * 0.12f) {
                 page = (int) Math.ceil((float) getScrollX() / width) - 1;
             }
             page = Math.max(0, Math.min(pages.size() - 1, page));
             goToPage(page, true);
+        }
+        if (event.getActionMasked() == MotionEvent.ACTION_UP
+                || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+            if (velocityTracker != null) {
+                velocityTracker.recycle();
+                velocityTracker = null;
+            }
         }
         return result;
     }
