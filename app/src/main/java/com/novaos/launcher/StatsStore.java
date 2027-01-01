@@ -66,11 +66,18 @@ final class StatsStore {
 
     static void setTrackingPaused(Context c, boolean paused) {
         c.getSharedPreferences("nova_launcher", Context.MODE_PRIVATE).edit()
-                .putBoolean("tracking_paused", paused).apply();
+                .putBoolean("tracking_paused", paused)
+                .putBoolean("collect_data", !paused).apply();
     }
 
     private static boolean paused(Context c) {
-        return trackingPaused(c);
+        return trackingPaused(c) || !collecting(c);
+    }
+
+    /** Lite-branch master switch (Settings > Data collection): same gate. */
+    static boolean collecting(Context c) {
+        return c.getApplicationContext().getSharedPreferences("nova_launcher", Context.MODE_PRIVATE)
+                .getBoolean("collect_data", true);
     }
 
     // ------------------------------------------------------------------ base

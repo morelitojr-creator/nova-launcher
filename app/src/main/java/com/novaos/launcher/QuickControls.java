@@ -121,6 +121,7 @@ final class QuickControls {
     static final String T_CLOCK = "clock";
     static final String T_TABCAST = "tabcast";
     static final String T_HOLD = "holdmenu";
+    static final String T_LOCK = "touchlock";
 
     private static final int COMPACT_TILES = 8;
 
@@ -157,6 +158,7 @@ final class QuickControls {
             new Tile(T_CLOCK, "Date & time", R.drawable.ic_timer),
             new Tile(T_TABCAST, "TabCast", R.drawable.ic_radio),
             new Tile(T_HOLD, "Hold menu", R.drawable.ic_touch_lock),
+            new Tile(T_LOCK, "Touch lock", R.drawable.ic_touch_lock),
     };
 
     private final Activity activity;
@@ -1336,6 +1338,7 @@ final class QuickControls {
             case T_NOTIFICATIONS: runNavAction(NavService.NAV_NOTIFICATIONS); break;
             case T_ISLAND: toggleIsland(); break;
             case T_TABCAST: toggleTabCast(); break;
+            case T_LOCK: pickTouchLock(); break;
             case T_HOLD:
                 prefs(activity).edit().putBoolean("hold_anywhere", !prefs(activity).getBoolean("hold_anywhere", true)).apply();
                 refresh();
@@ -1505,6 +1508,18 @@ final class QuickControls {
                 });
     }
 
+    private void pickTouchLock() {
+        if (TouchLockService.isRunning()) return;
+        final int[] mins = {1, 5, 10, 15, 30, 60, 0};
+        CharSequence[] labels = {"1 min", "5 min", "10 min", "15 min", "30 min", "1 hour", "Until unlocked"};
+        new AlertDialog.Builder(activity)
+                .setTitle("Touch lock")
+                .setItems(labels, (d, which) -> {
+                    close();
+                    main.postDelayed(() -> TouchLockService.start(activity, mins[which]), 300L);
+                }).show();
+    }
+
     private void toggleTabCast() {
         if (TabCastService.isRunning()) {
             TabCastService.stopNow(activity);
@@ -1648,6 +1663,7 @@ final class QuickControls {
             case T_ISLAND: return !islandHidden();
             case T_TABCAST: return TabCastService.isRunning();
             case T_HOLD: return prefs(activity).getBoolean("hold_anywhere", true);
+            case T_LOCK: return TouchLockService.isRunning();
             default: return false;
         }
     }
@@ -1700,6 +1716,8 @@ final class QuickControls {
                 return islandHidden() ? "Hidden" : "Visible";
             case T_TABCAST:
                 return TabCastService.isRunning() ? "On" : "Off";
+            case T_LOCK:
+                return TouchLockService.isRunning() ? "On" : "Off";
             case T_HOLD:
                 return prefs(activity).getBoolean("hold_anywhere", true) ? "On" : "Off";
             case T_SETTINGS:

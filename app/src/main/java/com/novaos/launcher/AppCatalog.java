@@ -79,6 +79,7 @@ final class AppCatalog {
         {"Search", "search", R.drawable.ic_search},
         {"Music", "music", R.drawable.ic_note},
         {"TabCast", "tabcast", R.drawable.ic_radio},
+        {"Games", "games", R.drawable.ic_sparkle},
         {"Diff", "diff", R.drawable.ic_tools},
         {"NOVA Help", "help", R.drawable.ic_app_help},
         {"NOVA Setup", "setup", R.drawable.ic_tools},

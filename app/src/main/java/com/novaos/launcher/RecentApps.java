@@ -53,7 +53,7 @@ final class RecentApps {
     }
 
     static void record(Context context, String packageName) {
-        if (packageName == null || packageName.isEmpty()) return;
+        if (packageName == null || packageName.isEmpty() || !StatsStore.collecting(context)) return;
         List<String> packages = get(context);
         packages.remove(packageName);
         packages.add(0, packageName);

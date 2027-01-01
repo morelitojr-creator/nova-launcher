@@ -763,6 +763,11 @@ public final class LiteActivity extends Activity {
             getSharedPreferences("nova_launcher", MODE_PRIVATE).edit().putBoolean("hold_anywhere", !holdAny).apply();
             build();
         });
+        final boolean collect = StatsStore.collecting(this);
+        row("Data collection", collect ? "On" : "Off", collect, () -> {
+            getSharedPreferences("nova_launcher", MODE_PRIVATE).edit().putBoolean("collect_data", !collect).putBoolean("tracking_paused", collect).apply();
+            build();
+        });
         row("Touch tracking", TouchWatch.status(), false, this::build);
         final boolean holdSkip = getSharedPreferences("nova_launcher", MODE_PRIVATE).getBoolean("hold_skip_games", true);
         row("Off in game apps", holdSkip ? "On" : "Off", holdSkip, () -> {
