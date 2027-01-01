@@ -752,7 +752,7 @@ public final class LiteActivity extends Activity {
             build();
         });
         final boolean homeMinimalPref = getSharedPreferences("nova_home", MODE_PRIVATE)
-                .getBoolean("home_minimal", true);
+                .getBoolean("home_minimal", false);
         row("Clock and home apps", homeMinimalPref ? "Off" : "On", !homeMinimalPref, () -> {
             getSharedPreferences("nova_home", MODE_PRIVATE).edit()
                     .putBoolean("home_minimal", !homeMinimalPref).apply();

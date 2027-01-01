@@ -224,7 +224,7 @@ public final class LauncherActivity extends Activity implements
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         homeMinimal = getSharedPreferences("nova_home", MODE_PRIVATE)
-                .getBoolean("home_minimal", true);
+                .getBoolean("home_minimal", false);
         if (!homeMinimal) {
             homeContent.addView(homeHeader = LauncherHeader.create(this, this::openDrawer));
             workspace = new HomeWorkspace(this, catalog, settings, this);
@@ -251,6 +251,11 @@ public final class LauncherActivity extends Activity implements
         dockLp.bottomMargin = dp(6);
         dockLp.leftMargin = dp(14);
         dockLp.rightMargin = dp(14);
+        if (homeMinimal) {
+            // Keep the dock pinned to the bottom edge in minimal home.
+            homeContent.addView(new View(this), new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        }
         homeContent.addView(dock, dockLp);
 
 
@@ -578,6 +583,18 @@ public final class LauncherActivity extends Activity implements
         homeContent.setScaleX(scale);
         homeContent.setScaleY(scale);
         drawerVisible = drawerProgress > 0.02f;
+        // Home chrome (clock, grid, dots) only exists while the drawer is
+        // down; it disappears the moment the drawer starts rising.
+        boolean showChrome = drawerProgress <= 0.02f;
+        if (homeHeader != null && (homeHeader.getVisibility() == View.VISIBLE) != showChrome) {
+            homeHeader.setVisibility(showChrome ? View.VISIBLE : View.GONE);
+        }
+        if (workspace != null && (workspace.getVisibility() == View.VISIBLE) != showChrome) {
+            workspace.setVisibility(showChrome ? View.VISIBLE : View.GONE);
+        }
+        if (pageDots != null && (pageDots.getVisibility() == View.VISIBLE) != showChrome) {
+            pageDots.setVisibility(showChrome ? View.VISIBLE : View.GONE);
+        }
     }
 
     private void settleDrawer(boolean open) {
@@ -954,7 +971,7 @@ public final class LauncherActivity extends Activity implements
         super.onResume();
         NovaUpdater.check(this, false);
         if (getSharedPreferences("nova_home", MODE_PRIVATE)
-                .getBoolean("home_minimal", true) != homeMinimal) {
+                .getBoolean("home_minimal", false) != homeMinimal) {
             recreate();
             return;
         }
