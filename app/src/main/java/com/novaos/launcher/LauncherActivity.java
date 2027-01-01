@@ -600,6 +600,10 @@ public final class LauncherActivity extends Activity implements
             pageDots.setAlpha(chromeAlpha);
             pageDots.setVisibility(chromeVis);
         }
+        if (dock != null && settings != null && settings.showDock) {
+            dock.setAlpha(chromeAlpha);
+            dock.setVisibility(chromeVis);
+        }
     }
 
     private void settleDrawer(boolean open) {
