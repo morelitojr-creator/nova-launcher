@@ -279,9 +279,45 @@ public final class LauncherActivity extends Activity implements
         if (catalog == null) return;
         catalog.refresh(apps -> {
             if (drawer != null) drawer.setApps(apps);
+            seedHomeIfFirstRun(apps);
             if (workspace != null) reloadWorkspace();
             if (dock != null) rebuildDock();
         });
+    }
+
+    /** First-run placement, like the old HTML home: every app onto the
+     *  paged grid (alphabetical, up to the 120-item store cap) and the
+     *  first four into the dock. Runs once only; clearing the home later
+     *  is respected (flag stays set). */
+    private void seedHomeIfFirstRun(java.util.List<AppCatalog.AppEntry> apps) {
+        if (apps == null || apps.isEmpty()) return;
+        android.content.SharedPreferences p = getSharedPreferences("nova_home", MODE_PRIVATE);
+        if (p.getBoolean("home_seeded_v1", false)) return;
+        java.util.ArrayList<AppCatalog.AppEntry> sorted = new java.util.ArrayList<>(apps);
+        java.util.Collections.sort(sorted, (a, b) -> a.label.compareToIgnoreCase(b.label));
+        if (LauncherPrefs.homeItems(this).isEmpty()) {
+            LauncherPrefs.Settings s = LauncherPrefs.settings(this);
+            int capacity = Math.max(1, s.columns * s.rows);
+            int placed = 0;
+            for (AppCatalog.AppEntry e : sorted) {
+                if (AppCatalog.TOOL_PKG.equals(e.packageName)) continue;
+                if (LauncherPrefs.addHome(this,
+                        LauncherItem.app(e.packageName, e.className, e.label),
+                        placed / capacity, placed % capacity)) {
+                    placed++;
+                }
+            }
+        }
+        if (LauncherPrefs.dockItems(this).isEmpty()) {
+            int docked = 0;
+            for (AppCatalog.AppEntry e : sorted) {
+                if (docked >= 4) break;
+                if (AppCatalog.TOOL_PKG.equals(e.packageName)) continue;
+                LauncherPrefs.addDock(this, LauncherItem.app(e.packageName, e.className, e.label));
+                docked++;
+            }
+        }
+        p.edit().putBoolean("home_seeded_v1", true).apply();
     }
 
     private void reloadWorkspace() {
@@ -300,6 +336,8 @@ public final class LauncherActivity extends Activity implements
         dock.setVisibility(settings.showDock ? View.VISIBLE : View.GONE);
         List<LauncherItem> favorites = LauncherPrefs.dockItems(this);
         int count = favorites.size();
+        // An empty dock is just the drawer button: no capsule behind it.
+        dock.setBackground(count == 0 ? null : NovaTheme.pill(this, 22, 0xD91B1D21, 0));
         for (LauncherItem item : favorites) {
             LauncherIconView tile = new LauncherIconView(this,
                     Math.max(36, Math.min(42, settings.iconSize - 4)), false);
