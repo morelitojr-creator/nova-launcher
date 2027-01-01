@@ -15,7 +15,7 @@ import android.view.ViewGroup;
 final class LauncherHeader {
     private LauncherHeader() { }
 
-    static View create(Context context, Runnable openDrawer) {
+    static View create(Context context, Runnable openDrawer, Runnable openHomeMenu) {
         boolean landscape = context.getResources().getConfiguration().orientation
                 == Configuration.ORIENTATION_LANDSCAPE;
         FrameLayout header = new FrameLayout(context);
@@ -30,7 +30,7 @@ final class LauncherHeader {
         clock.setTypeface(NovaType.display());
         clock.setGravity(Gravity.CENTER);
         clockBlock.addView(clock, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         TextClock date = new TextClock(context);
         date.setFormat12Hour("EEEE, d MMMM");
         date.setFormat24Hour("EEEE, d MMMM");
@@ -39,7 +39,8 @@ final class LauncherHeader {
         date.setTypeface(NovaType.medium());
         date.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams dateLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dateLp.gravity = Gravity.CENTER_HORIZONTAL;
         dateLp.topMargin = -NovaTheme.dp(context, 2);
         clockBlock.addView(date, dateLp);
         header.addView(clockBlock, new FrameLayout.LayoutParams(
@@ -48,6 +49,12 @@ final class LauncherHeader {
         header.setClickable(true);
         header.setContentDescription("Clock");
         header.setOnClickListener(v -> jelly(clockBlock));
+        if (openHomeMenu != null) {
+            header.setOnLongClickListener(v -> {
+                openHomeMenu.run();
+                return true;
+            });
+        }
         header.post(() -> jelly(clockBlock));
         return header;
     }

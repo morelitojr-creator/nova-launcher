@@ -226,7 +226,8 @@ public final class LauncherActivity extends Activity implements
         homeMinimal = getSharedPreferences("nova_home", MODE_PRIVATE)
                 .getBoolean("home_minimal", false);
         if (!homeMinimal) {
-            homeContent.addView(homeHeader = LauncherHeader.create(this, this::openDrawer));
+            homeContent.addView(homeHeader = LauncherHeader.create(this, this::openDrawer,
+                    () -> showHomeMenu(homeHeader)));
             workspace = new HomeWorkspace(this, catalog, settings, this);
             LinearLayout.LayoutParams workspaceLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
@@ -927,6 +928,9 @@ public final class LauncherActivity extends Activity implements
     private void closeDrawerImmediately() {
         if (drawerAnimator != null) drawerAnimator.cancel();
         if (drawer != null) drawer.hideKeyboard();
+        // Route through setDrawerProgress so home chrome (clock/grid/dots)
+        // fading is restored too; setting progress directly stranded it hidden.
+        setDrawerProgress(0f);
         drawerVisible = false;
         drawerProgress = 0f;
         if (drawer != null) {

@@ -190,6 +190,11 @@ public final class IslandOverlayService extends Service {
     private volatile boolean qcActivityOpen;
     private boolean qcScrubbing;
     private float qcScrubProgress;
+    private float islandVelY;
+    private float islandLastMoveY;
+    private long islandLastMoveMs;
+    private long islandSettleMs;
+    private boolean islandCycled;
     private boolean qcDragTouch;
     private boolean qcLaunchMorph;
     private boolean qcSavedMerged;
@@ -1342,6 +1347,10 @@ public final class IslandOverlayService extends Service {
                 islandDown[0] = event.getRawX();
                 islandDown[1] = event.getRawY();
                 islandDownT[0] = event.getEventTime();
+                islandVelY = 0f;
+                islandCycled = false;
+                islandLastMoveY = event.getRawY();
+                islandLastMoveMs = event.getEventTime();
                 qcSnapshot();
                 // Hide only after a deliberate 3s hold; any movement cancels it so
                 // swiping through notifications is never swallowed.
@@ -1379,8 +1388,22 @@ public final class IslandOverlayService extends Service {
                     syncTouchWindow();
                 }
                 if (qcScrubbing) {
+                    long nowMs = event.getEventTime();
+                    if (islandLastMoveMs > 0 && nowMs > islandLastMoveMs) {
+                        float inst = (event.getRawY() - islandLastMoveY)
+                                / ((nowMs - islandLastMoveMs) / 1000f);
+                        islandVelY = islandVelY * 0.55f + inst * 0.45f;
+                    }
+                    islandLastMoveMs = nowMs;
+                    islandLastMoveY = event.getRawY();
                     qcScrubProgress = Math.max(0f, Math.min(1f, dyE / dp(150)));
                     qcApplyScrub(qcScrubProgress);
+                    return true;
+                }
+                if (!islandCycled && Math.abs(dxE) > dp(60)
+                        && Math.abs(dxE) > Math.abs(dyE) * 1.4f) {
+                    islandCycled = true;
+                    cycleIslandBySwipe(dxE < 0 ? 1 : -1);
                     return true;
                 }
                 return false;
@@ -1402,8 +1425,10 @@ public final class IslandOverlayService extends Service {
                         endProgress = qcScrubProgress;
                     }
                     if ((action == MotionEvent.ACTION_UP || qcScrubProgress > 0.5f)
-                            && (endProgress > need || flick)) {
+                            && (endProgress > need || flick || islandVelY > 700f)) {
                         qcScrubProgress = Math.max(qcScrubProgress, endProgress);
+                        islandSettleMs = Motion.settleMs(1f - qcScrubProgress,
+                                islandVelY / Math.max(1, dp(150)));
                         openQcFromIslandOverlay();
                     } else {
                         qcScrubbing = false;
@@ -3247,7 +3272,10 @@ public final class IslandOverlayService extends Service {
         island.setLayoutParams(islandChildLp);
 
         islandLayoutAnimator = ValueAnimator.ofFloat(0f, 1f);
-        final long morphMs = Motion.potatoOn(this) ? 1L : merged ? 420L : expanded ? 520L : 380L;
+        long settle = islandSettleMs;
+        islandSettleMs = 0;
+        final long morphMs = settle > 0 ? settle
+                : Motion.potatoOn(this) ? 1L : merged ? 420L : expanded ? 520L : 380L;
         islandLayoutAnimator.setDuration(morphMs);
         // Spring: expand overshoots a touch and settles, collapse barely, merge none.
         islandLayoutAnimator.setInterpolator(new SpringInterpolator(
