@@ -128,7 +128,10 @@ final class HomeWorkspace extends HorizontalScrollView {
         int x = target * Math.max(1, getWidth());
         if (animate && android.animation.ValueAnimator.areAnimatorsEnabled()) smoothScrollTo(x, 0);
         else scrollTo(x, 0);
-        reportPage();
+        // No instant reportPage() here: it pushed the final integer page to
+        // listeners immediately, teleporting the wallpaper pan ahead of the
+        // still-animating scroll (visible flicker). onScrollChanged already
+        // reports continuous progress during the animation.
     }
 
     HomeGrid currentGrid() { return pages.isEmpty() ? null : pages.get(currentPage); }
@@ -181,10 +184,6 @@ final class HomeWorkspace extends HorizontalScrollView {
             lastReportedScroll = fractional;
             listener.onPageChanged(page, pages.size(), fractional);
         }
-    }
-
-    private void reportPage() {
-        if (listener != null) listener.onPageChanged(currentPage, pages.size(), currentPage);
     }
 
     @Override public boolean onInterceptTouchEvent(MotionEvent event) {
