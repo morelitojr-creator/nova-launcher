@@ -127,6 +127,8 @@ final class NovaScene {
         boolean down;
         float foodX, foodY;
         int foodSeq;
+        int breedSeq, eggSeq;
+        float eggX, eggY;
         android.content.Context ctx;
         float battery = 1f;
         String time = "", date = "", hour = "", minute = "", batteryText = "";
@@ -185,6 +187,8 @@ final class NovaScene {
             case "rain": return new RainLayer(o);
             case "particles": return new ParticleLayer(o);
             case "fish": return new FishLayer(o);
+            case "coral": return new CoralLayer(o);
+            case "rays": return new RaysLayer(o);
             default: return null;
         }
     }
@@ -377,6 +381,7 @@ final class NovaScene {
     /** Drifting dots; may react to touch (repel / attract). */
     static final class ParticleLayer extends Layer {
         final int n; final float size, speed; final int color; final String touch;
+        final boolean rise;
         float[] x, y, vx, vy; boolean ready;
         ParticleLayer(JSONObject o) {
             n = clamp(o.optInt("count", 30), 1, MAX_COUNT);
@@ -384,6 +389,7 @@ final class NovaScene {
             speed = (float) o.optDouble("speed", 0.05);
             color = color(o.optString("color", "#FFFFFF"), Color.WHITE);
             touch = o.optString("touch", "none");
+            rise = o.optBoolean("rise", false);
         }
         @Override void draw(Canvas c, Env e) {
             if (!ready) {
@@ -392,7 +398,12 @@ final class NovaScene {
                     x[i] = e.rnd.nextFloat() * e.w; y[i] = e.rnd.nextFloat() * e.h;
                     double a = e.rnd.nextDouble() * 6.2831853;
                     float s = speed * e.h * (0.4f + e.rnd.nextFloat());
-                    vx[i] = (float) Math.cos(a) * s; vy[i] = (float) Math.sin(a) * s;
+                    if (rise) {
+                        vx[i] = (float) (e.rnd.nextFloat() - 0.5f) * s * 0.4f;
+                        vy[i] = -s * (0.7f + e.rnd.nextFloat() * 0.7f);
+                    } else {
+                        vx[i] = (float) Math.cos(a) * s; vy[i] = (float) Math.sin(a) * s;
+                    }
                 }
                 ready = true;
             }
@@ -411,6 +422,7 @@ final class NovaScene {
                     }
                 }
                 vx[i] *= 0.995f; vy[i] *= 0.995f;
+                if (rise) vy[i] = Math.max(-e.h * 0.06f, vy[i] - e.h * 0.004f * e.dt);
                 x[i] += vx[i] * e.dt; y[i] += vy[i] * e.dt;
                 if (x[i] < 0) x[i] += e.w; else if (x[i] > e.w) x[i] -= e.w;
                 if (y[i] < 0) y[i] += e.h; else if (y[i] > e.h) y[i] -= e.h;
@@ -424,7 +436,11 @@ final class NovaScene {
     static final class FishLayer extends Layer {
         final int n, segs; final float size, speed; final int color; final char[] chars; final String touch;
         float[][] sx, sy; float[] ang, spd; char[][] glyph; boolean ready;
+        int count;
         float[] stage;
+        float[] eggX = new float[16], eggY = new float[16], eggLife = new float[16];
+        boolean[] eggAlive = new boolean[16];
+        int eggNext, lastBreedSeq = -1, lastEggSeq = -1;
         float[] foodX = new float[32], foodY = new float[32], foodLife = new float[32];
         boolean[] foodAlive = new boolean[32];
         int foodNext, lastFoodSeq = -1, points;
@@ -448,11 +464,12 @@ final class NovaScene {
             float ts = Math.max(6f, size * ref);
             float gap = ts * 0.62f;
             if (!ready) {
-                sx = new float[n][segs]; sy = new float[n][segs]; ang = new float[n]; spd = new float[n];
-                glyph = new char[n][segs];
-                stage = new float[n];
-                for (int i = 0; i < n; i++) stage[i] = 0.15f + e.rnd.nextFloat() * 0.55f;
-                for (int i = 0; i < n; i++) {
+                sx = new float[40][segs]; sy = new float[40][segs]; ang = new float[40]; spd = new float[40];
+                glyph = new char[40][segs];
+                stage = new float[40];
+                count = n;
+                for (int i = 0; i < 40; i++) stage[i] = 0.15f + e.rnd.nextFloat() * 0.55f;
+                for (int i = 0; i < count; i++) {
                     float hx = e.rnd.nextFloat() * e.w, hy = e.rnd.nextFloat() * e.h;
                     ang[i] = e.rnd.nextFloat() * 6.2831853f;
                     spd[i] = 0.7f + e.rnd.nextFloat() * 0.6f;
@@ -484,16 +501,37 @@ final class NovaScene {
             p.setTypeface(Typeface.MONOSPACE);
             p.setTextAlign(Paint.Align.CENTER);
             float v = speed * ref;
+            if (e.breedSeq != lastBreedSeq) {
+                lastBreedSeq = e.breedSeq;
+                float bestD = Float.MAX_VALUE;
+                int ba = -1, bb = -1;
+                for (int a = 0; a < count; a++) {
+                    if (stage[a] < 0.95f) continue;
+                    for (int b = a + 1; b < count; b++) {
+                        if (stage[b] < 0.95f) continue;
+                        float dx = sx[a][0] - sx[b][0], dy = sy[a][0] - sy[b][0];
+                        float dd = dx * dx + dy * dy;
+                        if (dd < bestD) { bestD = dd; ba = a; bb = b; }
+                    }
+                }
+                if (ba >= 0) {
+                    spawnEgg((sx[ba][0] + sx[bb][0]) / 2f, (sy[ba][0] + sy[bb][0]) / 2f + ref * 0.02f);
+                }
+            }
+            if (e.eggSeq != lastEggSeq) {
+                lastEggSeq = e.eggSeq;
+                spawnEgg(e.eggX, e.eggY);
+            }
             int dragFish = -1;
             if (e.down && touch.equals("drag")) {
                 float best = Float.MAX_VALUE;
-                for (int j = 0; j < n; j++) {
+                for (int j = 0; j < count; j++) {
                     float ddx = sx[j][0] - e.tx, ddy = sy[j][0] - e.ty;
                     float dd = ddx * ddx + ddy * ddy;
                     if (dd < best) { best = dd; dragFish = j; }
                 }
             }
-            for (int i = 0; i < n; i++) {
+            for (int i = 0; i < count; i++) {
                 float hx = sx[i][0], hy = sy[i][0];
                 ang[i] += (e.rnd.nextFloat() - 0.5f) * 3f * e.dt
                         + (float) Math.sin(e.t * 1.3f + i) * 0.6f * e.dt;
@@ -563,6 +601,37 @@ final class NovaScene {
                     c.drawText(glyph[i], k, 1, sx[i][k], sy[i][k] + ts * 0.3f * fs, p);
                 }
             }
+            // Eggs wobble, then hatch into a baby fish.
+            p.setStyle(Paint.Style.FILL);
+            for (int ei2 = 0; ei2 < eggAlive.length; ei2++) {
+                if (!eggAlive[ei2]) continue;
+                eggLife[ei2] -= e.dt;
+                if (eggLife[ei2] <= 0f) {
+                    eggAlive[ei2] = false;
+                    if (count < 40) {
+                        int idx = count++;
+                        sx[idx][0] = eggX[ei2]; sy[idx][0] = eggY[ei2];
+                        ang[idx] = e.rnd.nextFloat() * 6.2831853f;
+                        spd[idx] = 0.7f + e.rnd.nextFloat() * 0.6f;
+                        stage[idx] = 0.15f;
+                        for (int k = 0; k < segs; k++) {
+                            sx[idx][k] = eggX[ei2] - (float) Math.cos(ang[idx]) * gap * k;
+                            sy[idx][k] = eggY[ei2] - (float) Math.sin(ang[idx]) * gap * k;
+                            glyph[idx][k] = chars[e.rnd.nextInt(chars.length)];
+                        }
+                        points += 5;
+                        pointsDirty = true;
+                    }
+                    continue;
+                }
+                float wob = 1f + (float) Math.sin(e.t * 6f + ei2) * 0.08f;
+                float er = Math.max(3f, ts * 0.22f * wob);
+                p.setColor(alpha(0xFFFFE3B3, 0.9f));
+                e.rect.set(eggX[ei2] - er * 0.8f, eggY[ei2] - er, eggX[ei2] + er * 0.8f, eggY[ei2] + er);
+                c.drawOval(e.rect, p);
+                p.setColor(alpha(color, 0.85f));
+                c.drawCircle(eggX[ei2], eggY[ei2], er * 0.38f, p);
+            }
             // Food bits sink and fade; gains persist (throttled writes).
             p.setStyle(Paint.Style.FILL);
             for (int f = 0; f < foodAlive.length; f++) {
@@ -586,11 +655,113 @@ final class NovaScene {
                 }
             }
         }
+        private void spawnEgg(float x, float y) {
+            int idx = eggNext++ & 15;
+            eggX[idx] = x;
+            eggY[idx] = y;
+            eggLife[idx] = 8f;
+            eggAlive[idx] = true;
+        }
+
         private static float turn(float a, float target, float maxStep) {
             float d = target - a;
             while (d > 3.1415927f) d -= 6.2831853f;
             while (d < -3.1415927f) d += 6.2831853f;
             return a + Math.max(-maxStep, Math.min(maxStep, d));
+        }
+    }
+
+    /** Branching corals on rocks along the floor; gentle sway. */
+    static final class CoralLayer extends Layer {
+        final int n; final float size; final int color, accent;
+        float[][] seg; float[] baseX; boolean ready;
+        CoralLayer(JSONObject o) {
+            n = clamp(o.optInt("count", 4), 1, 8);
+            size = (float) o.optDouble("size", 0.16);
+            color = color(o.optString("color", "#FF7A59"), 0xFFFF7A59);
+            accent = color(o.optString("accent", "#FFB35C"), 0xFFFFB35C);
+        }
+        @Override void draw(Canvas c, Env e) {
+            float coralH = size * e.h;
+            if (!ready) {
+                java.util.ArrayList<float[]> list = new java.util.ArrayList<>();
+                baseX = new float[n];
+                for (int i = 0; i < n; i++) {
+                    baseX[i] = 0.06f + 0.88f * (n == 1 ? 0.5f : i / (float) (n - 1))
+                            + (e.rnd.nextFloat() - 0.5f) * 0.05f;
+                    grow(list, 0f, 0f, (e.rnd.nextFloat() - 0.5f) * 0.3f,
+                            -(0.35f + e.rnd.nextFloat() * 0.25f), 3, e.rnd);
+                }
+                seg = list.toArray(new float[0][]);
+                ready = true;
+            }
+            Paint p = e.paint;
+            for (int i = 0; i < n; i++) {
+                c.save();
+                c.translate(baseX[i] * e.w, e.h * 0.97f);
+                c.rotate((float) Math.sin(e.t * 0.7f + i * 1.7f) * 0.03f);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(alpha(0xFF3A3F46, 0.9f));
+                e.rect.set(-coralH * 0.16f, -coralH * 0.05f, coralH * 0.16f, coralH * 0.045f);
+                c.drawOval(e.rect, p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeCap(Paint.Cap.ROUND);
+                for (int k = 0; k < seg.length; k++) {
+                    float[] sg = seg[k];
+                    p.setColor(alpha(k % 3 == 0 ? accent : color, 0.85f));
+                    p.setStrokeWidth(Math.max(1.5f, coralH * 0.035f * sg[4]));
+                    c.drawLine(sg[0] * coralH, sg[1] * coralH, sg[2] * coralH, sg[3] * coralH, p);
+                }
+                c.restore();
+            }
+            p.setStyle(Paint.Style.FILL);
+        }
+        private static void grow(java.util.ArrayList<float[]> list, float x, float y,
+                                 float dx, float dy, int depth, java.util.Random r) {
+            float nx = x + dx, ny = y + dy;
+            list.add(new float[]{x, y, nx, ny, depth / 3f});
+            if (depth <= 0) return;
+            float len = (float) Math.hypot(dx, dy) * 0.72f;
+            float ang = (float) Math.atan2(dy, dx);
+            grow(list, nx, ny, (float) Math.cos(ang - 0.5f) * len, (float) Math.sin(ang - 0.5f) * len, depth - 1, r);
+            grow(list, nx, ny, (float) Math.cos(ang + 0.15f) * len, (float) Math.sin(ang + 0.15f) * len, depth - 1, r);
+            if (r.nextFloat() < 0.4f) {
+                grow(list, nx, ny, (float) Math.cos(ang + 0.7f) * len, (float) Math.sin(ang + 0.7f) * len, depth - 1, r);
+            }
+        }
+    }
+
+    /** Soft god-ray shafts from the surface, slowly breathing. */
+    static final class RaysLayer extends Layer {
+        final int n; final float speed; final int color;
+        float[] rx; boolean ready;
+        RaysLayer(JSONObject o) {
+            n = clamp(o.optInt("count", 4), 1, 8);
+            speed = (float) o.optDouble("speed", 0.05);
+            color = color(o.optString("color", "#33BFE3FF"), 0x33BFE3FF);
+        }
+        @Override void draw(Canvas c, Env e) {
+            if (!ready) {
+                rx = new float[n];
+                for (int i = 0; i < n; i++) rx[i] = 0.08f + 0.84f * e.rnd.nextFloat();
+                ready = true;
+            }
+            Paint p = e.paint;
+            p.setStyle(Paint.Style.FILL);
+            Path path = e.path;
+            for (int i = 0; i < n; i++) {
+                float breathe = 0.5f + 0.5f * (float) Math.sin(e.t * speed * 6.2831853f + i * 1.9f);
+                float x0 = rx[i] * e.w;
+                float wTop = e.w * 0.022f, slant = e.w * 0.07f;
+                path.reset();
+                path.moveTo(x0 - wTop, 0);
+                path.lineTo(x0 + wTop, 0);
+                path.lineTo(x0 + slant + wTop * 2.6f, e.h);
+                path.lineTo(x0 + slant - wTop * 2.6f, e.h);
+                path.close();
+                p.setColor(alpha(color, 0.35f + 0.65f * breathe));
+                c.drawPath(path, p);
+            }
         }
     }
 

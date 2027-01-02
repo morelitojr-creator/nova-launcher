@@ -1184,6 +1184,10 @@ public final class LauncherActivity extends Activity implements
                 sceneWall.feed(fx, fy);
                 refreshImmersivePoints();
             }));
+            immersiveBar.addView(immersiveButton("Breed", v -> {
+                if (sceneWall != null) sceneWall.breed();
+            }));
+            immersiveBar.addView(immersiveButton("Shop", v -> showFishShop()));
             immersivePoints = immersiveButton("", null);
             refreshImmersivePoints();
             immersiveBar.addView(immersivePoints);
@@ -1214,6 +1218,34 @@ public final class LauncherActivity extends Activity implements
         Motion.applyPressSoft(b);
         if (action != null) b.setOnClickListener(action);
         return b;
+    }
+
+    private void showFishShop() {
+        int pts = getSharedPreferences("nova_home", MODE_PRIVATE).getInt("fish_points", 0);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Shop \u00B7 " + pts + " pts")
+                .setItems(new CharSequence[]{"Egg \u2014 50 pts", "Food pack \u2014 20 pts"},
+                        (d, which) -> {
+                            int cost = which == 0 ? 50 : 20;
+                            android.content.SharedPreferences pr =
+                                    getSharedPreferences("nova_home", MODE_PRIVATE);
+                            int balance = pr.getInt("fish_points", 0);
+                            if (balance < cost || sceneWall == null) {
+                                refreshImmersivePoints();
+                                return;
+                            }
+                            pr.edit().putInt("fish_points", balance - cost).apply();
+                            if (which == 0) {
+                                sceneWall.layEgg(sceneWall.getWidth() * 0.5f,
+                                        sceneWall.getHeight() * 0.82f);
+                            } else {
+                                sceneWall.feed(sceneWall.getWidth() * 0.3f, sceneWall.getHeight() * 0.35f);
+                                sceneWall.feed(sceneWall.getWidth() * 0.62f, sceneWall.getHeight() * 0.3f);
+                                sceneWall.feed(sceneWall.getWidth() * 0.48f, sceneWall.getHeight() * 0.5f);
+                            }
+                            refreshImmersivePoints();
+                        })
+                .show();
     }
 
     private void refreshImmersivePoints() {

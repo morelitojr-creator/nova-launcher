@@ -115,6 +115,16 @@ final class NovaSceneView extends View {
         }
     }
 
+    /** Asks fish layers to breed the closest adult pair (points-free). */
+    void breed() { env.breedSeq++; }
+
+    /** Lays an egg at a point (shop purchase); hatches into a baby fish. */
+    void layEgg(float x, float y) {
+        env.eggX = x;
+        env.eggY = y;
+        env.eggSeq++;
+    }
+
     /** Drops food at a point (immersive Feed button); fish layers react. */
     void feed(float x, float y) {
         env.foodX = x;

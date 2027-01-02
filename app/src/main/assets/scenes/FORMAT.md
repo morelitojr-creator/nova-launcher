@@ -25,6 +25,8 @@ Layers (`t`):
 - wave: y, amp, speed, freq, color, opacity  (filled wave to the bottom)
 - rain: chars, count (columns), size, speed, trail, color   (falling glyph columns)
 - particles: count, size, speed, color, touch (none|repel|attract)
-- fish: count, length, size, speed, chars, color, touch (none|flee|attract)   (school of glyph fish)
+- coral: count, size, color, accent   (branching coral on rocks along the floor)
+- rays: count, speed, color   (soft light shafts from the surface)
+- fish: count, length, size, speed, chars, color, touch (none|flee|attract|drag)   (school of glyph fish; drag = nearest fish follows finger)
 
 Layers draw in order (first = back). Unknown layers are ignored. Keep counts small for a cheap scene.
