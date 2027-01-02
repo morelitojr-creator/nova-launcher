@@ -55,6 +55,7 @@ final class AppDrawerView extends FrameLayout {
     private LinearLayout categoryRow;
     private final java.util.HashMap<String, Integer> categoryCache = new java.util.HashMap<>();
     private boolean searchEnabled = true;
+    private boolean searchOpen;
     private boolean dragging;
     private boolean swipeDownTracking;
     private android.view.VelocityTracker swipeTracker;
@@ -72,7 +73,7 @@ final class AppDrawerView extends FrameLayout {
         catalog = appCatalog;
         listener = callbacks;
         dragSlop = android.view.ViewConfiguration.get(context).getScaledTouchSlop();
-        setBackgroundColor(0xFF0E1013);
+        setBackgroundColor(0xFF000000);
         setClipToPadding(false);
 
         content = new LinearLayout(context);
@@ -80,6 +81,30 @@ final class AppDrawerView extends FrameLayout {
         content.setPadding(NovaTheme.dp(context, 14), NovaTheme.dp(context, 30),
                 NovaTheme.dp(context, 6), NovaTheme.dp(context, 8));
         addView(content, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+
+        LinearLayout header = new LinearLayout(context);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = new TextView(context);
+        title.setText("All apps");
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        title.setTextColor(0xFFFFFFFF);
+        title.setTypeface(NovaType.strong());
+        header.addView(title, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+        ImageView searchIcon = new ImageView(context);
+        android.graphics.drawable.Drawable sg = context.getResources()
+                .getDrawable(R.drawable.ic_search, context.getTheme()).mutate();
+        sg.setTint(0xFFFFFFFF);
+        searchIcon.setImageDrawable(sg);
+        searchIcon.setPadding(NovaTheme.dp(context, 10), NovaTheme.dp(context, 10),
+                NovaTheme.dp(context, 10), NovaTheme.dp(context, 10));
+        searchIcon.setContentDescription("Search");
+        searchIcon.setOnClickListener(v -> { searchOpen = !searchOpen; applySearchUi(); if (searchOpen) focusSearch(); });
+        header.addView(searchIcon, new LinearLayout.LayoutParams(NovaTheme.dp(context, 44), NovaTheme.dp(context, 44)));
+        LinearLayout.LayoutParams headerLp = new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        headerLp.leftMargin = NovaTheme.dp(context, 6);
+        headerLp.bottomMargin = NovaTheme.dp(context, 4);
+        content.addView(header, headerLp);
 
         search = new EditText(context);
         search.setSingleLine(true);
@@ -301,15 +326,29 @@ final class AppDrawerView extends FrameLayout {
     void setSearchEnabled(boolean enabled) {
         searchEnabled = enabled;
         if (!enabled && search.length() > 0) search.setText("");
-        search.setVisibility(enabled ? View.VISIBLE : View.GONE);
+        applySearchUi();
+    }
+
+    /** Search box and category chips only show once the search icon is tapped. */
+    private void applySearchUi() {
+        boolean show = searchEnabled && searchOpen;
+        search.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (categoryRow != null && categoryRow.getParent() instanceof View) {
+            ((View) categoryRow.getParent()).setVisibility(show ? View.VISIBLE : View.GONE);
+        }
     }
 
     void resetSearch() {
         if (search.length() > 0) search.setText("");
+        if (selectedCategory != 0) { selectedCategory = 0; styleCategoryChips(); lastFilterSig = ""; filter(search.getText()); }
+        searchOpen = false;
+        applySearchUi();
     }
 
     void focusSearch() {
         if (!searchEnabled) return;
+        searchOpen = true;
+        applySearchUi();
         search.requestFocus();
         InputMethodManager imm = (InputMethodManager) getContext()
                 .getSystemService(Context.INPUT_METHOD_SERVICE);

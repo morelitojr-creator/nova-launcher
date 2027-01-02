@@ -438,7 +438,7 @@ public final class LauncherActivity extends Activity implements
         if (d != null) updateWallpaperPan(d.getIntrinsicWidth(), d.getIntrinsicHeight());
     }
 
-    private static final float WALL_ZOOM = 1.08f;
+    private static final float WALL_ZOOM = 1.04f;
 
     private void updateWallpaperPan(int bmpW, int bmpH) {
         if (bmpW <= 0 || bmpH <= 0) {
@@ -582,11 +582,12 @@ public final class LauncherActivity extends Activity implements
             FrostedGlass.capture(root);
             drawer.setBackground(NovaTheme.sheet(this, 0));
         } else {
-            drawer.setBackgroundColor(0xFF0E1013);
+            drawer.setBackgroundColor(0xFF000000);
         }
         android.graphics.drawable.Drawable drawerBg = drawer.getBackground();
         if (drawerBg != null) {
-            drawerBg.setAlpha(Math.round(WallpaperStore.drawerOpacity(this) * 2.55f));
+            // Like Smart Launcher: the wallpaper stays faintly visible behind the grid.
+            drawerBg.setAlpha(Math.min(215, Math.round(WallpaperStore.drawerOpacity(this) * 2.55f)));
         }
     }
 
@@ -615,7 +616,7 @@ public final class LauncherActivity extends Activity implements
         drawerSettleMs = 0;
         int duration = settleMs > 0
                 ? (int) settleMs
-                : (int) Motion.scaledDuration(560L);
+                : (int) Motion.scaledDuration(320L);
         if (!ValueAnimator.areAnimatorsEnabled()) {
             setDrawerProgress(target);
             if (target == 0f) drawer.setVisibility(View.GONE);
@@ -625,7 +626,7 @@ public final class LauncherActivity extends Activity implements
         setHardwareLayer(homeContent, true);
         ValueAnimator animator = ValueAnimator.ofFloat(drawerProgress, target);
         animator.setDuration(duration);
-        animator.setInterpolator(new SpringInterpolator(0.78f, duration));
+        animator.setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f));
         animator.addUpdateListener(value -> setDrawerProgress((Float) value.getAnimatedValue()));
         animator.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
@@ -671,17 +672,19 @@ public final class LauncherActivity extends Activity implements
         if (drawer == null || homeContent == null) return;
         int height = drawer.getHeight() > 0 ? drawer.getHeight()
                 : getResources().getDisplayMetrics().heightPixels;
-        drawer.setTranslationY(height * (1f - drawerProgress));
-        drawer.setAlpha(1f);
-        homeContent.setAlpha(1f - 0.22f * drawerProgress);
-        float scale = 1f - 0.035f * drawerProgress;
-        homeContent.setScaleX(scale);
-        homeContent.setScaleY(scale);
+        // Smart Launcher style: a crossfade, not a sheet. The drawer fades in with a tiny rise,
+        // the home fades out, nothing scales.
+        float fadeIn = Math.max(0f, Math.min(1f, (drawerProgress - 0.05f) / 0.75f));
+        drawer.setTranslationY(dp(26) * (1f - drawerProgress));
+        drawer.setAlpha(fadeIn);
+        homeContent.setAlpha(1f);
+        homeContent.setScaleX(1f);
+        homeContent.setScaleY(1f);
         drawerVisible = drawerProgress > 0.02f;
         // Home chrome (clock, grid, dots) fades out seamlessly as the
         // drawer rises (fully gone by halfway) and returns as it closes.
-        float chromeAlpha = Math.max(0f, 1f - drawerProgress * 2.2f);
-        int chromeVis = drawerProgress >= 0.45f ? View.GONE : View.VISIBLE;
+        float chromeAlpha = Math.max(0f, 1f - drawerProgress * 1.8f);
+        int chromeVis = drawerProgress >= 0.56f ? View.GONE : View.VISIBLE;
         if (homeHeader != null) {
             homeHeader.setAlpha(chromeAlpha);
             homeHeader.setVisibility(chromeVis);

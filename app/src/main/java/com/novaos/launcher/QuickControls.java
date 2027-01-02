@@ -121,6 +121,7 @@ final class QuickControls {
     static final String T_CLOCK = "clock";
     static final String T_TABCAST = "tabcast";
     static final String T_HOLD = "holdmenu";
+    static final String T_NAMES = "appnames";
     static final String T_LOCK = "touchlock";
 
     private static final int COMPACT_TILES = 8;
@@ -158,6 +159,7 @@ final class QuickControls {
             new Tile(T_CLOCK, "Date & time", R.drawable.ic_timer),
             new Tile(T_TABCAST, "TabCast", R.drawable.ic_radio),
             new Tile(T_HOLD, "Hold menu", R.drawable.ic_touch_lock),
+            new Tile(T_NAMES, "App names", R.drawable.ic_note),
             new Tile(T_LOCK, "Touch lock", R.drawable.ic_touch_lock),
     };
 
@@ -1343,6 +1345,12 @@ final class QuickControls {
                 prefs(activity).edit().putBoolean("hold_anywhere", !prefs(activity).getBoolean("hold_anywhere", true)).apply();
                 refresh();
                 break;
+            case T_NAMES:
+                activity.getSharedPreferences("nova_home", android.content.Context.MODE_PRIVATE).edit()
+                        .putBoolean("show_labels", !activity.getSharedPreferences("nova_home",
+                                android.content.Context.MODE_PRIVATE).getBoolean("show_labels", false)).apply();
+                refresh();
+                break;
             case T_SETTINGS: actions.openNovaSettings(); break;
             case T_OPTIMIZER: actions.openOptimizer(); break;
             case T_CLOCK: actions.openSettings(Settings.ACTION_DATE_SETTINGS); break;
@@ -1663,6 +1671,7 @@ final class QuickControls {
             case T_ISLAND: return !islandHidden();
             case T_TABCAST: return TabCastService.isRunning();
             case T_HOLD: return prefs(activity).getBoolean("hold_anywhere", true);
+            case T_NAMES: return activity.getSharedPreferences("nova_home", android.content.Context.MODE_PRIVATE).getBoolean("show_labels", false);
             case T_LOCK: return TouchLockService.isRunning();
             default: return false;
         }
@@ -1720,6 +1729,9 @@ final class QuickControls {
                 return TouchLockService.isRunning() ? "On" : "Off";
             case T_HOLD:
                 return prefs(activity).getBoolean("hold_anywhere", true) ? "On" : "Off";
+            case T_NAMES:
+                return activity.getSharedPreferences("nova_home", android.content.Context.MODE_PRIVATE)
+                        .getBoolean("show_labels", false) ? "On" : "Off";
             case T_SETTINGS:
                 return Lite.ON ? "Setup" : "Launcher";
             case T_OPTIMIZER:

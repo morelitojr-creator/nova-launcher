@@ -25,7 +25,7 @@ final class LauncherPrefs {
         int columns = 4;
         int rows = 5;
         int iconSize = 46;
-        boolean showLabels = true;
+        boolean showLabels = false;
         boolean showDock = true;
         boolean locked;
         boolean drawerSearch = true;
@@ -37,20 +37,29 @@ final class LauncherPrefs {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    /** One-time move to the Smart Launcher look: no names, bigger icons. User can change both after. */
+    private static void migrateLook(Context context) {
+        SharedPreferences p = prefs(context);
+        if (p.getBoolean("smart_look_v1", false)) return;
+        p.edit().putBoolean("smart_look_v1", true).putBoolean("show_labels", false)
+                .putInt("icon_size", 56).apply();
+    }
+
     static Settings settings(Context context) {
+        migrateLook(context);
         SharedPreferences p = prefs(context);
         Settings s = new Settings();
         int grid = p.getInt("grid", 0);
         if (grid == 1) { s.columns = 5; s.rows = 5; }
         else if (grid == 2) { s.columns = 5; s.rows = 6; }
-        s.iconSize = Math.max(34, Math.min(60, p.getInt("icon_size", 46)));
+        s.iconSize = Math.max(34, Math.min(64, p.getInt("icon_size", 56)));
         if (context.getResources().getConfiguration().orientation
                 == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
             // Tablet-style landscape: wide, short grid with smaller icons.
             s.columns = 7; s.rows = 3;
             s.iconSize = Math.min(s.iconSize, 38);
         }
-        s.showLabels = p.getBoolean("show_labels", true);
+        s.showLabels = p.getBoolean("show_labels", false);
         s.showDock = p.getBoolean("show_dock", true);
         s.locked = p.getBoolean("locked", false);
         s.drawerSearch = p.getBoolean("drawer_search", true);
