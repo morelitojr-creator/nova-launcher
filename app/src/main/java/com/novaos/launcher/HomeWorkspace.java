@@ -177,7 +177,7 @@ final class HomeWorkspace extends HorizontalScrollView {
         int page = Math.max(0, Math.min(pages.size() - 1, Math.round(x / width)));
         float fractional = x / width;
         currentPage = page;
-        if (listener != null && Math.abs(fractional - lastReportedScroll) > 0.02f) {
+        if (listener != null && Math.abs(fractional - lastReportedScroll) > 0.002f) {
             lastReportedScroll = fractional;
             listener.onPageChanged(page, pages.size(), fractional);
         }

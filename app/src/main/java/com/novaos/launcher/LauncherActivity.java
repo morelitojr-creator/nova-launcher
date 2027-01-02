@@ -216,6 +216,10 @@ public final class LauncherActivity extends Activity implements
         wallpaper = new ImageView(this);
         wallpaper.setScaleType(ImageView.ScaleType.CENTER_CROP);
         wallpaper.setBackground(WallpaperStore.background(this));
+        // Panning redraws nothing per frame when the wallpaper texture lives
+        // in its own hardware layer (translation becomes compositor-only).
+        wallpaper.setLayerType(WallpaperStore.parallax(this)
+                ? View.LAYER_TYPE_HARDWARE : View.LAYER_TYPE_NONE, null);
         // Wallpaper is wider than the screen so it pans as you swipe between pages.
         root.addView(wallpaper, new FrameLayout.LayoutParams(
                 getResources().getDisplayMetrics().widthPixels * 3 / 2,
@@ -416,6 +420,8 @@ public final class LauncherActivity extends Activity implements
 
     private void applyWallpaper() {
         if (wallpaper == null) return;
+        wallpaper.setLayerType(WallpaperStore.parallax(this)
+                ? View.LAYER_TYPE_HARDWARE : View.LAYER_TYPE_NONE, null);
         wallpaper.setBackground(WallpaperStore.background(this));
         wallpaper.setImageDrawable(null);
         wallpaperDim.setAlpha(WallpaperStore.dim(this) / 100f);
