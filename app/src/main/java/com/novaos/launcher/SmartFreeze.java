@@ -26,6 +26,7 @@ final class SmartFreeze {
     private static final Map<String, Runnable> pending = new HashMap<>();
     private static final Set<String> awake = new LinkedHashSet<>();
     private static String foreground = "";
+    private static volatile boolean screenOff;
     private static boolean receiverOn;
 
     private SmartFreeze() { }
@@ -100,6 +101,7 @@ final class SmartFreeze {
         if (pkg == null || pkg.equals(c.getPackageName()) || pkg.equals("android")
                 || pkg.equals("com.android.systemui")) return;
         foreground = pkg;
+        screenOff = false;
         if (awake.isEmpty()) return;
         if (awake.contains(pkg)) cancel(pkg);
         for (String p : new LinkedHashSet<>(awake)) {
@@ -132,7 +134,16 @@ final class SmartFreeze {
                 schedule(c, pkg, GRACE_MS);
                 return;
             }
-            freezeNow(c, pkg);
+            if (screenOff) { freezeNow(c, pkg); return; }
+            // The tracked foreground is only updated on window events and is empty after a
+            // service/process restart, so ask the system who is really on screen before freezing.
+            NovaShizuku.exec(c, "dumpsys activity activities | grep -E 'ResumedActivity'", (ok, out) -> {
+                if (ok && out != null && out.contains(" " + pkg + "/")) {
+                    MAIN.post(() -> schedule(c, pkg, GRACE_MS));
+                } else {
+                    freezeNow(c, pkg);
+                }
+            });
         };
         pending.put(pkg, r);
         MAIN.postDelayed(r, delay);
@@ -153,6 +164,7 @@ final class SmartFreeze {
         receiverOn = true;
         app.registerReceiver(new BroadcastReceiver() {
             @Override public void onReceive(Context context, Intent intent) {
+                screenOff = true;
                 foreground = "";
                 sweep(context);
             }
