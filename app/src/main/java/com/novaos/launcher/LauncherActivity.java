@@ -41,6 +41,9 @@ public final class LauncherActivity extends Activity implements
 
     private FrameLayout root;
     private ImageView wallpaper;
+    private float wallpaperPanHalf;
+    private int lastPageCount = 1;
+    private float lastPageProgress;
     private NovaSceneView sceneWall;
     private View immersiveTouch;
     private LinearLayout immersiveBar;
@@ -223,10 +226,16 @@ public final class LauncherActivity extends Activity implements
         // in its own hardware layer (translation becomes compositor-only).
         wallpaper.setLayerType(WallpaperStore.parallax(this)
                 ? View.LAYER_TYPE_HARDWARE : View.LAYER_TYPE_NONE, null);
-        // Wallpaper is wider than the screen so it pans as you swipe between pages.
+        // Full-width view; pan overscan comes from a slight scale in
+        // applyWallpaper. Pivot is re-centered on every layout change so
+        // the scale always extends symmetrically (a corner pivot was the
+        // black-edge bug: scale only grew rightward).
         root.addView(wallpaper, new FrameLayout.LayoutParams(
-                getResources().getDisplayMetrics().widthPixels * 3 / 2,
-                ViewGroup.LayoutParams.MATCH_PARENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        wallpaper.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> {
+            v.setPivotX((r - l) / 2f);
+            v.setPivotY((b - t) / 2f);
+        });
         wallpaperDim = new View(this);
         wallpaperDim.setBackgroundColor(NovaTheme.WALLPAPER_SHADE);
         wallpaperDim.setAlpha(WallpaperStore.dim(this) / 100f);
@@ -421,8 +430,45 @@ public final class LauncherActivity extends Activity implements
         }
     }
 
+    /** Horizontal pan room from the bitmap's real overflow at cover scale,
+     *  computed from the VIEW's size (display metrics overestimate when
+     *  nav/cutout insets shrink the view — that overshoot opened black
+     *  gaps). Zoom 1.06 gives the overflow; 8px margin absorbs rounding. */
+    private void updateWallpaperPan(android.graphics.drawable.Drawable d) {
+        if (d != null) updateWallpaperPan(d.getIntrinsicWidth(), d.getIntrinsicHeight());
+    }
+
+    private void updateWallpaperPan(int bmpW, int bmpH) {
+        if (bmpW <= 0 || bmpH <= 0) {
+            wallpaperPanHalf = 0f;
+            return;
+        }
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        float viewW = wallpaper != null && wallpaper.getWidth() > 0
+                ? wallpaper.getWidth() : dm.widthPixels;
+        float viewH = wallpaper != null && wallpaper.getHeight() > 0
+                ? wallpaper.getHeight() : dm.heightPixels;
+        float zoom = WallpaperStore.parallax(this) ? 1.06f : 1f;
+        float scale = Math.max(viewW / (float) bmpW, viewH / (float) bmpH) * zoom;
+        float dispW = bmpW * scale;
+        wallpaperPanHalf = Math.max(0f, (dispW - viewW) / 2f - 8f);
+        applyWallpaperPan();
+    }
+
+    private void applyWallpaperPan() {
+        if (wallpaper == null) return;
+        float t = lastPageCount > 1
+                ? Math.max(0f, Math.min(1f, lastPageProgress / (lastPageCount - 1))) : 0.5f;
+        wallpaper.setTranslationX(WallpaperStore.parallax(this)
+                ? wallpaperPanHalf * (1f - 2f * t) : 0f);
+    }
+
     private void applyWallpaper() {
         if (wallpaper == null) return;
+        float wallScale = WallpaperStore.parallax(this) ? 1.06f : 1f;
+        wallpaper.setScaleX(wallScale);
+        wallpaper.setScaleY(wallScale);
+        wallpaperPanHalf = 0f;
         wallpaper.setLayerType(WallpaperStore.parallax(this)
                 ? View.LAYER_TYPE_HARDWARE : View.LAYER_TYPE_NONE, null);
         wallpaper.setBackground(WallpaperStore.background(this));
@@ -432,6 +478,7 @@ public final class LauncherActivity extends Activity implements
             WallpaperStore.loadSystemAsync(this, d -> {
                 if (isFinishing() || wallpaper == null || d == null) return;
                 wallpaper.setImageDrawable(d);
+                updateWallpaperPan(d);
             });
             return;
         }
@@ -439,6 +486,7 @@ public final class LauncherActivity extends Activity implements
             WallpaperStore.loadImageAsync(this, bitmap -> {
                 if (isFinishing() || wallpaper == null || bitmap == null) return;
                 wallpaper.setImageDrawable(new BitmapDrawable(getResources(), bitmap));
+                updateWallpaperPan(bitmap.getWidth(), bitmap.getHeight());
             });
         }
     }
@@ -489,12 +537,9 @@ public final class LauncherActivity extends Activity implements
                 
             }
         }
-        if (wallpaper != null) {
-            int screenW = getResources().getDisplayMetrics().widthPixels;
-            float slack = screenW / 2f;
-            float t = pages > 1 ? Math.max(0f, Math.min(1f, scrollProgress / (pages - 1))) : 0.5f;
-            wallpaper.setTranslationX(WallpaperStore.parallax(this) ? -slack * t : -slack / 2f);
-        }
+        lastPageCount = pages;
+        lastPageProgress = scrollProgress;
+        applyWallpaperPan();
     }
 
     private void beginDrawerGesture() {
