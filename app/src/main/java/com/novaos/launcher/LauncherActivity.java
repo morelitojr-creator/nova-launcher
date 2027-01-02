@@ -223,10 +223,14 @@ public final class LauncherActivity extends Activity implements
         // in its own hardware layer (translation becomes compositor-only).
         wallpaper.setLayerType(WallpaperStore.parallax(this)
                 ? View.LAYER_TYPE_HARDWARE : View.LAYER_TYPE_NONE, null);
-        // Wallpaper is wider than the screen so it pans as you swipe between pages.
+        // Full-width view; pan overscan comes from a slight scale in
+        // applyWallpaper (a 1.5x-wide view made CENTER_CROP zoom 50%).
         root.addView(wallpaper, new FrameLayout.LayoutParams(
-                getResources().getDisplayMetrics().widthPixels * 3 / 2,
-                ViewGroup.LayoutParams.MATCH_PARENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        wallpaper.post(() -> {
+            wallpaper.setPivotX(wallpaper.getWidth() / 2f);
+            wallpaper.setPivotY(wallpaper.getHeight() / 2f);
+        });
         wallpaperDim = new View(this);
         wallpaperDim.setBackgroundColor(NovaTheme.WALLPAPER_SHADE);
         wallpaperDim.setAlpha(WallpaperStore.dim(this) / 100f);
@@ -423,6 +427,9 @@ public final class LauncherActivity extends Activity implements
 
     private void applyWallpaper() {
         if (wallpaper == null) return;
+        float wallScale = WallpaperStore.parallax(this) ? 1.12f : 1f;
+        wallpaper.setScaleX(wallScale);
+        wallpaper.setScaleY(wallScale);
         wallpaper.setLayerType(WallpaperStore.parallax(this)
                 ? View.LAYER_TYPE_HARDWARE : View.LAYER_TYPE_NONE, null);
         wallpaper.setBackground(WallpaperStore.background(this));
@@ -491,9 +498,9 @@ public final class LauncherActivity extends Activity implements
         }
         if (wallpaper != null) {
             int screenW = getResources().getDisplayMetrics().widthPixels;
-            float slack = screenW / 2f;
+            float half = screenW * 0.06f;
             float t = pages > 1 ? Math.max(0f, Math.min(1f, scrollProgress / (pages - 1))) : 0.5f;
-            wallpaper.setTranslationX(WallpaperStore.parallax(this) ? -slack * t : -slack / 2f);
+            wallpaper.setTranslationX(WallpaperStore.parallax(this) ? half - 2f * half * t : 0f);
         }
     }
 
@@ -1172,31 +1179,6 @@ public final class LauncherActivity extends Activity implements
         root.addView(immersiveTouch, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         if (sceneWall != null) sceneWall.setInteractive(true);
-        if (sceneWall != null) {
-            immersiveBar = new LinearLayout(this);
-            immersiveBar.setOrientation(LinearLayout.HORIZONTAL);
-            immersiveBar.setGravity(Gravity.CENTER);
-            immersiveBar.setPadding(dp(10), dp(8), dp(10), dp(8));
-            immersiveBar.setBackground(NovaTheme.pill(this, 24, 0xD916181C, 0));
-            immersiveBar.addView(immersiveButton("Feed", v -> {
-                float fx = lastTouchX >= 0 ? lastTouchX : sceneWall.getWidth() / 2f;
-                float fy = lastTouchY >= 0 ? lastTouchY : sceneWall.getHeight() * 0.35f;
-                sceneWall.feed(fx, fy);
-                refreshImmersivePoints();
-            }));
-            immersiveBar.addView(immersiveButton("Breed", v -> {
-                if (sceneWall != null) sceneWall.breed();
-            }));
-            immersiveBar.addView(immersiveButton("Shop", v -> showFishShop()));
-            immersivePoints = immersiveButton("", null);
-            refreshImmersivePoints();
-            immersiveBar.addView(immersivePoints);
-            FrameLayout.LayoutParams barLp = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            barLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-            barLp.bottomMargin = dp(28);
-            root.addView(immersiveBar, barLp);
-        }
     }
 
     private TextView immersiveButton(String label, android.view.View.OnClickListener action) {
