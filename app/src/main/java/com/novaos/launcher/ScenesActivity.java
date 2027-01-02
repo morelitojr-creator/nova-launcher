@@ -57,6 +57,30 @@ public final class ScenesActivity extends Activity {
         list.addView(top);
 
         List<SceneStore.Entry> all = SceneStore.list(this);
+        LinearLayout fpsRow = new LinearLayout(this);
+        fpsRow.setOrientation(LinearLayout.HORIZONTAL);
+        list.addView(fpsRow);
+        {
+            int cur = getSharedPreferences("nova_home", MODE_PRIVATE).getInt("scene_fps", 0);
+            String[] labels = {"Auto", "12", "24", "30", "60"};
+            int[] values = {0, 12, 24, 30, 60};
+            TextView fpsLabel = text("Rate", 13, NovaTheme.DIM, true);
+            fpsLabel.setGravity(Gravity.CENTER_VERTICAL);
+            fpsRow.addView(fpsLabel, new LinearLayout.LayoutParams(dp(44), dp(42)));
+            for (int i = 0; i < labels.length; i++) {
+                final int val = values[i];
+                TextView b = button(labels[i], v -> {
+                    getSharedPreferences("nova_home", MODE_PRIVATE).edit()
+                            .putInt("scene_fps", val).apply();
+                    build();
+                });
+                b.setTextColor(val == cur ? NovaTheme.ACCENT : NovaTheme.TEXT);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+                lp.leftMargin = dp(6);
+                fpsRow.addView(b, lp);
+            }
+        }
+
         section("WIDGETS");
         for (SceneStore.Entry e : all) if (e.type.equals("widget")) row(e);
         section("LIVE WALLPAPERS");

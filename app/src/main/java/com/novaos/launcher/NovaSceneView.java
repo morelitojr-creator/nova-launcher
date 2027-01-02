@@ -51,8 +51,14 @@ final class NovaSceneView extends View {
 
     private long interval() {
         int fps = scene.fps;
+        try {
+            int override = getContext().getSharedPreferences("nova_home", android.content.Context.MODE_PRIVATE)
+                    .getInt("scene_fps", 0);
+            if (override > 0) fps = override;
+        } catch (RuntimeException ignored) { }
         if (Motion.isPowerSaver()) fps = Math.max(1, fps / 2);
-        return Math.max(33L, 1000L / fps);
+        fps = Math.max(5, Math.min(60, fps));
+        return Math.max(16L, 1000L / fps);
     }
 
     private void refreshRunning() {

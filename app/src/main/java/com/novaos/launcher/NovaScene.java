@@ -431,7 +431,11 @@ final class NovaScene {
             touch = o.optString("touch", "flee");
         }
         @Override void draw(Canvas c, Env e) {
-            float ts = Math.max(6f, size * e.h);
+            // Rotation-invariant reference (sqrt of area, calibrated so
+            // portrait looks as before): glyph size/speed stay constant
+            // when the phone turns landscape, instead of shrinking with h.
+            float ref = (float) Math.sqrt(Math.max(1f, e.w * e.h)) * 1.196f;
+            float ts = Math.max(6f, size * ref);
             float gap = ts * 0.62f;
             if (!ready) {
                 sx = new float[n][segs]; sy = new float[n][segs]; ang = new float[n]; spd = new float[n];
@@ -452,15 +456,31 @@ final class NovaScene {
             p.setStyle(Paint.Style.FILL);
             p.setTypeface(Typeface.MONOSPACE);
             p.setTextAlign(Paint.Align.CENTER);
-            float v = speed * e.h;
+            float v = speed * ref;
+            int dragFish = -1;
+            if (e.down && touch.equals("drag")) {
+                float best = Float.MAX_VALUE;
+                for (int j = 0; j < n; j++) {
+                    float ddx = sx[j][0] - e.tx, ddy = sy[j][0] - e.ty;
+                    float dd = ddx * ddx + ddy * ddy;
+                    if (dd < best) { best = dd; dragFish = j; }
+                }
+            }
             for (int i = 0; i < n; i++) {
                 float hx = sx[i][0], hy = sy[i][0];
                 ang[i] += (e.rnd.nextFloat() - 0.5f) * 3f * e.dt
                         + (float) Math.sin(e.t * 1.3f + i) * 0.6f * e.dt;
-                if (e.down && !touch.equals("none")) {
+                if (i == dragFish) {
+                    float want = (float) Math.atan2(e.ty - hy, e.tx - hx);
+                    ang[i] = turn(ang[i], want, 14f * e.dt);
+                    float pull = Math.min(1f, 6f * e.dt);
+                    hx += (e.tx - hx) * pull;
+                    hy += (e.ty - hy) * pull;
+                    sx[i][0] = hx; sy[i][0] = hy;
+                } else if (e.down && !touch.equals("none") && !touch.equals("drag")) {
                     float dx = hx - e.tx, dy = hy - e.ty;
                     float d = (float) Math.sqrt(dx * dx + dy * dy);
-                    if (d < 0.35f * e.h && d > 1f) {
+                    if (d < 0.35f * ref && d > 1f) {
                         float away = (float) Math.atan2(dy, dx);
                         float want = touch.equals("attract") ? away + 3.1415927f : away;
                         ang[i] = turn(ang[i], want, 7f * e.dt);
