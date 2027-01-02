@@ -246,7 +246,7 @@ public final class LauncherActivity extends Activity implements
         dock.setOrientation(LinearLayout.HORIZONTAL);
         dock.setGravity(Gravity.CENTER);
         dock.setPadding(dp(10), dp(5), dp(10), dp(5));
-        dock.setBackground(NovaTheme.pill(this, 22, 0xD91B1D21, 0));
+        dock.setBackground(null);
         LinearLayout.LayoutParams dockLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(landscape ? 54 : 62));
         dockLp.bottomMargin = dp(6);
@@ -355,7 +355,7 @@ public final class LauncherActivity extends Activity implements
         List<LauncherItem> favorites = LauncherPrefs.dockItems(this);
         int count = favorites.size();
         // An empty dock is just the drawer button: no capsule behind it.
-        dock.setBackground(count == 0 ? null : NovaTheme.pill(this, 22, 0xD91B1D21, 0));
+        dock.setBackground(null);
         for (LauncherItem item : favorites) {
             LauncherIconView tile = new LauncherIconView(this,
                     Math.max(36, Math.min(42, settings.iconSize - 4)), false);

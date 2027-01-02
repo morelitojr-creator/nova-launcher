@@ -21,30 +21,34 @@ final class LauncherHeader {
         FrameLayout header = new FrameLayout(context);
         LinearLayout clockBlock = new LinearLayout(context);
         clockBlock.setOrientation(LinearLayout.VERTICAL);
-        clockBlock.setGravity(Gravity.CENTER_HORIZONTAL);
+        clockBlock.setGravity(Gravity.START);
         TextClock clock = new TextClock(context);
         clock.setFormat12Hour("h:mm");
         clock.setFormat24Hour("HH:mm");
         clock.setTextColor(NovaTheme.TEXT);
-        clock.setTextSize(landscape ? 42 : 62);
+        clock.setTextSize(landscape ? 64 : 92);
+        clock.setShadowLayer(NovaTheme.dp(context, 6), 0, NovaTheme.dp(context, 1), 0x66000000);
+        clock.setIncludeFontPadding(false);
         clock.setTypeface(NovaType.display());
-        clock.setGravity(Gravity.CENTER);
+        clock.setGravity(Gravity.START);
         clockBlock.addView(clock, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         TextClock date = new TextClock(context);
         date.setFormat12Hour("EEEE, d MMMM");
         date.setFormat24Hour("EEEE, d MMMM");
-        date.setTextColor(NovaTheme.DIM);
-        date.setTextSize(landscape ? 12 : 14);
+        date.setTextColor(0xE6FFFFFF);
+        date.setShadowLayer(NovaTheme.dp(context, 4), 0, NovaTheme.dp(context, 1), 0x66000000);
+        date.setTextSize(landscape ? 15 : 18);
         date.setTypeface(NovaType.medium());
-        date.setGravity(Gravity.CENTER);
+        date.setGravity(Gravity.START);
         LinearLayout.LayoutParams dateLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        dateLp.gravity = Gravity.CENTER_HORIZONTAL;
-        dateLp.topMargin = -NovaTheme.dp(context, 2);
-        clockBlock.addView(date, dateLp);
+        dateLp.gravity = Gravity.START;
+        dateLp.topMargin = NovaTheme.dp(context, 2);
+                clockBlock.addView(date, dateLp);
         header.addView(clockBlock, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL));
+        header.setPadding(NovaTheme.dp(context, 24), 0, NovaTheme.dp(context, 16), 0);
 
         header.setClickable(true);
         header.setContentDescription("Clock");
@@ -64,7 +68,7 @@ final class LauncherHeader {
         if (Motion.isPowerSaver() || !android.animation.ValueAnimator.areAnimatorsEnabled()) return;
         TouchFx.unclip(v);
         v.animate().cancel();
-        v.setPivotX(v.getWidth() / 2f);
+        v.setPivotX(0f);
         v.setPivotY(v.getHeight() / 2f);
         v.setScaleX(0.9f); v.setScaleY(1.14f);
         v.animate().scaleX(1f).scaleY(1f).setDuration(700L)
