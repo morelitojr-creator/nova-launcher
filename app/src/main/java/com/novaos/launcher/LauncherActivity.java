@@ -43,6 +43,9 @@ public final class LauncherActivity extends Activity implements
     private ImageView wallpaper;
     private NovaSceneView sceneWall;
     private View immersiveTouch;
+    private LinearLayout immersiveBar;
+    private TextView immersivePoints;
+    private float lastTouchX = -1f, lastTouchY = -1f;
     private boolean immersive;
     private String sceneWallId = "";
     private LinearLayout widgetStrip;
@@ -1157,6 +1160,8 @@ public final class LauncherActivity extends Activity implements
                 });
         immersiveTouch.setOnTouchListener((v, ev) -> {
             gd.onTouchEvent(ev);
+            lastTouchX = ev.getX();
+            lastTouchY = ev.getY();
             int a = ev.getActionMasked();
             if (sceneWall != null) {
                 sceneWall.feedTouch(ev.getX(), ev.getY(),
@@ -1167,6 +1172,55 @@ public final class LauncherActivity extends Activity implements
         root.addView(immersiveTouch, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         if (sceneWall != null) sceneWall.setInteractive(true);
+        if (sceneWall != null) {
+            immersiveBar = new LinearLayout(this);
+            immersiveBar.setOrientation(LinearLayout.HORIZONTAL);
+            immersiveBar.setGravity(Gravity.CENTER);
+            immersiveBar.setPadding(dp(10), dp(8), dp(10), dp(8));
+            immersiveBar.setBackground(NovaTheme.pill(this, 24, 0xD916181C, 0));
+            immersiveBar.addView(immersiveButton("Feed", v -> {
+                float fx = lastTouchX >= 0 ? lastTouchX : sceneWall.getWidth() / 2f;
+                float fy = lastTouchY >= 0 ? lastTouchY : sceneWall.getHeight() * 0.35f;
+                sceneWall.feed(fx, fy);
+                refreshImmersivePoints();
+            }));
+            immersivePoints = immersiveButton("", null);
+            refreshImmersivePoints();
+            immersiveBar.addView(immersivePoints);
+            FrameLayout.LayoutParams barLp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            barLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            barLp.bottomMargin = dp(28);
+            root.addView(immersiveBar, barLp);
+        }
+    }
+
+    private TextView immersiveButton(String label, android.view.View.OnClickListener action) {
+        TextView b = new TextView(this);
+        b.setText(label);
+        b.setTextSize(14);
+        b.setTypeface(NovaType.strong());
+        b.setTextColor(NovaTheme.TEXT);
+        b.setGravity(Gravity.CENTER);
+        b.setMinHeight(dp(40));
+        b.setPadding(dp(16), dp(8), dp(16), dp(8));
+        b.setBackground(NovaTheme.pill(this, 20, 0xFF23262C, 0));
+        b.setClickable(action != null);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = dp(4);
+        lp.rightMargin = dp(4);
+        b.setLayoutParams(lp);
+        Motion.applyPressSoft(b);
+        if (action != null) b.setOnClickListener(action);
+        return b;
+    }
+
+    private void refreshImmersivePoints() {
+        if (immersivePoints == null) return;
+        int pts = getSharedPreferences("nova_home", MODE_PRIVATE).getInt("fish_points", 0);
+        immersivePoints.setText("\u2605 " + pts);
+        immersivePoints.setTextColor(NovaTheme.ACCENT);
     }
 
     private void fadeAway(View v, int dy, boolean fast) {
@@ -1189,6 +1243,7 @@ public final class LauncherActivity extends Activity implements
         immersive = false;
         boolean fast = Motion.isPowerSaver() || !android.animation.ValueAnimator.areAnimatorsEnabled();
         if (immersiveTouch != null) { root.removeView(immersiveTouch); immersiveTouch = null; }
+        if (immersiveBar != null) { root.removeView(immersiveBar); immersiveBar = null; immersivePoints = null; }
         if (sceneWall != null) { sceneWall.feedTouch(0, 0, false); sceneWall.setInteractive(false); }
         java.util.List<View> icons = new java.util.ArrayList<>();
         if (workspace != null) collectIcons(workspace, icons);

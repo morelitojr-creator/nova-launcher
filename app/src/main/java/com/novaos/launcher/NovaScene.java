@@ -125,6 +125,9 @@ final class NovaScene {
         float w, h, t, dt, density;
         float tx, ty;
         boolean down;
+        float foodX, foodY;
+        int foodSeq;
+        android.content.Context ctx;
         float battery = 1f;
         String time = "", date = "", hour = "", minute = "", batteryText = "";
         final Random rnd = new Random();
@@ -134,6 +137,7 @@ final class NovaScene {
         long lastClockMs = -100000L, lastBatMs = -100000L;
 
         void refresh(Context c, long now) {
+            ctx = c;
             if (now - lastClockMs >= 1000L) {
                 lastClockMs = now;
                 Date d = new Date(now);
@@ -420,6 +424,12 @@ final class NovaScene {
     static final class FishLayer extends Layer {
         final int n, segs; final float size, speed; final int color; final char[] chars; final String touch;
         float[][] sx, sy; float[] ang, spd; char[][] glyph; boolean ready;
+        float[] stage;
+        float[] foodX = new float[32], foodY = new float[32], foodLife = new float[32];
+        boolean[] foodAlive = new boolean[32];
+        int foodNext, lastFoodSeq = -1, points;
+        boolean pointsLoaded, pointsDirty;
+        long lastSaveMs;
         FishLayer(JSONObject o) {
             n = clamp(o.optInt("count", 6), 1, 40);
             segs = clamp(o.optInt("length", 7), 2, 14);
@@ -440,6 +450,8 @@ final class NovaScene {
             if (!ready) {
                 sx = new float[n][segs]; sy = new float[n][segs]; ang = new float[n]; spd = new float[n];
                 glyph = new char[n][segs];
+                stage = new float[n];
+                for (int i = 0; i < n; i++) stage[i] = 0.15f + e.rnd.nextFloat() * 0.55f;
                 for (int i = 0; i < n; i++) {
                     float hx = e.rnd.nextFloat() * e.w, hy = e.rnd.nextFloat() * e.h;
                     ang[i] = e.rnd.nextFloat() * 6.2831853f;
@@ -451,6 +463,21 @@ final class NovaScene {
                     }
                 }
                 ready = true;
+            }
+            if (!pointsLoaded && e.ctx != null) {
+                points = e.ctx.getSharedPreferences("nova_home", android.content.Context.MODE_PRIVATE)
+                        .getInt("fish_points", 0);
+                pointsLoaded = true;
+            }
+            if (e.foodSeq != lastFoodSeq) {
+                lastFoodSeq = e.foodSeq;
+                for (int k = 0; k < 10; k++) {
+                    int idx = foodNext++ & 31;
+                    foodX[idx] = e.foodX + (e.rnd.nextFloat() - 0.5f) * ref * 0.06f;
+                    foodY[idx] = e.foodY + (e.rnd.nextFloat() - 0.5f) * ref * 0.03f;
+                    foodLife[idx] = 6f;
+                    foodAlive[idx] = true;
+                }
             }
             Paint p = e.paint;
             p.setStyle(Paint.Style.FILL);
@@ -470,7 +497,20 @@ final class NovaScene {
                 float hx = sx[i][0], hy = sy[i][0];
                 ang[i] += (e.rnd.nextFloat() - 0.5f) * 3f * e.dt
                         + (float) Math.sin(e.t * 1.3f + i) * 0.6f * e.dt;
-                if (i == dragFish) {
+                float fs = 0.55f + 0.45f * stage[i];
+                int foodIdx = -1;
+                float foodBest = Float.MAX_VALUE;
+                for (int f = 0; f < foodAlive.length; f++) {
+                    if (!foodAlive[f]) continue;
+                    float fdx = foodX[f] - hx, fdy = foodY[f] - hy;
+                    float fd = fdx * fdx + fdy * fdy;
+                    if (fd < foodBest) { foodBest = fd; foodIdx = f; }
+                }
+                boolean chasingFood = foodIdx >= 0 && foodBest < (0.5f * ref) * (0.5f * ref);
+                if (chasingFood) {
+                    float want = (float) Math.atan2(foodY[foodIdx] - hy, foodX[foodIdx] - hx);
+                    ang[i] = turn(ang[i], want, 7f * e.dt);
+                } else if (i == dragFish) {
                     float want = (float) Math.atan2(e.ty - hy, e.tx - hx);
                     ang[i] = turn(ang[i], want, 14f * e.dt);
                     float pull = Math.min(1f, 6f * e.dt);
@@ -495,20 +535,54 @@ final class NovaScene {
                 hx += (float) Math.cos(ang[i]) * s * e.dt;
                 hy += (float) Math.sin(ang[i]) * s * e.dt;
                 sx[i][0] = hx; sy[i][0] = hy;
+                if (chasingFood && foodBest < (ts * fs) * (ts * fs)) {
+                    foodAlive[foodIdx] = false;
+                    if (stage[i] < 1f) {
+                        stage[i] = Math.min(1f, stage[i] + 0.22f);
+                        points += 2;
+                        if (stage[i] >= 1f) points += 25;
+                    } else {
+                        points += 1;
+                    }
+                    pointsDirty = true;
+                }
+                float fgap = gap * fs;
                 for (int k = 1; k < segs; k++) {
                     float dx = sx[i][k - 1] - sx[i][k], dy = sy[i][k - 1] - sy[i][k];
                     float d = (float) Math.sqrt(dx * dx + dy * dy);
-                    if (d > gap) {
-                        float f = (d - gap) / d;
+                    if (d > fgap) {
+                        float f = (d - fgap) / d;
                         sx[i][k] += dx * f; sy[i][k] += dy * f;
                     }
                 }
                 if (e.rnd.nextInt(40) == 0) glyph[i][e.rnd.nextInt(segs)] = chars[e.rnd.nextInt(chars.length)];
                 for (int k = segs - 1; k >= 0; k--) {
                     float body = 1f - Math.abs(k - segs * 0.3f) / segs;
-                    p.setTextSize(ts * (k == 0 ? 1.15f : 0.55f + 0.6f * body));
+                    p.setTextSize(ts * fs * (k == 0 ? 1.15f : 0.55f + 0.6f * body));
                     p.setColor(alpha(color, k == 0 ? 1f : 0.85f - 0.6f * k / segs));
-                    c.drawText(glyph[i], k, 1, sx[i][k], sy[i][k] + ts * 0.3f, p);
+                    c.drawText(glyph[i], k, 1, sx[i][k], sy[i][k] + ts * 0.3f * fs, p);
+                }
+            }
+            // Food bits sink and fade; gains persist (throttled writes).
+            p.setStyle(Paint.Style.FILL);
+            for (int f = 0; f < foodAlive.length; f++) {
+                if (!foodAlive[f]) continue;
+                foodLife[f] -= e.dt;
+                foodY[f] += ref * 0.012f * e.dt;
+                if (foodLife[f] <= 0f || foodY[f] > e.h * 0.96f) {
+                    foodAlive[f] = false;
+                    continue;
+                }
+                p.setColor(alpha(0xFFFFD166, Math.min(1f, foodLife[f] / 2f)));
+                c.drawCircle(foodX[f], foodY[f], Math.max(2f, ts * 0.09f), p);
+            }
+            if (pointsDirty && e.ctx != null) {
+                long nowMs = android.os.SystemClock.uptimeMillis();
+                if (nowMs - lastSaveMs > 2000L) {
+                    lastSaveMs = nowMs;
+                    pointsDirty = false;
+                    e.ctx.getSharedPreferences("nova_home", android.content.Context.MODE_PRIVATE)
+                            .edit().putInt("fish_points", points).apply();
                 }
             }
         }

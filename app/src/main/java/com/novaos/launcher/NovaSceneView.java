@@ -115,6 +115,13 @@ final class NovaSceneView extends View {
         }
     }
 
+    /** Drops food at a point (immersive Feed button); fish layers react. */
+    void feed(float x, float y) {
+        env.foodX = x;
+        env.foodY = y;
+        env.foodSeq++;
+    }
+
     /** Feeds touch from a parent that owns the gesture (immersive mode over the whole home). */
     void feedTouch(float x, float y, boolean down) {
         env.tx = x; env.ty = y; env.down = down;
