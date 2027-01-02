@@ -312,6 +312,7 @@ public final class DynamicIslandService extends NotificationListenerService {
                 .putBoolean("timer_running", true)
                 .apply();
         broadcastTimerChanged(context);
+        IslandSignal.clock(context);
     }
 
     public static void pauseTimer(Context context) {
@@ -332,6 +333,7 @@ public final class DynamicIslandService extends NotificationListenerService {
                 .putBoolean("timer_running", true)
                 .apply();
         broadcastTimerChanged(context);
+        IslandSignal.clock(context);
     }
 
     public static void cancelTimer(Context context) {

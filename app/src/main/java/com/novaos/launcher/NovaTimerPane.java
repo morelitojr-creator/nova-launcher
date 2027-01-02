@@ -268,6 +268,7 @@ final class NovaTimerPane extends NovaToolPane {
     }
 
     static void scheduleTimerDone(Context c, TimerItem t) {
+        IslandSignal.clock(c);
         AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
         PendingIntent pi = timerPi(c, t);
@@ -1141,6 +1142,7 @@ final class NovaTimerPane extends NovaToolPane {
             } else {
                 swStartAt = now;
                 swRunning = true;
+                IslandSignal.clock(context);
             }
             saveStopwatch();
             refresh();

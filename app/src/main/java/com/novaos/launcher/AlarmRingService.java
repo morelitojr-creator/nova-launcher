@@ -89,6 +89,7 @@ public final class AlarmRingService extends Service {
             startForeground(NOTIFICATION_ID, note);
         } catch (RuntimeException ignored) { }
         startRing();
+        IslandSignal.clock(this);
         handler.removeCallbacks(autoStop);
         handler.postDelayed(autoStop, 65000L);
         return START_STICKY;
