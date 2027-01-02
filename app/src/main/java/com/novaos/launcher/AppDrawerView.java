@@ -304,6 +304,10 @@ final class AppDrawerView extends FrameLayout {
         search.setVisibility(enabled ? View.VISIBLE : View.GONE);
     }
 
+    void resetSearch() {
+        if (search.length() > 0) search.setText("");
+    }
+
     void focusSearch() {
         if (!searchEnabled) return;
         search.requestFocus();

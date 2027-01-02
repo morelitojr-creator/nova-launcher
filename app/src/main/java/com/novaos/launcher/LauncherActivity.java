@@ -129,6 +129,9 @@ public final class LauncherActivity extends Activity implements
         NovaTheme.refresh(this);
         NovaType.init(this);
         configureWindow();
+        PerfBoost.revive(this);
+        new android.os.Handler(android.os.Looper.getMainLooper())
+                .postDelayed(() -> PerfBoost.autoCompile(this), 8000L);
         catalog = new AppCatalog(this);
         shortcuts = new LauncherShortcuts(this, new LauncherShortcuts.Listener() {
             @Override public boolean isLocked() { return settings != null && settings.locked; }
@@ -481,6 +484,7 @@ public final class LauncherActivity extends Activity implements
             setDrawerProgress(0f);
         }
         if (drawerVisible && drawer.getVisibility() == View.VISIBLE) return;
+        drawer.resetSearch();
         prepareDrawer();
         if (drawer.getVisibility() != View.VISIBLE) {
             drawer.setVisibility(View.VISIBLE);
@@ -511,6 +515,7 @@ public final class LauncherActivity extends Activity implements
         if (!drawerVisible && drawer.getVisibility() != View.VISIBLE) return;
         drawerVisible = false;
         drawer.hideKeyboard();
+        drawer.resetSearch();
         animateDrawerTo(0f, false);
     }
 
@@ -941,7 +946,7 @@ public final class LauncherActivity extends Activity implements
 
     private void closeDrawerImmediately() {
         if (drawerAnimator != null) drawerAnimator.cancel();
-        if (drawer != null) drawer.hideKeyboard();
+        if (drawer != null) { drawer.hideKeyboard(); drawer.resetSearch(); }
         // Route through setDrawerProgress so home chrome (clock/grid/dots)
         // fading is restored too; setting progress directly stranded it hidden.
         setDrawerProgress(0f);

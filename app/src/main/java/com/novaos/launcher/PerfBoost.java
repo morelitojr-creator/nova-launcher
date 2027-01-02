@@ -104,23 +104,41 @@ final class PerfBoost {
         }
         String enabled = Settings.Secure.getString(app.getContentResolver(),
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        // Relaunch first so the island/nav guard are revived (LauncherActivity.onCreate calls
+        // revive) before accessibility is toggled; nothing stays dead afterwards.
         StringBuilder script = new StringBuilder("sleep 1; am force-stop ").append(app.getPackageName());
+        script.append("; sleep 1; am start -n ").append(app.getPackageName())
+                .append("/com.novaos.launcher.LauncherActivity");
         if (enabled != null && !enabled.isEmpty()) {
             if (enabled.contains("\"") || enabled.contains("'") || enabled.contains("$")
                     || enabled.contains("`") || enabled.contains("\\")) return;
-            // Toggle the service off/on so the system rebinds it after the
-            // force-stop (a plain restore leaves it stuck in "crashed").
-            script.append("; sleep 1; settings delete secure enabled_accessibility_services")
+            script.append("; sleep 3; settings delete secure enabled_accessibility_services")
                     .append("; settings put secure accessibility_enabled 0")
                     .append("; sleep 2; settings put secure enabled_accessibility_services \"")
                     .append(enabled).append("\"; settings put secure accessibility_enabled 1");
         }
-        // Force-stopped packages stay stopped until explicitly launched, so
-        // relaunch the exported home activity in the same detached script;
-        // otherwise navigation/process never come back on their own.
-        script.append("; sleep 1; am start -n ").append(app.getPackageName())
-                .append("/com.novaos.launcher.LauncherActivity");
         NovaShizuku.exec(app, "setsid sh -c '" + script + "' >/dev/null 2>&1 &", null);
+    }
+
+    /** Brings back what a process restart takes down: the over-apps island and its keep-alive. */
+    static void revive(Context c) {
+        final Context app = c.getApplicationContext();
+        try {
+            boolean on = app.getSharedPreferences(IslandOverlayService.PREFS, Context.MODE_PRIVATE)
+                    .getBoolean(IslandOverlayService.KEY_OVERLAY_ON, false);
+            if (on && Settings.canDrawOverlays(app)) {
+                IslandOverlayService.start(app);
+                IslandKeepAliveJobService.schedule(app);
+                NavGuardService.start(app);
+            }
+        } catch (RuntimeException ignored) { }
+    }
+
+    /** Shizuku is up and this build is not compiled yet: compile now (no restart, nothing dies). */
+    static void autoCompile(Context c) {
+        final Context app = c.getApplicationContext();
+        if (!auto(app) || running || !shell(app)) return;
+        if (state(app).equals(NOT)) compile(app, null);
     }
 
     /** Screen went off: the quiet moment to compile and restart without anyone noticing. */
