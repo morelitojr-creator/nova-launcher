@@ -41,6 +41,7 @@ public final class LauncherActivity extends Activity implements
 
     private FrameLayout root;
     private ImageView wallpaper;
+    private float wallpaperPanHalf;
     private NovaSceneView sceneWall;
     private View immersiveTouch;
     private LinearLayout immersiveBar;
@@ -227,10 +228,6 @@ public final class LauncherActivity extends Activity implements
         // applyWallpaper (a 1.5x-wide view made CENTER_CROP zoom 50%).
         root.addView(wallpaper, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        wallpaper.post(() -> {
-            wallpaper.setPivotX(wallpaper.getWidth() / 2f);
-            wallpaper.setPivotY(wallpaper.getHeight() / 2f);
-        });
         wallpaperDim = new View(this);
         wallpaperDim.setBackgroundColor(NovaTheme.WALLPAPER_SHADE);
         wallpaperDim.setAlpha(WallpaperStore.dim(this) / 100f);
@@ -425,11 +422,29 @@ public final class LauncherActivity extends Activity implements
         }
     }
 
+    /** Horizontal pan room from the bitmap's real crop overflow at cover
+     *  scale (zero for exact-fit wallpapers: no zoom, no pan, exactly like
+     *  the system launcher framing). */
+    private void updateWallpaperPan(android.graphics.drawable.Drawable d) {
+        if (d != null) updateWallpaperPan(d.getIntrinsicWidth(), d.getIntrinsicHeight());
+    }
+
+    private void updateWallpaperPan(int bmpW, int bmpH) {
+        if (bmpW <= 0 || bmpH <= 0) {
+            wallpaperPanHalf = 0f;
+            return;
+        }
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        float scale = Math.max(dm.widthPixels / (float) bmpW, dm.heightPixels / (float) bmpH);
+        float dispW = bmpW * scale;
+        wallpaperPanHalf = Math.max(0f, (dispW - dm.widthPixels) / 2f);
+    }
+
     private void applyWallpaper() {
         if (wallpaper == null) return;
-        float wallScale = WallpaperStore.parallax(this) ? 1.12f : 1f;
-        wallpaper.setScaleX(wallScale);
-        wallpaper.setScaleY(wallScale);
+        wallpaper.setScaleX(1f);
+        wallpaper.setScaleY(1f);
+        wallpaperPanHalf = 0f;
         wallpaper.setLayerType(WallpaperStore.parallax(this)
                 ? View.LAYER_TYPE_HARDWARE : View.LAYER_TYPE_NONE, null);
         wallpaper.setBackground(WallpaperStore.background(this));
@@ -439,6 +454,7 @@ public final class LauncherActivity extends Activity implements
             WallpaperStore.loadSystemAsync(this, d -> {
                 if (isFinishing() || wallpaper == null || d == null) return;
                 wallpaper.setImageDrawable(d);
+                updateWallpaperPan(d);
             });
             return;
         }
@@ -446,6 +462,7 @@ public final class LauncherActivity extends Activity implements
             WallpaperStore.loadImageAsync(this, bitmap -> {
                 if (isFinishing() || wallpaper == null || bitmap == null) return;
                 wallpaper.setImageDrawable(new BitmapDrawable(getResources(), bitmap));
+                updateWallpaperPan(bitmap.getWidth(), bitmap.getHeight());
             });
         }
     }
@@ -497,10 +514,8 @@ public final class LauncherActivity extends Activity implements
             }
         }
         if (wallpaper != null) {
-            int screenW = getResources().getDisplayMetrics().widthPixels;
-            float half = screenW * 0.06f;
             float t = pages > 1 ? Math.max(0f, Math.min(1f, scrollProgress / (pages - 1))) : 0.5f;
-            wallpaper.setTranslationX(WallpaperStore.parallax(this) ? half - 2f * half * t : 0f);
+            wallpaper.setTranslationX(WallpaperStore.parallax(this) ? wallpaperPanHalf * (1f - 2f * t) : 0f);
         }
     }
 
