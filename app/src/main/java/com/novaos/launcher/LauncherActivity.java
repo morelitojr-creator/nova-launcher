@@ -435,15 +435,19 @@ public final class LauncherActivity extends Activity implements
             return;
         }
         android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-        float scale = Math.max(dm.widthPixels / (float) bmpW, dm.heightPixels / (float) bmpH);
+        float zoom = WallpaperStore.parallax(this) ? 1.06f : 1f;
+        float scale = Math.max(dm.widthPixels / (float) bmpW, dm.heightPixels / (float) bmpH) * zoom;
         float dispW = bmpW * scale;
         wallpaperPanHalf = Math.max(0f, (dispW - dm.widthPixels) / 2f);
     }
 
     private void applyWallpaper() {
         if (wallpaper == null) return;
-        wallpaper.setScaleX(1f);
-        wallpaper.setScaleY(1f);
+        // Slight 6% zoom: guarantees bitmap coverage at pan extremes (at
+        // exact 1:1 the translation itself opens black edge gaps).
+        float wallScale = WallpaperStore.parallax(this) ? 1.06f : 1f;
+        wallpaper.setScaleX(wallScale);
+        wallpaper.setScaleY(wallScale);
         wallpaperPanHalf = 0f;
         wallpaper.setLayerType(WallpaperStore.parallax(this)
                 ? View.LAYER_TYPE_HARDWARE : View.LAYER_TYPE_NONE, null);
