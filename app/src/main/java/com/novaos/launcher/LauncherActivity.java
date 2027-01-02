@@ -42,6 +42,8 @@ public final class LauncherActivity extends Activity implements
     private FrameLayout root;
     private ImageView wallpaper;
     private NovaSceneView sceneWall;
+    private View immersiveTouch;
+    private boolean immersive;
     private String sceneWallId = "";
     private LinearLayout widgetStrip;
     private String widgetSig = "";
@@ -268,6 +270,8 @@ public final class LauncherActivity extends Activity implements
         dock.setGravity(Gravity.CENTER);
         dock.setPadding(dp(10), dp(5), dp(10), dp(5));
         dock.setBackground(null);
+        dock.setLongClickable(true);
+        dock.setOnLongClickListener(v -> { enterImmersive(); return true; });
         LinearLayout.LayoutParams dockLp = new LinearLayout.LayoutParams(
                 landscape ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT,
                 dp(landscape ? 44 : 62));
@@ -398,6 +402,7 @@ public final class LauncherActivity extends Activity implements
                 drawerButton.setClickable(true);
         Motion.applyPress(drawerButton);
         drawerButton.setOnClickListener(v -> openDrawer());
+        drawerButton.setOnLongClickListener(v -> { enterImmersive(); return true; });
         LinearLayout.LayoutParams buttonLp = new LinearLayout.LayoutParams(
                 dp(44), ViewGroup.LayoutParams.MATCH_PARENT);
         buttonLp.leftMargin = count > 0 ? dp(4) : 0;
@@ -1085,6 +1090,7 @@ public final class LauncherActivity extends Activity implements
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        exitImmersive();
         closeDrawerImmediately();
         if (workspace != null) workspace.goToPage(0, false);
         if (dragging) finishDrag(-1f, -1f);
@@ -1093,7 +1099,102 @@ public final class LauncherActivity extends Activity implements
         }
     }
 
+    // ---------------------------------------------------------------- immersive mode
+
+    private void collectIcons(View v, java.util.List<View> out) {
+        if (v instanceof LauncherIconView) { out.add(v); return; }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) collectIcons(g.getChildAt(i), out);
+        }
+    }
+
+    /** Hold the dock: icons spread out to the sides like a fluid, chrome slides away, wallpaper is yours. */
+    private void enterImmersive() {
+        if (immersive || root == null || drawerVisible) return;
+        immersive = true;
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        boolean fast = Motion.isPowerSaver() || !android.animation.ValueAnimator.areAnimatorsEnabled();
+        int[] origin = new int[2];
+        if (dock != null) dock.getLocationOnScreen(origin);
+        float ox = origin[0] + (dock != null ? dock.getWidth() / 2f : screenW / 2f);
+        float oy = origin[1];
+        java.util.List<View> icons = new java.util.ArrayList<>();
+        if (workspace != null) collectIcons(workspace, icons);
+        int[] loc = new int[2];
+        for (View icon : icons) {
+            if (icon.getWidth() == 0 || !icon.isShown()) continue;
+            icon.getLocationOnScreen(loc);
+            float cx = loc[0] + icon.getWidth() / 2f, cy = loc[1] + icon.getHeight() / 2f;
+            float dist = (float) Math.hypot(cx - ox, cy - oy) / screenH;
+            float dir = cx < screenW / 2f ? -1f : 1f;
+            icon.animate().cancel();
+            icon.animate().translationX(dir * (screenW * 0.7f + Math.abs(cx - screenW / 2f)))
+                    .alpha(0f).scaleX(0.6f).scaleY(0.6f)
+                    .setStartDelay(fast ? 0 : Math.round(dist * 240f))
+                    .setDuration(fast ? 1 : 420)
+                    .setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator())
+                    .start();
+        }
+        fadeAway(homeHeader, -dp(60), fast);
+        if (workspace != null && workspace.getParent() != null) {
+            fadeAway(homeContent.findViewWithTag("widgetScroll"), -dp(40), fast);
+            fadeAway(pageDots, 0, fast);
+        }
+        fadeAway(dock, dp(80), fast);
+
+        immersiveTouch = new View(this);
+        final android.view.GestureDetector gd = new android.view.GestureDetector(this,
+                new android.view.GestureDetector.SimpleOnGestureListener() {
+                    @Override public boolean onDoubleTap(MotionEvent e) { exitImmersive(); return true; }
+                });
+        immersiveTouch.setOnTouchListener((v, ev) -> {
+            gd.onTouchEvent(ev);
+            int a = ev.getActionMasked();
+            if (sceneWall != null) {
+                sceneWall.feedTouch(ev.getX(), ev.getY(),
+                        a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE);
+            }
+            return true;
+        });
+        root.addView(immersiveTouch, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (sceneWall != null) sceneWall.setInteractive(true);
+    }
+
+    private void fadeAway(View v, int dy, boolean fast) {
+        if (v == null) return;
+        v.animate().cancel();
+        v.animate().alpha(0f).translationY(dy).setStartDelay(0)
+                .setDuration(fast ? 1 : 320).start();
+    }
+
+    private void bringBack(View v, boolean fast) {
+        if (v == null) return;
+        v.animate().cancel();
+        v.animate().alpha(1f).translationY(0f).translationX(0f).scaleX(1f).scaleY(1f)
+                .setStartDelay(0).setDuration(fast ? 1 : 320)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f)).start();
+    }
+
+    private void exitImmersive() {
+        if (!immersive) return;
+        immersive = false;
+        boolean fast = Motion.isPowerSaver() || !android.animation.ValueAnimator.areAnimatorsEnabled();
+        if (immersiveTouch != null) { root.removeView(immersiveTouch); immersiveTouch = null; }
+        if (sceneWall != null) { sceneWall.feedTouch(0, 0, false); sceneWall.setInteractive(false); }
+        java.util.List<View> icons = new java.util.ArrayList<>();
+        if (workspace != null) collectIcons(workspace, icons);
+        for (View icon : icons) bringBack(icon, fast);
+        bringBack(homeHeader, fast);
+        bringBack(homeContent.findViewWithTag("widgetScroll"), fast);
+        bringBack(pageDots, fast);
+        bringBack(dock, fast);
+    }
+
     @Override public void onBackPressed() {
+        if (immersive) { exitImmersive(); return; }
         if (holdMenu != null && holdMenu.getParent() != null) { holdMenu.dismiss(); return; }
         if (drawerVisible || drawer.getVisibility() == View.VISIBLE) {
             closeDrawer();
