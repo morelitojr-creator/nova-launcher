@@ -438,6 +438,8 @@ public final class LauncherActivity extends Activity implements
         if (d != null) updateWallpaperPan(d.getIntrinsicWidth(), d.getIntrinsicHeight());
     }
 
+    private static final float WALL_ZOOM = 1.08f;
+
     private void updateWallpaperPan(int bmpW, int bmpH) {
         if (bmpW <= 0 || bmpH <= 0) {
             wallpaperPanHalf = 0f;
@@ -448,10 +450,12 @@ public final class LauncherActivity extends Activity implements
                 ? wallpaper.getWidth() : dm.widthPixels;
         float viewH = wallpaper != null && wallpaper.getHeight() > 0
                 ? wallpaper.getHeight() : dm.heightPixels;
-        float zoom = WallpaperStore.parallax(this) ? 1.06f : 1f;
-        float scale = Math.max(viewW / (float) bmpW, viewH / (float) bmpH) * zoom;
-        float dispW = bmpW * scale;
-        wallpaperPanHalf = Math.max(0f, (dispW - viewW) / 2f - 8f);
+        // The whole view is translated, so the only room to pan is the overscan
+        // from the view scale (CENTER_CROP crop room is inside the view and does
+        // not help). Using more than that exposed black edges on the first and
+        // last page.
+        float zoom = WallpaperStore.parallax(this) ? WALL_ZOOM : 1f;
+        wallpaperPanHalf = Math.max(0f, viewW * (zoom - 1f) / 2f - 2f);
         applyWallpaperPan();
     }
 
@@ -465,7 +469,7 @@ public final class LauncherActivity extends Activity implements
 
     private void applyWallpaper() {
         if (wallpaper == null) return;
-        float wallScale = WallpaperStore.parallax(this) ? 1.06f : 1f;
+        float wallScale = WallpaperStore.parallax(this) ? WALL_ZOOM : 1f;
         wallpaper.setScaleX(wallScale);
         wallpaper.setScaleY(wallScale);
         wallpaperPanHalf = 0f;
