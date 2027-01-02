@@ -448,6 +448,10 @@ public final class LauncherActivity extends Activity implements
         float wallScale = WallpaperStore.parallax(this) ? 1.06f : 1f;
         wallpaper.setScaleX(wallScale);
         wallpaper.setScaleY(wallScale);
+        if (wallpaper.getWidth() > 0) {
+            wallpaper.setPivotX(wallpaper.getWidth() / 2f);
+            wallpaper.setPivotY(wallpaper.getHeight() / 2f);
+        }
         wallpaperPanHalf = 0f;
         wallpaper.setLayerType(WallpaperStore.parallax(this)
                 ? View.LAYER_TYPE_HARDWARE : View.LAYER_TYPE_NONE, null);
