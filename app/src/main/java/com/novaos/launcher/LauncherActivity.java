@@ -207,8 +207,10 @@ public final class LauncherActivity extends Activity implements
         wallpaper = new ImageView(this);
         wallpaper.setScaleType(ImageView.ScaleType.CENTER_CROP);
         wallpaper.setBackground(WallpaperStore.background(this));
+        // Wallpaper is wider than the screen so it pans as you swipe between pages.
         root.addView(wallpaper, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                getResources().getDisplayMetrics().widthPixels * 3 / 2,
+                ViewGroup.LayoutParams.MATCH_PARENT));
         wallpaperDim = new View(this);
         wallpaperDim.setBackgroundColor(NovaTheme.WALLPAPER_SHADE);
         wallpaperDim.setAlpha(WallpaperStore.dim(this) / 100f);
@@ -248,7 +250,9 @@ public final class LauncherActivity extends Activity implements
         dock.setPadding(dp(10), dp(5), dp(10), dp(5));
         dock.setBackground(null);
         LinearLayout.LayoutParams dockLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(landscape ? 54 : 62));
+                landscape ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(landscape ? 44 : 62));
+        if (landscape) dockLp.gravity = Gravity.CENTER_HORIZONTAL;
         dockLp.bottomMargin = dp(6);
         dockLp.leftMargin = dp(14);
         dockLp.rightMargin = dp(14);
@@ -360,8 +364,11 @@ public final class LauncherActivity extends Activity implements
             LauncherIconView tile = new LauncherIconView(this,
                     Math.max(36, Math.min(42, settings.iconSize - 4)), false);
             tile.bind(item, catalog, this);
-            dock.addView(tile, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            boolean land = getResources().getConfiguration().orientation
+                    == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+            dock.addView(tile, land
+                    ? new LinearLayout.LayoutParams(dp(52), ViewGroup.LayoutParams.MATCH_PARENT)
+                    : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         }
         ImageView drawerButton = new ImageView(this);
         drawerButton.setImageResource(R.drawable.ic_launcher_grid);
@@ -449,9 +456,12 @@ public final class LauncherActivity extends Activity implements
                 
             }
         }
-        if (WallpaperStore.parallax(this) && wallpaper != null) {
-            wallpaper.setTranslationX(-((scrollProgress - page) * dp(10)));
-        } else if (wallpaper != null) wallpaper.setTranslationX(0f);
+        if (wallpaper != null) {
+            int screenW = getResources().getDisplayMetrics().widthPixels;
+            float slack = screenW / 2f;
+            float t = pages > 1 ? Math.max(0f, Math.min(1f, scrollProgress / (pages - 1))) : 0.5f;
+            wallpaper.setTranslationX(WallpaperStore.parallax(this) ? -slack * t : -slack / 2f);
+        }
     }
 
     private void beginDrawerGesture() {

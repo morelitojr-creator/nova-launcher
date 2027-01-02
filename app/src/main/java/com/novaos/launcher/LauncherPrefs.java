@@ -44,6 +44,12 @@ final class LauncherPrefs {
         if (grid == 1) { s.columns = 5; s.rows = 5; }
         else if (grid == 2) { s.columns = 5; s.rows = 6; }
         s.iconSize = Math.max(34, Math.min(60, p.getInt("icon_size", 46)));
+        if (context.getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+            // Tablet-style landscape: wide, short grid with smaller icons.
+            s.columns = 7; s.rows = 3;
+            s.iconSize = Math.min(s.iconSize, 38);
+        }
         s.showLabels = p.getBoolean("show_labels", true);
         s.showDock = p.getBoolean("show_dock", true);
         s.locked = p.getBoolean("locked", false);

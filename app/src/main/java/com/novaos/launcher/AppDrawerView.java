@@ -96,8 +96,8 @@ final class AppDrawerView extends FrameLayout {
         search.setCompoundDrawables(glass, null, null, null);
         search.setPadding(NovaTheme.dp(context, 16), 0, NovaTheme.dp(context, 16), 0);
         GradientDrawable searchBg = new GradientDrawable();
-        searchBg.setColor(0xFF171A1F);
-        searchBg.setCornerRadius(NovaTheme.dp(context, 18));
+        searchBg.setColor(0x26FFFFFF);
+        searchBg.setCornerRadius(NovaTheme.dp(context, 20));
         search.setBackground(searchBg);
         LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, NovaTheme.dp(context, 40));
@@ -205,11 +205,9 @@ final class AppDrawerView extends FrameLayout {
         for (int i = 0; i < categoryRow.getChildCount(); i++) {
             TextView chip = (TextView) categoryRow.getChildAt(i);
             boolean active = i == selectedCategory;
-            GradientDrawable fill = new GradientDrawable();
-            fill.setColor(active ? NovaTheme.ACCENT : 0xFF1D2025);
-            fill.setCornerRadius(NovaTheme.dp(getContext(), 15));
-            chip.setBackground(fill);
-            chip.setTextColor(active ? NovaTheme.BG : NovaTheme.DIM);
+            chip.setBackground(null);
+            chip.setTextColor(active ? 0xFFFFFFFF : 0x80FFFFFF);
+            chip.setTypeface(active ? NovaType.strong() : NovaType.medium());
             Motion.applyPressSoft(chip);
         }
     }
@@ -273,7 +271,7 @@ final class AppDrawerView extends FrameLayout {
         pageStrip.removeAllViews();
         boolean landscape = getResources().getDisplayMetrics().widthPixels
                 > getResources().getDisplayMetrics().heightPixels;
-        int rowsPerPage = landscape ? 4 : 5;
+        int rowsPerPage = landscape ? 3 : 5;
         int perPage = Math.max(1, columns * rowsPerPage);
         int pageW = pageScroll.getWidth() > 0 ? pageScroll.getWidth()
                 : getResources().getDisplayMetrics().widthPixels;
@@ -475,7 +473,7 @@ final class AppDrawerView extends FrameLayout {
 
     private void buildRows(boolean sections) {
         android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-        columns = dm.widthPixels > dm.heightPixels ? 7 : 4;
+        columns = dm.widthPixels > dm.heightPixels ? 6 : 4;
         rows.clear();
         letters.clear();
         char current = 0;
