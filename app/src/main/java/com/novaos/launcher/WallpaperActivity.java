@@ -146,6 +146,17 @@ public final class WallpaperActivity extends Activity {
             addCard(stockRow);
         }
 
+        section("WIDGETS & LIVE");
+        LinearLayout scenesRow = new LinearLayout(this);
+        scenesRow.setGravity(Gravity.CENTER_VERTICAL);
+        scenesRow.setPadding(dp(16), dp(14), dp(12), dp(14));
+        scenesRow.setBackground(NovaTheme.pill(this, 16, NovaTheme.SOFT_SURFACE, 0));
+        scenesRow.addView(text("Widgets & live wallpapers", 15, NovaTheme.TEXT, true),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        scenesRow.setClickable(true);
+        scenesRow.setOnClickListener(v -> startActivity(new Intent(this, ScenesActivity.class)));
+        addCard(scenesRow);
+
         section("APPEARANCE");
         addDimRow();
         addDrawerOpacityRow();

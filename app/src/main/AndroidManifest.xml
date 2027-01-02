@@ -97,6 +97,10 @@
             android:exported="false"
             android:theme="@style/Theme.Nova" />
         <activity
+            android:name=".ScenesActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Nova" />
+        <activity
             android:name=".WallpaperActivity"
             android:exported="false"
             android:theme="@style/Theme.Nova" />

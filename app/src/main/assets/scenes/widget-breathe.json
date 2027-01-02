@@ -1,0 +1,1 @@
+{"nova":1,"type":"widget","name":"Breathing glow","w":150,"h":84,"fps":20,"layers":[{"t":"circle","x":0.5,"y":0.5,"r":{"v":0.3,"sin":[0.08,0.25,0]},"color":"#55FFB224","opacity":{"v":0.8,"sin":[0.2,0.25,0]}},{"t":"circle","x":0.5,"y":0.5,"r":{"v":0.18,"sin":[0.04,0.25,0.25]},"color":"#99FFB224"},{"t":"text","text":"{hour}:{minute}","size":0.26,"font":"bold"}]}

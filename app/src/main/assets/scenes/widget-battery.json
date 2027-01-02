@@ -1,0 +1,1 @@
+{"nova":1,"type":"widget","name":"Battery ring","w":96,"h":96,"layers":[{"t":"ring","bind":"battery","r":0.38,"width":0.09},{"t":"text","text":"{battery}","size":0.2,"font":"bold"}]}

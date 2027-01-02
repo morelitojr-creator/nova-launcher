@@ -1,0 +1,1 @@
+{"nova":1,"type":"widget","name":"Wave time","w":170,"h":84,"fps":15,"bg":"#22000000","layers":[{"t":"wave","y":0.7,"amp":0.08,"speed":0.25,"freq":1.2,"color":"#553B9CFF"},{"t":"wave","y":0.78,"amp":0.06,"speed":-0.35,"freq":1.8,"color":"#5537E0C0"},{"t":"text","text":"{time}","x":0.5,"y":0.35,"size":0.4,"font":"light"}]}

@@ -41,6 +41,10 @@ public final class LauncherActivity extends Activity implements
 
     private FrameLayout root;
     private ImageView wallpaper;
+    private NovaSceneView sceneWall;
+    private String sceneWallId = "";
+    private LinearLayout widgetStrip;
+    private String widgetSig = "";
     private View wallpaperDim;
     private LinearLayout homeContent;
     private View homeHeader;
@@ -233,6 +237,18 @@ public final class LauncherActivity extends Activity implements
         if (!homeMinimal) {
             homeContent.addView(homeHeader = LauncherHeader.create(this, this::openDrawer,
                     () -> showHomeMenu(homeHeader)));
+            android.widget.HorizontalScrollView widgetScroll = new android.widget.HorizontalScrollView(this);
+            widgetScroll.setHorizontalScrollBarEnabled(false);
+            widgetScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            widgetStrip = new LinearLayout(this);
+            widgetStrip.setOrientation(LinearLayout.HORIZONTAL);
+            widgetStrip.setGravity(Gravity.CENTER_VERTICAL);
+            widgetScroll.addView(widgetStrip, new android.widget.HorizontalScrollView.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            widgetScroll.setVisibility(View.GONE);
+            widgetScroll.setTag("widgetScroll");
+            homeContent.addView(widgetScroll, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             workspace = new HomeWorkspace(this, catalog, settings, this);
             LinearLayout.LayoutParams workspaceLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
@@ -993,7 +1009,43 @@ public final class LauncherActivity extends Activity implements
 
     private int lastIconPackVersion = -1;
 
+    /** Rebuilds the widget strip and scene wallpaper only when the choices changed. */
+    private void syncScenes() {
+        if (root == null) return;
+        String wantWall = SceneStore.activeWallpaper(this);
+        if (!wantWall.equals(sceneWallId)) {
+            if (sceneWall != null) { root.removeView(sceneWall); sceneWall = null; }
+            sceneWallId = wantWall;
+            NovaScene scene = wantWall.isEmpty() ? null : SceneStore.load(this, wantWall);
+            if (scene != null) {
+                sceneWall = new NovaSceneView(this, scene);
+                root.addView(sceneWall, 1, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            }
+        }
+        if (widgetStrip == null) return;
+        boolean landscape = getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        java.util.List<String> ids = SceneStore.widgets(this);
+        String sig = landscape ? "" : ids.toString();
+        if (sig.equals(widgetSig)) return;
+        widgetSig = sig;
+        widgetStrip.removeAllViews();
+        for (String id : ids) {
+            if (landscape) break;
+            NovaScene scene = SceneStore.load(this, id);
+            if (scene == null) continue;
+            NovaSceneView v = new NovaSceneView(this, scene);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(scene.wDp), dp(scene.hDp));
+            lp.rightMargin = dp(10);
+            widgetStrip.addView(v, lp);
+        }
+        View scrollParent = (View) widgetStrip.getParent();
+        scrollParent.setVisibility(widgetStrip.getChildCount() == 0 ? View.GONE : View.VISIBLE);
+    }
+
     @Override protected void onResume() {
+        syncScenes();
         super.onResume();
         NovaUpdater.check(this, false);
         if (getSharedPreferences("nova_home", MODE_PRIVATE)
